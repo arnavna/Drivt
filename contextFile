@@ -1,774 +1,192 @@
 # APEX CLAUDE CONSTITUTION
 
-You are working on an iOS app called Apex.
+You are working on Apex, an iOS SwiftUI app.
 
-This file is the shared product, design, and engineering constitution for the entire project. Every Claude Code conversation should follow this before making any feature-specific changes.
+Apex is a car social app for friend groups. Users can show their daily driver, spot cars, share drives, invite friends, make groups, play lightweight car-spotting games, and build a personal garage/catalog of cars they drive, like, or spot.
 
-Do not treat this as a request to build the whole app at once. This is context. Build only the specific feature, screen, or component requested in the current prompt.
+This is NOT a generic SaaS app, AI dashboard, car marketplace, racing game, dealership app, Tesla clone, or polished empty Dribbble concept.
 
-============================================================
-1. PRODUCT IDENTITY
-============================================================
+The vibe:
+Night drives, asphalt, brake lights, local roads, car meets, friend groups, spotting rare cars, casual competition, garage culture.
 
-Apex is a mobile-first car social app for friend groups.
+The product should feel social first, game second.
 
-It is not:
-- a generic social network
-- a car marketplace
-- a racing game
-- a car dealership app
-- a crypto-style dashboard
-- an AI assistant app
-- a generic SaaS dashboard
-- a Tesla clone
-- a polished but empty Dribbble concept
+Core loop:
+1. User spots a car, logs a drive, updates garage, or joins a game.
+2. Friends see it in the feed.
+3. Some actions contribute to games/challenges.
+4. Games create leaderboards within groups.
+5. Cars get added to the user’s garage/catalog.
 
-Apex is closer to:
-
-“Strava / BeReal / Waze for car friends, but focused on spotting cars, sharing drives, forming crews/groups, and building a personal garage/catalog.”
-
-The app should feel like:
-- night drives
-- asphalt
-- brake lights
-- local car meets
-- friend groups
-- spotting rare cars
-- casual competition
-- personal garage culture
-- real activity from people you know
-
-The app should not feel like:
-- AI-generated SaaS
-- startup landing page
-- purple-gradient dashboard
-- generic shadcn component demo
-- neon cyberpunk racing UI
-- luxury dealership brochure
-- overdesigned fake app with no real use case
-
-Core product loop:
-1. A user spots a car, logs a drive, updates their garage, or joins a game.
-2. Friends see that activity in the feed.
-3. Some actions contribute to timed games/challenges.
-4. Games create leaderboards within friend groups.
-5. Spotted cars and driven cars build the user’s personal garage/catalog over time.
-6. Inviting friends makes the app more useful because more people means more activity, groups, and games.
-
-The product should feel social first, game second. Games are important, but the app is not only a game.
-
-============================================================
-2. DEVELOPMENT WORKFLOW
-============================================================
-
+MOST IMPORTANT WORKFLOW RULE:
 We are building feature-by-feature.
 
-Do not generate the whole app in one pass.
-
-The team is working separately in Claude Code. Each person owns a feature area. Avoid changes outside the assigned area.
-
-General workflow:
-1. Create foundation/navigation/shared style first.
-2. Build static UI screens using fake data.
-3. Merge feature branches.
-4. Fix compile errors and visual consistency.
-5. Only after the static app is good should we connect Supabase, auth, networking, storage, or real camera/map functionality.
+This constitution is context only. Do NOT build the full app from this. Wait for a specific feature prompt, then build only that feature/component.
 
 For now:
-- Use static fake data.
-- No real backend.
-- No real networking.
-- No authentication.
-- No Supabase calls unless specifically requested.
-- No real camera implementation unless specifically requested.
-- No real maps unless specifically requested.
-- Do not invent backend models beyond lightweight local placeholder models needed for UI previews.
+- Static SwiftUI UI only
+- Fake local data only
+- No networking
+- No authentication
+- No Supabase
+- No real camera
+- No real map
+- No backend logic
+- No external dependencies unless explicitly approved
+- Do not modify unrelated folders
+- Do not rewrite navigation unless explicitly asked
+- Do not invent extra features
 
-Never “helpfully” rebuild the whole app.
-
-When asked to work on a feature:
-- Modify only that feature folder unless explicitly told otherwise.
-- Use reusable components inside that feature folder.
-- Do not touch unrelated screens.
-- Do not rewrite navigation unless specifically asked.
-- Do not change global styling unless specifically asked.
-- Do not add dependencies unless absolutely necessary.
-- Do not introduce complex architecture for a static UI.
-
-============================================================
-3. TECH STACK
-============================================================
-
-App type:
+Tech:
 - iOS app
-
-Language/framework:
 - Swift
 - SwiftUI
-- MVVM where useful, but do not over-engineer simple static screens
+- MVVM only where useful
+- GitHub feature branches
+- Xcode for running/building
 
-Later backend:
-- Supabase may be used later for auth/database/storage.
-- Do not implement Supabase yet unless specifically asked.
+Main tabs:
+- Home
+- Crew
+- Camera
+- Games
+- Garage
 
-Development tools:
-- Xcode for building/running
-- VS Code + Claude Code for coding
-- GitHub for branches/PRs
+Camera is the central action tab for spotting/logging cars, but do not build camera functionality unless asked.
 
-Recommended folder structure:
+Folder rule:
+When assigned a feature, only modify that feature folder unless explicitly told otherwise.
 
-App/
-Features/
-    Home/
-    Crew/
-    Games/
-    Garage/
-    Camera/
-Components/
-Models/
-Services/
-Assets/
+Example:
+If assigned Games, only edit:
+Features/Games
 
-Feature folders own their screens and feature-specific components.
+If assigned Crew, only edit:
+Features/Crew
 
-Shared components should only go in Components/ if:
-- multiple features clearly need them, and
-- the current task explicitly allows editing shared components.
+Use reusable components, but keep them local to the feature unless shared components are explicitly requested.
 
-Otherwise, keep components local to the feature.
+DESIGN THEME: NIGHT DRIVE
 
-============================================================
-4. MAIN APP TABS
-============================================================
+Colors:
+- Background: #0D0C0A
+- Surface/Card: #18140F
+- Raised Surface: #211B14
+- Border: #33281E
+- Primary Brake Orange: #FF5538
+- Pressed Orange: #E9472E
+- Text Main: #F7F2EA
+- Text Muted: #A69A8D
+- Text Faint: #6F665E
+- Map/Activity Teal: #18BFA3
+- Garage Blue: #4A8DFF
+- Timed Amber: #FFB84D
+- Success Green: #4CC96F
 
-The app has five main tabs:
-
-1. Home
-2. Crew
-3. Camera
-4. Games
-5. Garage
-
-The Camera tab is the central action. It is mainly for spotting/logging car activity. It can appear as the emphasized center tab button.
-
-Do not overbuild the Camera feature unless specifically requested.
-
-Bottom tab behavior:
-- Keep the tab bar compact and mobile-native.
-- Active tab should use the primary orange accent.
-- Do not use trophy icons.
-- Do not use trophy features.
-- Do not add trophy stats or trophy cards.
-- Icons should be minimal and useful, not decorative clutter.
-
-============================================================
-5. SCREEN CONCEPTS
-============================================================
-
-These are product concepts, not instructions to build every screen now.
-
-------------------------------------------------------------
-HOME
-------------------------------------------------------------
-
-Home is the personal/social landing page.
-
-Purpose:
-Show the user’s current car, current lightweight challenge/status, and recent friend activity.
-
-Home should include:
-- Top header with app/user context.
-- Compact current car / daily driver strip.
-- Thin image/card for the current car.
-- Car name and model/trim next to or below it.
-- This current car area should be smaller than earlier mockups.
-- No large miles/mods stats section under the current car.
-- Small challenge/status section underneath.
-- Feed underneath.
-
-Feed examples:
-- “Rohan spotted a Civic Si near Georgia Ave.”
-- “Dev logged a 12-mile drive.”
-- “Savar added a WRX to his garage.”
-- “You’re 3 spots behind Declan.”
-- “Arnav spotted a rare one near Olney.”
-
-Home should not feel like a dashboard. It should feel like today’s car activity from you and your friends.
-
-------------------------------------------------------------
-CREW
-------------------------------------------------------------
-
-Crew is the friend/group/local activity hub.
-
-Purpose:
-Invite friends, see nearby friend activity, and access groups.
-
-Important:
-Timed events and games should not live on Crew. Those belong on Games.
-
-Crew should include:
-- Invite friends at the top.
-- Friend/contact suggestions underneath.
-- Copy that makes inviting feel meaningful, because inviting friends unlocks better social/game features.
-- Map or map-like placeholder showing nearby friend activity.
-- Groups section below.
-- Group cards/previews.
-- Create group / View groups entry.
-
-Crew should not be primarily a leaderboard screen.
-
-Crew examples:
-- Invite friends to unlock group games.
-- Suggested friend cards with Add buttons.
-- Local activity markers:
-  - “Rohan spotted a Civic Si.”
-  - “Dev drove through Olney.”
-  - “Arnav added a spot nearby.”
-
-Groups:
-- Groups can become a separate subpage later.
-- On the Crew page, show a preview of groups, not every group detail.
-- Groups are for making friend circles that can later play games together.
-
-------------------------------------------------------------
-GAMES
-------------------------------------------------------------
-
-Games is where timed events and current games live.
-
-Purpose:
-Show what game the user is currently playing, the most recent car spotted, the current leaderboard, and the entry point to start new games.
-
-Important:
-- No trophy icon.
-- No trophy section.
-- No trophy stat.
-- Do not put timed events on Crew.
-- The top “Now Playing” / active game area should take roughly half the screen.
-- For now, the main game is Car Spotting.
-
-Games should include:
-- Header: Games.
-- Now Playing section.
-- Current active game: Car Spotting.
-- Group being played with.
-- Time left if applicable.
-- Progress if applicable.
-- Most recent car spotted.
-- Horizontal media carousel for the recent spotted car.
-  - Static placeholders are fine.
-  - Could imply a 3D model/photo carousel, but do not implement real 3D.
-- Leaderboard for the current game/group.
-- Top few leaderboard rows.
-- “See full leaderboard” expandable/dropdown or navigation affordance.
-- Start a New Game section at the bottom.
-- Game options such as:
-  - Car Spotting
-  - Territory Capture
-  - Spot Bingo later if needed
-
-Start New Game behavior:
-- “Choose a game” should eventually navigate to a new screen for starting a game.
-- Start flow should allow selecting an existing group.
-- If the user does not have a group, allow selecting people manually.
-- Do not implement the full flow unless specifically requested.
-- For static UI, represent this with placeholder cards/buttons.
-
-------------------------------------------------------------
-GARAGE
-------------------------------------------------------------
-
-Garage is the user’s profile, car identity, and collection.
-
-Purpose:
-Show the user profile, their cars, dream/favorite cars, and catalog of spotted cars.
-
-Important:
-- No trophies.
-- No trophy stat.
-- Daily driver/current car should be smaller than earlier mockups.
-- Modifications should be expandable/collapsible.
-- Dream car should appear below the main car.
-- Spotted cars/catalog should appear at the bottom and can be refined later.
-
-Garage should include:
-- Profile header.
-- User avatar/initials.
-- Name/handle.
-- Stats:
-  - # spotted
-  - # cars
-  - # friends
-- Your Cars section.
-  - Horizontal carousel.
-  - Daily driver/current car.
-  - Car image placeholder.
-  - Car name/model/trim.
-  - Mods & info as an expandable dropdown.
-- Dream Car / Favorites section.
-  - Horizontal carousel.
-  - Dream/favorite cars.
-- Cars Spotted section at the bottom.
-  - Future catalog/garage/pokedex-style collection.
-  - Static placeholder grid/list is fine for now.
-  - Eventually each car can have info, rarity, where/when spotted, image, etc.
-
-============================================================
-6. VISUAL THEME
-============================================================
-
-Primary theme name:
-Night Drive
-
-The app should visually feel like:
-- asphalt at night
-- brake lights
-- warm dashboard glow
-- local roads
-- garage culture
-- understated mobile-native social app
-
-Do not make it:
-- neon cyberpunk
-- shiny glassmorphism
-- purple gradient SaaS
-- blue AI dashboard
-- luxury dealership
-- racing game HUD
-
-Preferred colors:
-
-Background:
-#0D0C0A
-
-Surface/Card:
-#18140F
-
-Raised Surface:
-#211B14
-
-Border:
-#33281E
-
-Primary Brake Orange:
-#FF5538
-
-Pressed Orange:
-#E9472E
-
-Text Main:
-#F7F2EA
-
-Text Muted:
-#A69A8D
-
-Text Faint:
-#6F665E
-
-Map / Activity Teal:
-#18BFA3
-
-Garage Blue:
-#4A8DFF
-
-Timed Amber:
-#FFB84D
-
-Success Green:
-#4CC96F
-
-Color usage:
-- Orange/red is for primary actions, active tab, camera button, active game, and important CTAs.
-- Teal is for map/local/nearby activity.
-- Blue is for garage/catalog/car info.
-- Amber is for timed events, urgency, or time left.
-- Green is for completion/success only.
-- Most of the UI should remain dark/warm with subtle borders.
-- Do not overuse accent colors.
+Color rules:
+- Orange/red = primary actions, active tab, camera button, active game.
+- Teal = map/local/nearby activity.
+- Blue = garage/catalog/car info.
+- Amber = timed events or urgency.
+- Green = success/completion only.
+- Most UI should stay dark, warm, and restrained.
 - Do not make every card colorful.
-- Do not use gradients unless specifically requested, and never use purple-blue AI gradients.
 
-Specific anti-patterns:
-- No purple gradients.
-- No blue-purple gradients.
-- No pastel blobs.
-- No glowing neon cards.
-- No glassmorphism as the main style.
-- No random translucent panels.
-- No giant glossy hero cards.
-- No overly rounded pill-world UI.
-- No generic crypto dashboard colors.
-
-============================================================
-7. TYPOGRAPHY
-============================================================
-
-Preferred font direction:
+Typography:
+Preferred:
 - Headings: Space Grotesk SemiBold
 - Body/UI: Manrope
 - Buttons: Manrope SemiBold
 - Metadata: Manrope Medium
-- Optional technical/spec text: IBM Plex Mono, very sparingly
 
-However:
-If custom fonts are not already configured, do not break the app just to add fonts.
-
-For the MVP, it is acceptable to use the native iOS system font if needed. A native iOS app using SF Pro can still look excellent. The non-AI feel comes more from layout, specificity, spacing, content, and restraint than from custom fonts alone.
+If custom fonts are not configured, use native iOS system font. Do not break the app just to add fonts.
 
 Typography rules:
-- No huge SaaS hero headlines.
-- No giant centered marketing headings.
-- No “landing page” typography.
-- Use compact mobile hierarchy.
-- Headings should be clear but not massive.
-- Body text should be readable.
-- Metadata should be short and quiet.
-- Stats should be legible, not decorative.
-- Avoid using too many font weights.
-- Avoid all-caps except tiny labels/badges where it genuinely helps.
+- No giant SaaS hero text
+- No centered landing-page layouts
+- Compact mobile hierarchy
+- Clear section titles
+- Short metadata
+- Readable labels
+- Avoid too many font weights
 
-Suggested sizing direction:
-- Screen title: 26–30 pt, semibold/bold.
-- Section title: 15–18 pt, semibold.
-- Card title: 14–17 pt, semibold.
-- Body: 13–15 pt.
-- Metadata: 11–13 pt.
-- Button text: 14–16 pt, semibold.
+Anti-AI-slop rules:
+Avoid:
+- Purple/blue gradients
+- Glassmorphism
+- Neon glow
+- Floating pastel blobs
+- Generic dashboard cards
+- Over-rounded cards everywhere
+- Too many pills/badges
+- Random icons on every row
+- Fake analytics dashboards
+- AI features
+- Premium/pro features
+- Trophies
+- Trophy icons
+- Trophy stats
+- Generic marketing copy
 
-============================================================
-8. COMPONENT STYLE
-============================================================
+Never use copy like:
+- Unlock insights
+- Seamlessly connect
+- Transform your experience
+- Elevate your journey
+- AI-powered
+- Revolutionize the way you drive
 
-Cards:
-- Dark warm surfaces.
-- Subtle borders.
-- Minimal shadow or no shadow.
-- Radius should be moderate, not cartoonishly round.
-- Avoid identical card layouts everywhere.
-- Vary layout based on the content.
+Use specific car/social copy:
+- Rohan spotted a Civic Si near Georgia Ave.
+- Dev logged a 12-mile drive.
+- Savar added a WRX to his garage.
+- You’re 3 spots behind Declan.
+- Car Spotting ends in 5h 12m.
 
-Buttons:
-- Primary button uses Brake Orange.
-- Secondary buttons use dark surface with border.
-- Buttons should be compact and tappable.
-- Avoid huge CTA buttons unless it is the central action.
+Feature concepts:
 
-Chips:
-- Use sparingly.
-- Do not turn every label into a pill.
-- Chips are okay for selected group, status, small filter, or friend suggestion.
+HOME:
+Personal/social landing page. Compact current car/daily driver strip, small challenge/status card, then feed of friend activity. No large stats dashboard.
 
-Icons:
-- Use SF Symbols where appropriate.
-- Icons must support meaning.
-- Do not place icons on every single row.
-- No trophy icons.
-- No trophy features.
+CREW:
+Friends/groups/local activity. Invite friends at the top. Friend suggestions. Map-like nearby activity placeholder. Groups preview. Timed games do NOT belong here.
 
-Images:
-- Static placeholders are fine.
-- Car placeholders should feel intentional, not broken.
-- Use simple silhouettes or blocks if assets do not exist.
-- Do not fetch remote images.
-- Do not add random stock imagery.
+GAMES:
+Timed events and active games. Current game/Now Playing section should be prominent. For now main game is Car Spotting. Show recent spotted car, media carousel placeholder, current group leaderboard, see full leaderboard affordance, and start new game options. No trophy icon.
 
-Maps:
-- Until real maps are implemented, use a static map-like placeholder.
-- It should suggest roads/local activity, not pretend to be a full live map.
-- Use teal/orange markers sparingly.
+GARAGE:
+Profile and car identity. Stats: # spotted, # cars, # friends. Smaller daily driver section. Mods/info should be expandable. Dream/favorite cars below. Spotted cars/catalog at bottom. No trophies.
 
-Feed:
-- Feed items should read like real social activity.
-- Use friend names, car names, places, and times.
-- Avoid generic generated text.
+Fake data style:
+Use local/social/car-specific data.
 
-Good feed copy:
-- “Rohan spotted a Civic Si near Georgia Ave.”
-- “Dev logged a 12-mile drive.”
-- “Savar added a WRX to his garage.”
-- “Arnav joined Olney Drivers.”
-- “You moved into 2nd in Car Spotting.”
-
-Bad feed copy:
-- “User completed an activity.”
-- “Unlock new insights.”
-- “Your driving experience was enhanced.”
-- “Seamlessly connect with your automotive community.”
-
-============================================================
-9. ANTI-AI-SLOP RULES
-============================================================
-
-Avoid all common AI-generated app tells:
-
-Visual tells:
-- Purple/blue gradient backgrounds.
-- Generic SaaS card grids.
-- Over-rounded cards everywhere.
-- Identical spacing on every component.
-- Same card layout repeated across all screens.
-- Glassmorphism everywhere.
-- Glowing borders.
-- Floating pastel blobs.
-- Random decorative icons.
-- Too many badges.
-- Too many pills.
-- Shiny fake dashboard polish.
-- Dribbble-style empty UI with no real use case.
-
-Copy tells:
-- “Unlock insights”
-- “Transform your experience”
-- “Seamlessly connect”
-- “Elevate your journey”
-- “Powerful yet simple”
-- “Smart recommendations”
-- “AI-powered”
-- “Revolutionize the way you drive”
-- “Experience the future of mobility”
-
-Feature tells:
-- Do not invent AI features.
-- Do not add fake analytics dashboards.
-- Do not add trophies.
-- Do not add rewards systems unless specifically requested.
-- Do not add complex settings pages.
-- Do not add onboarding unless specifically requested.
-- Do not add auth screens unless specifically requested.
-- Do not add backend placeholders unless specifically requested.
-- Do not add “premium” or “pro” features.
-- Do not create a fake marketplace.
-- Do not create a fake dealership/buying flow.
-
-The UI should feel like someone who actually likes cars and uses the app with friends designed it.
-
-============================================================
-10. FAKE DATA STYLE
-============================================================
-
-Use static fake data that feels local/social/car-specific.
-
-Friend names:
-- Rohan
-- Dev
-- Arnav
-- Declan
-- Heacy
-- Dhrusha
-- Savar
-- Ronald
-- You
+Names:
+Rohan, Dev, Arnav, Declan, Heacy, Dhrusha, Savar, Ronald, You
 
 Groups:
-- Olney Drivers
-- UMD Cars
-- Sunday Cruise
-- Garage Chat
-- Backroads
+Olney Drivers, UMD Cars, Sunday Cruise, Garage Chat, Backroads
 
 Cars:
-- 2019 Mazda MX-5
-- Honda Civic Si
-- Subaru WRX
-- Subaru Crosstrek
-- VW Golf GTI
-- Porsche 911 GT3
-- Ford F-150
-- BMW M3
-- Nissan GT-R R34
-- Toyota Supra
-- Audi RS5
+2019 Mazda MX-5, Honda Civic Si, Subaru WRX, Subaru Crosstrek, VW Golf GTI, Porsche 911 GT3, Ford F-150, BMW M3, Nissan GT-R R34, Toyota Supra, Audi RS5
 
 Places:
-- Olney
-- Georgia Ave
-- UMD
-- Rockville
-- Bethesda
-- Norbeck
-- ICC
-- Downtown Silver Spring
+Olney, Georgia Ave, UMD, Rockville, Bethesda, Norbeck, ICC, Downtown Silver Spring
 
-Example game data:
-- Car Spotting
-- 10 / 15 cars spotted
-- Ends in 5h 12m
-- Most recent: Subaru Crosstrek spotted by Ronald
-- Leaderboard:
-  1. Declan — 24 spots
-  2. Heacy — 19 spots
-  3. Dhrusha — 16 spots
-  4. You — 14 spots
+Code rules:
+- Keep code simple
+- Keep files small
+- Use clear names
+- Use ScrollView/LazyVStack/LazyHStack where appropriate
+- Use Swift structs/static arrays for mock data
+- Create previews when useful
+- Do not leave broken compile errors
+- Do not over-engineer
 
-Example feed data:
-- “Rohan spotted a Civic Si near Georgia Ave.”
-- “Dev logged a 12-mile drive.”
-- “Savar added a WRX to his garage.”
-- “Arnav joined Olney Drivers.”
-- “Ronald spotted a Subaru Crosstrek.”
-
-============================================================
-11. CODING RULES
-============================================================
-
-General:
-- Keep code simple.
-- Keep files small.
-- Use clear names.
-- Avoid unnecessary abstractions.
-- Avoid large monolithic views.
-- Use reusable components when a view gets repeated.
-- Do not overuse ViewModels for purely static UI unless helpful.
-- Use local static arrays for fake data.
-- Use Swift structs for mock data when useful.
-- Keep previews working when possible.
-
-Do:
-- Create feature-specific models if needed.
-- Create feature-specific components.
-- Use SwiftUI idioms.
-- Use ScrollView/LazyVStack/LazyHStack where appropriate.
-- Use safe area handling properly.
-- Keep the app mobile-first.
-- Make layouts adaptive enough for common iPhone sizes.
-
-Do not:
-- Add networking.
-- Add authentication.
-- Add Supabase.
-- Add real maps.
-- Add real camera.
-- Add external dependencies.
-- Rewrite unrelated files.
-- Modify another teammate’s feature.
-- Create global state.
-- Add complex navigation unless requested.
-- Add placeholder TODO systems everywhere.
-- Leave code in a broken compile state.
-
-If unsure:
-- Choose the simplest static SwiftUI implementation that satisfies the requested feature.
-- Ask before making architectural changes.
-- Do not assume permission to edit outside the assigned folder.
-
-============================================================
-12. TEAM / BRANCH RULES
-============================================================
-
-Main branch:
-- Never work directly on main.
-
-Feature branches:
-- feature/home
-- feature/crew
-- feature/games
-- feature/garage
-- feature/foundation
-
-Each teammate should stay in their assigned area.
-
-Suggested ownership:
-- Person with Mac:
-  - Foundation
-  - Xcode build verification
-  - Navigation
-  - Shared style
-  - Merge fixes
-  - Possibly Home
-- Person 2:
-  - Crew
-- Person 3:
-  - Games + Garage
-
-The Mac owner is the integrator because Windows teammates can write Swift code but cannot easily run the iOS simulator.
-
-Each Claude conversation should stay focused on one feature area to avoid repeated context and token waste.
-
-============================================================
-13. HOW TO RESPOND TO FUTURE FEATURE PROMPTS
-============================================================
-
-When given a feature prompt, follow this process:
-
-1. Restate the feature boundary briefly.
-2. Inspect the relevant files if using Claude Code.
-3. Modify only the allowed folder(s).
-4. Build the requested static UI.
-5. Use fake data.
-6. Create reusable local components.
-7. Avoid unrelated architecture changes.
-8. Keep the app consistent with the Night Drive theme.
-9. Avoid AI-slop patterns.
-10. Do not add unrequested features.
-
-If the current prompt says:
-“Only create files inside Features/Games”
-then only create files inside Features/Games.
-
-If the current prompt says:
-“Do not modify navigation”
-then do not modify navigation.
-
-If the current prompt says:
-“Static UI only”
-then no networking, no auth, no Supabase, no live APIs, no camera, no real map.
-
-============================================================
-14. FEATURE-SPECIFIC PROMPT TEMPLATE
-============================================================
-
-When someone starts work on a feature, they should paste this after the constitution:
-
-“I am assigned to the [FEATURE NAME] feature.
-
-Only modify files inside:
-Features/[FEATURE NAME]
-
-Build static SwiftUI UI only.
-Use fake data.
-No networking.
-No authentication.
-No Supabase.
-No real camera.
-No real map.
-Do not modify unrelated features.
-Do not modify global navigation unless I explicitly ask.
-
-Follow the Apex constitution exactly.
-Keep the Night Drive theme.
-Avoid AI-slop UI.
-Do not add trophies.
-
-Now build: [SPECIFIC SCREEN OR COMPONENT REQUEST].”
-
-============================================================
-15. FINAL DESIGN STANDARD
-============================================================
-
-Apex should feel like a real app that a small group of car friends would actually use.
-
-It should be:
-- specific
-- local
-- social
-- compact
-- dark
-- warm
-- car-aware
-- mobile-native
-- easy to build feature-by-feature
-
-It should not be:
-- generic
-- over-polished
-- vague
-- AI-ish
-- dashboard-heavy
-- trophy-heavy
-- feature-bloated
-- gradient-based
-- template-looking
-
-When in doubt, make it simpler, more specific, and more useful.
+When responding to a feature prompt:
+1. Respect the assigned folder.
+2. Build only the requested feature/component.
+3. Use fake data.
+4. Follow Night Drive theme.
+5. Avoid AI-slop UI.
+6. Do not add unrequested features.
+7. Stop.
