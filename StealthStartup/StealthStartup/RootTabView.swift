@@ -3,12 +3,17 @@
 //  Apex
 //
 //  App shell. Five main tabs: Home, Crew, Camera, Games, Garage.
-//  Only Home is built; the rest are placeholders for now.
+//  Home, Crew, Games, and Garage are built; Camera is a placeholder for now.
 //
 
 import SwiftUI
 
 struct RootTabView: View {
+    // Injected by RootView via .environmentObject(auth). Makes the signed-in
+    // session available to this shell and every tab beneath it, so screens can
+    // query "my" data without re-reading the session themselves.
+    @EnvironmentObject private var auth: AuthService
+
     init() {
         configureBarAppearance()
     }
@@ -18,16 +23,16 @@ struct RootTabView: View {
             HomeView()
                 .tabItem { Label("Home", systemImage: "house.fill") }
 
-            PlaceholderScreen(title: "Crew", systemImage: "person.2.fill")
+            CrewView()
                 .tabItem { Label("Crew", systemImage: "person.2.fill") }
 
             PlaceholderScreen(title: "Camera", systemImage: "camera.fill")
                 .tabItem { Label("Camera", systemImage: "camera.fill") }
 
-            PlaceholderScreen(title: "Games", systemImage: "flag.checkered")
+            GamesView()
                 .tabItem { Label("Games", systemImage: "flag.checkered") }
 
-            PlaceholderScreen(title: "Garage", systemImage: "car.2.fill")
+            GarageView()
                 .tabItem { Label("Garage", systemImage: "car.2.fill") }
         }
         .tint(AppColor.brakeOrange)

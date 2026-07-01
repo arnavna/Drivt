@@ -1,0 +1,118 @@
+import Foundation
+import Supabase
+import UIKit
+
+/// A row in `profiles`. Column names match the schema exactly (snake_case),
+/// mapped to Swift camelCase via CodingKeys.
+struct Profile: Codable, Identifiable, Sendable {
+    let id: UUID
+    var username: String?
+    var displayName: String?
+    var avatarURL: String?
+    var dailyDriverCarID: UUID?
+    let createdAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case username
+        case displayName      = "display_name"
+        case avatarURL        = "avatar_url"
+        case dailyDriverCarID = "daily_driver_car_id"
+        case createdAt        = "created_at"
+    }
+}
+
+/// Reads and writes the signed-in user's own profile, including avatar upload.
+final class UserService {
+
+    private let bucket = "avatars"
+
+    /// The current user's id, or throws if signed out.
+    private func requireUserID() async throws -> UUID {
+        try await supabase.auth.session.user.id
+    }
+
+    // MARK: - Read
+
+    /// Fetches the signed-in user's profile row.
+    func fetchProfile() async throws -> Profile {
+        let userID = try await requireUserID()
+        return try await supabase
+            .from("profiles")
+            .select()
+            .eq("id", value: userID)
+            .single()
+            .execute()
+            .value
+    }
+
+    // MARK: - Update
+
+    /// Updates the display name and/or username on the current user's profile.
+    /// Pass `nil` for a field to leave it unchanged. Returns the updated row.
+    @discardableResult
+    func updateProfile(displayName: String? = nil, username: String? = nil) async throws -> Profile {
+        let userID = try await requireUserID()
+
+        // Only send the fields the caller actually provided.
+        var changes: [String: String] = [:]
+        if let displayName { changes["display_name"] = displayName }
+        if let username { changes["username"] = username }
+
+        return try await supabase
+            .from("profiles")
+            .update(changes)
+            .eq("id", value: userID)
+            .single()
+            .execute()
+            .value
+    }
+
+    // MARK: - Avatar
+
+    /// Uploads a new avatar to the `avatars` bucket at `<userID>/avatar.jpg`
+    /// (the RLS-required path convention), saves the public URL to
+    /// `profiles.avatar_url`, and returns that URL string.
+    @discardableResult
+    func uploadAvatar(_ image: UIImage) async throws -> String {
+        let userID = try await requireUserID()
+
+        guard let data = image.jpegData(compressionQuality: 0.85) else {
+            throw UserServiceError.imageEncodingFailed
+        }
+
+        let path = "\(userID.uuidString.lowercased())/avatar.jpg"
+
+        // upsert so re-uploading overwrites the same object instead of erroring.
+        try await supabase.storage
+            .from(bucket)
+            .upload(
+                path,
+                data: data,
+                options: FileOptions(contentType: "image/jpeg", upsert: true)
+            )
+
+        // Public bucket → build a stable public URL. Append a cache-buster so
+        // the UI reloads the new image even though the path is unchanged.
+        let publicURL = try supabase.storage.from(bucket).getPublicURL(path: path)
+        let urlString = "\(publicURL.absoluteString)?t=\(Int(Date().timeIntervalSince1970))"
+
+        try await supabase
+            .from("profiles")
+            .update(["avatar_url": urlString])
+            .eq("id", value: userID)
+            .execute()
+
+        return urlString
+    }
+}
+
+enum UserServiceError: LocalizedError {
+    case imageEncodingFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .imageEncodingFailed: return "Couldn't encode the selected image as JPEG."
+        }
+    }
+}
