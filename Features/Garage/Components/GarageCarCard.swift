@@ -43,18 +43,13 @@ struct GarageCarCard: View {
         .background(GAC.raised)
         .cornerRadius(12)
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(GAC.border, lineWidth: 1))
-        .frame(width: 260)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
 #Preview {
-    ScrollView(.horizontal) {
-        HStack(spacing: 12) {
-            ForEach(GarageMockData.myCars) { car in
-                GarageCarCard(car: car)
-            }
-        }
+    GarageCarCard(car: GarageMockData.myCars[0])
+        .frame(height: 400)
         .padding(16)
-    }
-    .background(GAC.bg)
+        .background(GAC.bg)
 }

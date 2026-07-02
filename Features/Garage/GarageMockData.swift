@@ -35,7 +35,7 @@ struct GarageStats {
 }
 
 enum CarSilhouetteType {
-    case coupe, sedan, suv
+    case sedan, suv, minivan, sportsCar, pickupTruck
 }
 
 struct GarageCar: Identifiable {
@@ -116,7 +116,7 @@ enum GarageMockData {
             year: "2019", make: "Mazda", model: "MX-5",
             detail: "Soul Red · 6-speed manual",
             tag: "Daily driver",
-            silhouette: .coupe,
+            silhouette: .sportsCar,
             mods: [
                 CarMod(name: "Tein coilovers",    category: "Suspension"),
                 CarMod(name: "Enkei RPF1 wheels", category: "Wheels"),
@@ -129,24 +129,25 @@ enum GarageMockData {
             year: "2021", make: "Ford", model: "F-150",
             detail: "Blue · weekend hauler",
             tag: "Family car",
-            silhouette: .suv,
+            silhouette: .pickupTruck,
             mods: [],
             specs: CarSpecs(engine: "3.5L EcoBoost V6", transmission: "10-speed auto", color: "Blue")
         ),
     ]
 
     static let dreamCars: [DreamCar] = [
-        DreamCar(make: "Porsche", model: "911 GT3",  note: "992 · the someday car",        silhouette: .coupe),
+        DreamCar(make: "Porsche", model: "911 GT3",  note: "992 · the someday car",        silhouette: .sportsCar),
         DreamCar(make: "Nissan",  model: "GT-R R34", note: "Bayside Blue · favorite spot", silhouette: .sedan),
-        DreamCar(make: "Toyota",  model: "Supra",    note: "Mk4 · poster car",             silhouette: .coupe),
+        DreamCar(make: "Toyota",  model: "Supra",    note: "Mk4 · poster car",             silhouette: .sportsCar),
     ]
 
     static let spottedCars: [SpottedCarEntry] = [
         SpottedCarEntry(make: "Honda",  model: "Civic Si",   location: "near Georgia Ave", rarity: .common,  silhouette: .sedan),
         SpottedCarEntry(make: "Subaru", model: "WRX",        location: "in Olney",         rarity: .common,  silhouette: .sedan),
         SpottedCarEntry(make: "BMW",    model: "M3",         location: "near Rockville",   rarity: .rare,    silhouette: .sedan),
-        SpottedCarEntry(make: "Audi",   model: "RS5",        location: "near UMD",         rarity: .rare,    silhouette: .coupe),
-        SpottedCarEntry(make: "VW",     model: "Golf GTI",   location: "downtown",         rarity: .common,  silhouette: .coupe),
+        SpottedCarEntry(make: "Audi",   model: "RS5",        location: "near UMD",         rarity: .rare,    silhouette: .sportsCar),
+        SpottedCarEntry(make: "VW",     model: "Golf GTI",   location: "downtown",         rarity: .common,  silhouette: .sportsCar),
         SpottedCarEntry(make: "Subaru", model: "Crosstrek",  location: "spotted by Ronald", rarity: .newSpot, silhouette: .suv),
+        SpottedCarEntry(make: "Honda",  model: "Odyssey",    location: "near the school",  rarity: .common,  silhouette: .minivan),
     ]
 }
