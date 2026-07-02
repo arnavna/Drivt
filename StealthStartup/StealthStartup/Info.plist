@@ -24,5 +24,15 @@
 			</array>
 		</dict>
 	</array>
+
+	<!-- Camera Spotting flow: native camera capture (Features/Camera). -->
+	<key>NSCameraUsageDescription</key>
+	<string>Apex needs your camera to spot cars.</string>
+
+	<!-- Camera Spotting flow: only ever used for a vague “City, ST” label
+	     on a spot — see LocationService, which coarsens/rounds before
+	     storing and never keeps exact street-level location. -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Apex uses your location to tag spots with a general area, like “Philadelphia, PA” -- never your exact address.</string>
 </dict>
 </plist>
