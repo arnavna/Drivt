@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Google OAuth client ID for this iOS app.
+	     Format: <NUMBER>-<HASH>.apps.googleusercontent.com
+	     Get it from Google Cloud Console → APIs & Services → Credentials → your iOS OAuth client. -->
+	<key>GIDClientID</key>
+	<string>906533556013-3olvl4qoj449268sfpujrgpm8jasag7h.apps.googleusercontent.com</string>
+
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>GIDClientID</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<!-- REVERSED client ID: take GIDClientID above and reverse the
+				     dotted parts, i.e. com.googleusercontent.apps.<NUMBER>-<HASH>
+				     (NOT the plain client ID). This is the redirect scheme onOpenURL receives. -->
+				<string>com.googleusercontent.apps.906533556013-3olvl4qoj449268sfpujrgpm8jasag7h</string>
+			</array>
+		</dict>
+	</array>
+
+	<!-- Camera Spotting flow: native camera capture (Features/Camera). -->
+	<key>NSCameraUsageDescription</key>
+	<string>Apex needs your camera to spot cars.</string>
+
+	<!-- Camera Spotting flow: only ever used for a vague “City, ST” label
+	     on a spot — see LocationService, which coarsens/rounds before
+	     storing and never keeps exact street-level location. -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Apex uses your location to tag spots with a general area, like “Philadelphia, PA” -- never your exact address.</string>
+</dict>
+</plist>
