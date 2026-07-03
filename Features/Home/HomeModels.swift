@@ -1,3 +1,5 @@
+import Combine
+
 //
 //  HomeModels.swift
 //  Apex
@@ -31,9 +33,11 @@ struct HomeChallenge {
 
 /// Kind of friend activity in the feed.
 enum ActivityKind {
-    case spot   // spotted a car (local / nearby — teal)
-    case drive  // logged a drive (orange)
-    case garage // added a car to garage (blue)
+    case spot    // spotted a car (teal)
+    case drive   // logged a drive (orange)
+    case garage  // added a car to garage (blue)
+    case social  // friend joined / friend_accepted (green)
+    case game    // game_won / game_progress (amber)
 }
 
 /// A single entry in the friend activity feed.

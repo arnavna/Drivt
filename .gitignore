@@ -4,3 +4,7 @@ supabase/.env
 
 # Supabase CLI local link cache — regenerated per machine via `supabase link`.
 supabase/.temp/
+
+# Xcode user data
+*.xcuserstate
+**/xcuserdata/

@@ -24,12 +24,14 @@ struct SpotService {
         note: String?,
         verificationStatus: String,
         aiConfidence: Double?,
-        countsForPoints: Bool
+        countsForPoints: Bool,
+        challengeID: UUID? = nil
     ) async throws -> Spot {
         let userID = try await requireUserID()
 
         struct NewSpot: Encodable {
             let spotter_id: UUID
+            let challenge_id: UUID?
             let make: String
             let model: String
             let year: Int?
@@ -46,7 +48,8 @@ struct SpotService {
         }
 
         let payload = NewSpot(
-            spotter_id: userID, make: make, model: model, year: year,
+            spotter_id: userID, challenge_id: challengeID,
+            make: make, model: model, year: year,
             color: color, trim: trim,
             image_url: imageURL, latitude: latitude, longitude: longitude,
             location_label: locationLabel, note: note,

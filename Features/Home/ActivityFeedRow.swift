@@ -63,6 +63,8 @@ struct ActivityFeedRow: View {
         case .spot:   return AppColor.teal
         case .drive:  return AppColor.brakeOrange
         case .garage: return AppColor.garageBlue
+        case .social: return AppColor.successGreen
+        case .game:   return AppColor.amber
         }
     }
 }

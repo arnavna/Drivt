@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct GamesView: View {
+    @StateObject private var viewModel = ChallengeViewModel()
+
     var body: some View {
         ZStack {
             GC.bg.ignoresSafeArea()
@@ -34,12 +36,14 @@ struct GamesView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
 
-                    NowPlayingCard(game: GamesMockData.activeGame)
+                    // Active challenge section
+                    nowPlayingSection
                         .padding(.horizontal, 16)
 
+                    // Leaderboard — still static (real-time not in scope yet)
                     LeaderboardCard(
                         entries: GamesMockData.leaderboard,
-                        group: GamesMockData.activeGame.group
+                        group: "All Players"
                     )
                     .padding(.horizontal, 16)
 
@@ -51,6 +55,74 @@ struct GamesView: View {
                 .padding(.vertical, 8)
             }
         }
+        .task { await viewModel.loadActiveChallenge() }
+        .alert("Error", isPresented: Binding(
+            get:  { viewModel.errorMessage != nil },
+            set:  { if !$0 { viewModel.errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { viewModel.errorMessage = nil }
+        } message: {
+            Text(viewModel.errorMessage ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private var nowPlayingSection: some View {
+        if viewModel.isLoading {
+            HStack(spacing: 10) {
+                ProgressView().tint(GC.textFaint)
+                Text("Loading challenge…")
+                    .font(.subheadline)
+                    .foregroundColor(GC.textFaint)
+            }
+            .padding(.vertical, 20)
+
+        } else if let game = viewModel.asActiveGame {
+            NowPlayingCard(game: game)
+
+        } else if let challenge = viewModel.activeChallenge, challenge.isExpired {
+            ChallengeStatusCard(
+                icon: "flag.checkered",
+                title: "Challenge ended",
+                subtitle: "\(challenge.title) wrapped up. New one coming soon."
+            )
+
+        } else {
+            ChallengeStatusCard(
+                icon: "clock",
+                title: "No active challenge",
+                subtitle: "Check back soon for the next weekly challenge."
+            )
+        }
+    }
+}
+
+// MARK: - Empty / expired state card
+
+private struct ChallengeStatusCard: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 22))
+                .foregroundColor(GC.textFaint)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(GC.textMain)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundColor(GC.textMuted)
+            }
+            Spacer()
+        }
+        .padding(16)
+        .background(GC.raised)
+        .cornerRadius(12)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
     }
 }
 

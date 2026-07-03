@@ -1,6 +1,12 @@
 import SwiftUI
+import Auth
 
 struct GarageView: View {
+    // Auth session (injected by RootView via .environmentObject) powers the
+    // logout affordance and provides an email fallback for the profile header.
+    @EnvironmentObject private var auth: AuthService
+
+    // Garage state: profile, cars, spots, and CRUD live in the view model.
     @StateObject private var viewModel = GarageViewModel()
 
     @State private var editorMode: GarageCarEditorView.Mode?
@@ -24,11 +30,14 @@ struct GarageView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
 
-                    // Profile
-                    if let profile = viewModel.profile {
-                        GarageProfileHeader(profile: profile)
-                            .padding(.horizontal, 16)
-                    }
+                    // Profile — sourced from the signed-in Supabase profile,
+                    // with the auth email as a display fallback and logout.
+                    GarageProfileHeader(
+                        profile: viewModel.profile,
+                        email: auth.session?.user.email,
+                        onLogout: signOut
+                    )
+                    .padding(.horizontal, 16)
 
                     // Stats
                     GarageStatsRow(
@@ -131,8 +140,15 @@ struct GarageView: View {
             Text(viewModel.loadErrorMessage ?? "")
         }
     }
+
+    private func signOut() {
+        Task {
+            try? await auth.signOut()
+        }
+    }
 }
 
 #Preview {
     GarageView()
+        .environmentObject(AuthService())
 }

@@ -37,11 +37,15 @@ final class CameraSpottingViewModel: ObservableObject {
     private var longitude: Double?
 
     private let recognitionService = CarRecognitionService()
-    private let locationService = LocationService()
-    private let storageService = StorageService()
-    private let spotService = SpotService()
-    private let activityService = ActivityService()
+    private let locationService    = LocationService()
+    private let storageService     = StorageService()
+    private let spotService        = SpotService()
+    private let activityService    = ActivityService()
     private let notificationService = NotificationService()
+    private let challengeService   = ChallengeService()
+
+    // Populated at init so the camera submit can tag the spot to the active challenge.
+    private var activeChallengeID: UUID?
 
     var canSubmit: Bool {
         !make.trimmingCharacters(in: .whitespaces).isEmpty
@@ -76,6 +80,12 @@ final class CameraSpottingViewModel: ObservableObject {
     var earnsPoints: Bool {
         guard let aiResult, effectiveVerificationStatus == .verified else { return false }
         return aiResult.confidence >= aiResult.pointsConfidenceThreshold
+    }
+
+    /// Call once when the camera screen appears so the active challenge ID is
+    /// ready by the time the user hits Submit.
+    func fetchActiveChallenge() async {
+        activeChallengeID = (try? await challengeService.fetchActiveChallenge())?.id
     }
 
     /// Kicks off blur → crop → upload → recognize → confirm once the user takes a photo.
@@ -198,13 +208,17 @@ final class CameraSpottingViewModel: ObservableObject {
                     note: trimmedCaption.isEmpty ? nil : trimmedCaption,
                     verificationStatus: verificationStatus.rawValue,
                     aiConfidence: aiConfidence,
-                    countsForPoints: countsForPoints
+                    countsForPoints: countsForPoints,
+                    challengeID: activeChallengeID
                 )
 
                 // Best-effort side effects — a spot the user can already see
                 // in their Garage shouldn't be reported as "failed" just
                 // because the feed/notification write hiccuped.
                 try? await activityService.logCarSpotted(carSpotID: spot.id)
+                if activeChallengeID != nil {
+                    try? await activityService.logGameProgress()
+                }
                 try? await notificationService.notifyFriendsOfSpot(carSpotID: spot.id)
 
                 stage = .success
