@@ -3,15 +3,16 @@
 //  Apex
 //
 //  Personal / social landing page: a compact current-car strip, a small
-//  challenge/status card, then a feed of friend activity. Static fake data.
+//  challenge/status card, then a live feed of friend activity.
 //
 
 import SwiftUI
 
 struct HomeView: View {
+    @StateObject private var viewModel = HomeViewModel()
+
+    // Car strip remains static (Person 2's domain).
     private let car = HomeSampleData.currentCar
-    private let challenge = HomeSampleData.challenge
-    private let activity = HomeSampleData.activity
 
     var body: some View {
         ZStack {
@@ -22,7 +23,9 @@ struct HomeView: View {
                     header
 
                     CurrentCarStrip(car: car)
-                    ChallengeCard(challenge: challenge)
+                    if let homeChallenge = viewModel.homeChallenge {
+                        ChallengeCard(challenge: homeChallenge)
+                    }
 
                     Text("Friend activity")
                         .font(.headline)
@@ -34,8 +37,20 @@ struct HomeView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
             }
+            .refreshable { await viewModel.refresh() }
+        }
+        .task { await viewModel.loadHomeFeed() }
+        .alert("Error", isPresented: Binding(
+            get:  { viewModel.errorMessage != nil },
+            set:  { if !$0 { viewModel.errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { viewModel.errorMessage = nil }
+        } message: {
+            Text(viewModel.errorMessage ?? "")
         }
     }
+
+    // MARK: - Header (unchanged)
 
     private var header: some View {
         HStack(spacing: 12) {
@@ -67,12 +82,31 @@ struct HomeView: View {
         .padding(.top, 8)
     }
 
+    // MARK: - Feed
+
+    @ViewBuilder
     private var feed: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(activity.enumerated()), id: \.element.id) { index, item in
-                ActivityFeedRow(item: item)
-                if index < activity.count - 1 {
-                    Divider().overlay(AppColor.border)
+        if viewModel.isLoading && viewModel.friendActivities.isEmpty {
+            HStack(spacing: 8) {
+                ProgressView().tint(AppColor.textFaint)
+                Text("Loading activity…")
+                    .font(.subheadline)
+                    .foregroundStyle(AppColor.textFaint)
+            }
+            .padding(.vertical, 16)
+        } else if viewModel.friendActivities.isEmpty {
+            Text("No activity yet. Add friends to see their spots and drives here.")
+                .font(.subheadline)
+                .foregroundStyle(AppColor.textFaint)
+                .padding(.vertical, 16)
+        } else {
+            VStack(spacing: 0) {
+                let items = viewModel.friendActivities
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    ActivityFeedRow(item: item)
+                    if index < items.count - 1 {
+                        Divider().overlay(AppColor.border)
+                    }
                 }
             }
         }

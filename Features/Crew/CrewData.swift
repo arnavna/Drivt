@@ -1,12 +1,5 @@
 import Foundation
 
-struct FriendSuggestion: Identifiable {
-    let id = UUID()
-    let name: String
-    let mutualFriends: Int
-    let carLabel: String
-}
-
 struct CrewGroup: Identifiable {
     let id = UUID()
     let name: String
@@ -24,15 +17,6 @@ struct NearbyActivityItem: Identifiable {
 }
 
 enum CrewData {
-    static let friendSuggestions: [FriendSuggestion] = [
-        .init(name: "Rohan",   mutualFriends: 3, carLabel: "Mazda MX-5"),
-        .init(name: "Declan",  mutualFriends: 5, carLabel: "Civic Si"),
-        .init(name: "Arnav",   mutualFriends: 2, carLabel: "WRX"),
-        .init(name: "Heacy",   mutualFriends: 4, carLabel: "Golf GTI"),
-        .init(name: "Dhrusha", mutualFriends: 1, carLabel: "Crosstrek"),
-        .init(name: "Savar",   mutualFriends: 2, carLabel: "BMW M3"),
-    ]
-
     static let groups: [CrewGroup] = [
         .init(name: "Olney Drivers", memberCount: 8,  lastActivity: "Declan spotted a GT3 near Norbeck"),
         .init(name: "UMD Cars",      memberCount: 14, lastActivity: "Dev logged a 12-mi drive"),
