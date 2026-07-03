@@ -1,5 +1,6 @@
 import Foundation
 import Contacts
+import Combine
 
 // MARK: - Contact suggestion (local to Crew)
 
