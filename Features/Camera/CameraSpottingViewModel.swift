@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import Combine
 
 @MainActor
 final class CameraSpottingViewModel: ObservableObject {
