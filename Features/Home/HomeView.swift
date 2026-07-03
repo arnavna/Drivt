@@ -11,9 +11,8 @@ import SwiftUI
 struct HomeView: View {
     @StateObject private var viewModel = HomeViewModel()
 
-    // Car strip and challenge card remain static for now.
-    private let car       = HomeSampleData.currentCar
-    private let challenge = HomeSampleData.challenge
+    // Car strip remains static (Person 2's domain).
+    private let car = HomeSampleData.currentCar
 
     var body: some View {
         ZStack {
@@ -24,7 +23,9 @@ struct HomeView: View {
                     header
 
                     CurrentCarStrip(car: car)
-                    ChallengeCard(challenge: challenge)
+                    if let homeChallenge = viewModel.homeChallenge {
+                        ChallengeCard(challenge: homeChallenge)
+                    }
 
                     Text("Friend activity")
                         .font(.headline)

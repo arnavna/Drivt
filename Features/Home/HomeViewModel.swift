@@ -3,17 +3,35 @@ import Foundation
 @MainActor
 final class HomeViewModel: ObservableObject {
     @Published var friendActivities: [ActivityItem] = []
+    @Published var homeChallenge: HomeChallenge?
     @Published var isLoading = false
     @Published var errorMessage: String?
 
-    private let service = ActivityService()
+    private let activityService  = ActivityService()
+    private let challengeService = ChallengeService()
 
     func loadHomeFeed() async {
         isLoading = true
         errorMessage = nil
         do {
-            let entries = try await service.fetchHomeFeed()
+            // Fetch feed and active challenge concurrently.
+            async let feedTask      = activityService.fetchHomeFeed()
+            async let challengeTask = challengeService.fetchActiveChallenge()
+
+            let (entries, challenge) = try await (feedTask, challengeTask)
             friendActivities = entries.compactMap { toItem($0) }
+
+            if let challenge {
+                let progress = try await challengeService.fetchUserProgress(for: challenge)
+                homeChallenge = HomeChallenge(
+                    title: challenge.title,
+                    progress: progress.spotCount,
+                    total: challenge.effectiveGoal,
+                    endsIn: challenge.timeLeftLabel
+                )
+            } else {
+                homeChallenge = nil
+            }
         } catch {
             errorMessage = error.localizedDescription
         }

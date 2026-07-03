@@ -55,6 +55,7 @@ struct CameraSpottingView: View {
         } message: {
             Text(viewModel.errorMessage ?? "")
         }
+        .task { await viewModel.fetchActiveChallenge() }
     }
 
     private var idleState: some View {

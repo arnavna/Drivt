@@ -87,6 +87,10 @@ struct ActivityService {
         try await insert(type: .gameWon)
     }
 
+    func logGameProgress() async throws {
+        try await insert(type: .gameProgress)
+    }
+
     // MARK: - Read (called by HomeViewModel)
 
     /// Fetches the signed-in user's home feed: their own activities plus
