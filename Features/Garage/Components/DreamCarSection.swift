@@ -1,44 +1,95 @@
 import SwiftUI
 
+// A single fixed card frame — swiping pages through `dreamCars` so only
+// the silhouette/info inside the frame changes, rather than scrolling a
+// row of separate cards.
 struct DreamCarSection: View {
-    let dreamCars: [DreamCar]
+    let dreamCars: [GarageCar]
+    let onAdd: () -> Void
+    let onTap: (GarageCar) -> Void
+    let onEdit: (GarageCar) -> Void
+    let onDelete: (GarageCar) -> Void
+
+    @State private var selection = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Dream car")
-                .font(.subheadline.bold())
-                .foregroundColor(GAC.textMain)
-                .padding(.horizontal, 16)
+            GarageSectionHeader(
+                title: "Dream cars",
+                pageLabel: dreamCars.count > 1 ? "\(selection + 1)/\(dreamCars.count)" : nil,
+                addLabel: "Add dream car",
+                onAdd: onAdd
+            )
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(dreamCars) { car in
-                        DreamCarCard(car: car)
+            if dreamCars.isEmpty {
+                emptyState
+            } else {
+                TabView(selection: $selection) {
+                    ForEach(Array(dreamCars.enumerated()), id: \.offset) { index, car in
+                        DreamCarCard(car: car, onTap: { onTap(car) }, onEdit: { onEdit(car) }, onDelete: { onDelete(car) })
+                            .padding(.horizontal, 16)
+                            .tag(index)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 4)
+                .frame(height: 180)
+                .tabViewStyle(.page(indexDisplayMode: .never))
+
+                if dreamCars.count > 1 {
+                    CarouselPageDots(count: dreamCars.count, selection: selection)
+                        .padding(.horizontal, 16)
+                }
             }
         }
+        .onChange(of: dreamCars.count) { _, newCount in
+            if selection >= newCount { selection = max(0, newCount - 1) }
+        }
+    }
+
+    private var emptyState: some View {
+        Button(action: onAdd) {
+            VStack(spacing: 4) {
+                Image(systemName: "star")
+                    .font(.system(size: 20))
+                    .foregroundColor(GAC.textFaint)
+                Text("No dream cars yet")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundColor(GAC.textMain)
+                Text("Save the car you're chasing")
+                    .font(.caption)
+                    .foregroundColor(GAC.textFaint)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
+            .background(GAC.raised)
+            .cornerRadius(12)
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(GAC.border, lineWidth: 1))
+            .padding(.horizontal, 16)
+        }
+        .buttonStyle(.plain)
     }
 }
 
 private struct DreamCarCard: View {
-    let car: DreamCar
+    let car: GarageCar
+    var onTap: (() -> Void)? = nil
+    var onEdit: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Car2DSilhouette(type: car.silhouette, tint: GAC.amber)
+            Car2DSilhouette(type: .infer(make: car.make, model: car.model), tint: GAC.amber)
                 .frame(height: 70)
                 .padding(.vertical, 10)
 
             Divider().background(GAC.border)
 
             VStack(alignment: .leading, spacing: 3) {
-                HStack {
-                    Text("\(car.make) \(car.model)")
-                        .font(.subheadline.bold())
-                        .foregroundColor(GAC.textMain)
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(car.displayTitle)
+                            .font(.subheadline.bold())
+                            .foregroundColor(GAC.textMain)
+                    }
                     Spacer()
                     Text("Dream")
                         .font(.caption2.weight(.semibold))
@@ -47,10 +98,21 @@ private struct DreamCarCard: View {
                         .padding(.vertical, 3)
                         .background(GAC.amber.opacity(0.12))
                         .cornerRadius(4)
+
+                    Menu {
+                        if let onEdit { Button("Edit", systemImage: "pencil", action: onEdit) }
+                        if let onDelete { Button("Delete", systemImage: "trash", role: .destructive, action: onDelete) }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.caption)
+                            .foregroundColor(GAC.textFaint)
+                            .padding(4)
+                    }
                 }
-                Text(car.note)
+                Text(car.notes ?? "\(car.nickname.map { "\($0) · " } ?? "")Someday car")
                     .font(.caption)
                     .foregroundColor(GAC.textMuted)
+                    .lineLimit(2)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -58,11 +120,13 @@ private struct DreamCarCard: View {
         .background(GAC.raised)
         .cornerRadius(12)
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(GAC.border, lineWidth: 1))
-        .frame(width: 220)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .onTapGesture { onTap?() }
     }
 }
 
 #Preview {
-    DreamCarSection(dreamCars: GarageMockData.dreamCars)
+    DreamCarSection(dreamCars: [], onAdd: {}, onTap: { _ in }, onEdit: { _ in }, onDelete: { _ in })
         .background(GAC.bg)
 }

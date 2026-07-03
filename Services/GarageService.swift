@@ -1,0 +1,165 @@
+import Foundation
+import Supabase
+
+/// Reads/writes the signed-in user's garage (`cars` table — both
+/// `car_type == .owned` and `.dream` rows live here) and fetches their
+/// spotted-cars catalog (read-only, from `car_spots`).
+///
+/// Daily driver is stored on `profiles.daily_driver_car_id`, not on
+/// `cars` — see `setDailyDriver`.
+final class GarageService {
+
+    private func requireUserID() async throws -> UUID {
+        try await supabase.auth.session.user.id
+    }
+
+    // MARK: - Cars (owned + dream)
+
+    /// Fetches all of the signed-in user's cars, most recent first.
+    /// Both categories come back together — split by `car.carType`.
+    func fetchCars() async throws -> [GarageCar] {
+        let userID = try await requireUserID()
+        return try await supabase
+            .from("cars")
+            .select()
+            .eq("owner_id", value: userID)
+            .order("created_at", ascending: false)
+            .execute()
+            .value
+    }
+
+    @discardableResult
+    func addCar(
+        category: CarCategory,
+        make: String,
+        model: String,
+        year: Int?,
+        color: String?,
+        nickname: String?,
+        notes: String?,
+        imageURL: String?
+    ) async throws -> GarageCar {
+        let userID = try await requireUserID()
+
+        struct NewCar: Encodable {
+            let owner_id: UUID
+            let car_type: String
+            let make: String
+            let model: String
+            let year: Int?
+            let color: String?
+            let nickname: String?
+            let notes: String?
+            let image_url: String?
+        }
+
+        let payload = NewCar(
+            owner_id: userID,
+            car_type: category.rawValue,
+            make: make,
+            model: model,
+            year: year,
+            color: color,
+            nickname: nickname,
+            notes: notes,
+            image_url: imageURL
+        )
+
+        return try await supabase
+            .from("cars")
+            .insert(payload)
+            .select()
+            .single()
+            .execute()
+            .value
+    }
+
+    @discardableResult
+    func updateCar(
+        id: UUID,
+        make: String,
+        model: String,
+        year: Int?,
+        color: String?,
+        nickname: String?,
+        notes: String?,
+        imageURL: String?
+    ) async throws -> GarageCar {
+        struct CarUpdate: Encodable {
+            let make: String
+            let model: String
+            let year: Int?
+            let color: String?
+            let nickname: String?
+            let notes: String?
+            let image_url: String?
+        }
+
+        let payload = CarUpdate(
+            make: make, model: model, year: year, color: color,
+            nickname: nickname, notes: notes, image_url: imageURL
+        )
+
+        return try await supabase
+            .from("cars")
+            .update(payload)
+            .eq("id", value: id)
+            .select()
+            .single()
+            .execute()
+            .value
+    }
+
+    func deleteCar(id: UUID) async throws {
+        try await supabase
+            .from("cars")
+            .delete()
+            .eq("id", value: id)
+            .execute()
+    }
+
+    /// Sets (or clears, passing `nil`) the signed-in user's daily driver.
+    func setDailyDriver(carID: UUID?) async throws {
+        let userID = try await requireUserID()
+        struct DailyDriverUpdate: Encodable {
+            let daily_driver_car_id: UUID?
+        }
+        try await supabase
+            .from("profiles")
+            .update(DailyDriverUpdate(daily_driver_car_id: carID))
+            .eq("id", value: userID)
+            .execute()
+    }
+
+    // MARK: - Spotted cars (read-only)
+
+    /// Fetches the signed-in user's spotted-car catalog, most recent first.
+    func fetchSpots() async throws -> [Spot] {
+        let userID = try await requireUserID()
+        return try await supabase
+            .from("car_spots")
+            .select()
+            .eq("spotter_id", value: userID)
+            .order("spotted_at", ascending: false)
+            .execute()
+            .value
+    }
+
+    // MARK: - Stats
+
+    /// Count of accepted friendships involving the signed-in user, for the
+    /// Garage stats row. `friendships` RLS only returns rows the caller is
+    /// part of, so this is already scoped correctly.
+    func fetchFriendsCount() async throws -> Int {
+        let userID = try await requireUserID()
+        struct FriendshipRow: Decodable { let id: UUID }
+        let rows: [FriendshipRow] = try await supabase
+            .from("friendships")
+            .select("id")
+            .eq("status", value: "accepted")
+            .or("requester_id.eq.\(userID),addressee_id.eq.\(userID)")
+            .execute()
+            .value
+        return rows.count
+    }
+}

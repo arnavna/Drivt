@@ -3,7 +3,6 @@
 //  Apex
 //
 //  App shell. Five main tabs: Home, Crew, Camera, Games, Garage.
-//  Home, Crew, Games, and Garage are built; Camera is a placeholder for now.
 //
 
 import SwiftUI
@@ -26,7 +25,7 @@ struct RootTabView: View {
             CrewView()
                 .tabItem { Label("Crew", systemImage: "person.2.fill") }
 
-            PlaceholderScreen(title: "Camera", systemImage: "camera.fill")
+            CameraSpottingView()
                 .tabItem { Label("Camera", systemImage: "camera.fill") }
 
             GamesView()
