@@ -1,6 +1,7 @@
 import SwiftUI
+import Contacts
 
-// MARK: - Local helpers for Profile display (avoids touching the shared model)
+// MARK: - Local helpers for Profile display
 
 private extension Profile {
     var initials: String {
@@ -30,10 +31,13 @@ struct CrewView: View {
                 }
 
                 InviteFriendsSection(
-                    friends:    viewModel.suggestedFriends,
-                    pendingIDs: viewModel.pendingIDs,
-                    isLoading:  viewModel.isLoading,
-                    onInvite:   { p in Task { await viewModel.sendFriendRequest(to: p) } }
+                    friends:        viewModel.suggestedFriends,
+                    pendingIDs:     viewModel.pendingIDs,
+                    isLoading:      viewModel.isLoading,
+                    contacts:       viewModel.contactSuggestions,
+                    contactsStatus: viewModel.contactsStatus,
+                    onInvite:       { p in Task { await viewModel.sendFriendRequest(to: p) } },
+                    onRequestContacts: { Task { await viewModel.requestContactsAccess() } }
                 )
 
                 NearbyActivitySection()
@@ -98,9 +102,7 @@ private struct IncomingRequestsSection: View {
                         onDecline: { onDecline(req) }
                     )
                     if index < requests.count - 1 {
-                        Divider()
-                            .background(AppColor.border)
-                            .padding(.leading, 54)
+                        Divider().background(AppColor.border).padding(.leading, 54)
                     }
                 }
             }
@@ -119,9 +121,7 @@ private struct IncomingRequestRow: View {
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
-                Circle()
-                    .fill(AppColor.raised)
-                    .frame(width: 38, height: 38)
+                Circle().fill(AppColor.raised).frame(width: 38, height: 38)
                 Text(request.requester.initials)
                     .font(.system(.subheadline, weight: .semibold))
                     .foregroundColor(AppColor.textMuted)
@@ -163,10 +163,13 @@ private struct IncomingRequestRow: View {
 // MARK: - Invite Friends
 
 private struct InviteFriendsSection: View {
-    let friends:    [Profile]
-    let pendingIDs: Set<UUID>
-    let isLoading:  Bool
-    let onInvite:   (Profile) -> Void
+    let friends:           [Profile]
+    let pendingIDs:        Set<UUID>
+    let isLoading:         Bool
+    let contacts:          [ContactSuggestion]
+    let contactsStatus:    CNAuthorizationStatus
+    let onInvite:          (Profile) -> Void
+    let onRequestContacts: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -178,7 +181,7 @@ private struct InviteFriendsSection: View {
                     .foregroundColor(AppColor.textMuted)
             }
 
-            if isLoading && friends.isEmpty {
+            if isLoading && friends.isEmpty && contacts.isEmpty {
                 HStack(spacing: 8) {
                     ProgressView().tint(AppColor.textFaint)
                     Text("Loading…")
@@ -186,7 +189,9 @@ private struct InviteFriendsSection: View {
                         .foregroundColor(AppColor.textFaint)
                 }
                 .padding(.vertical, 8)
-            } else {
+
+            } else if !friends.isEmpty {
+                // App users who can receive an in-app friend request.
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(friends) { profile in
@@ -199,10 +204,46 @@ private struct InviteFriendsSection: View {
                     }
                     .padding(.vertical, 2)
                 }
+
+            } else if !contacts.isEmpty {
+                // Fall back to device contacts when no app suggestions exist.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(contacts) { contact in
+                            ContactCard(contact: contact)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+
+            } else if contactsStatus == .notDetermined {
+                // Haven't asked for contacts permission yet.
+                Button(action: onRequestContacts) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "person.crop.circle.badge.plus")
+                            .font(.system(.subheadline))
+                        Text("Find friends from contacts")
+                            .font(.system(.subheadline, weight: .medium))
+                    }
+                    .foregroundColor(AppColor.brakeOrange)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(AppColor.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.brakeOrange.opacity(0.3), lineWidth: 1))
+                }
+
+            } else {
+                Text("No suggestions right now.")
+                    .font(.system(.subheadline))
+                    .foregroundColor(AppColor.textFaint)
+                    .padding(.vertical, 8)
             }
         }
     }
 }
+
+// MARK: - Friend Card (in-app user)
 
 private struct FriendCard: View {
     let profile:   Profile
@@ -212,9 +253,7 @@ private struct FriendCard: View {
     var body: some View {
         VStack(spacing: 10) {
             ZStack {
-                Circle()
-                    .fill(AppColor.raised)
-                    .frame(width: 52, height: 52)
+                Circle().fill(AppColor.raised).frame(width: 52, height: 52)
                 Text(profile.initials)
                     .font(.system(.title3, weight: .semibold))
                     .foregroundColor(AppColor.textMuted)
@@ -245,6 +284,53 @@ private struct FriendCard: View {
     }
 }
 
+// MARK: - Contact Card (device contact — share-sheet invite)
+
+private struct ContactCard: View {
+    let contact: ContactSuggestion
+
+    private var initials: String {
+        String(contact.name.prefix(1)).uppercased()
+    }
+
+    // Requires iOS 16+
+    private var inviteText: String {
+        "Hey! Join me on Apex — the car social app for local drives and car meets."
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ZStack {
+                Circle().fill(AppColor.raised).frame(width: 52, height: 52)
+                Text(initials)
+                    .font(.system(.title3, weight: .semibold))
+                    .foregroundColor(AppColor.textMuted)
+            }
+
+            Text(contact.name)
+                .font(.system(.subheadline, weight: .medium))
+                .foregroundColor(AppColor.textMain)
+                .lineLimit(1)
+
+            ShareLink(item: inviteText) {
+                Text("Invite")
+                    .font(.system(.caption, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .background(AppColor.brakeOrange)
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(.vertical, 14)
+        .padding(.horizontal, 12)
+        .frame(width: 110)
+        .background(AppColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
+    }
+}
+
 // MARK: - Nearby Activity (static placeholder)
 
 private struct NearbyActivitySection: View {
@@ -259,7 +345,6 @@ private struct NearbyActivitySection: View {
 
 private struct MapPlaceholder: View {
     private let mapHeight: CGFloat = 164
-    // Dark teal not in AppColor palette — kept local.
     private let mapBg = Color(hex: 0x0E1F1C)
 
     var body: some View {
@@ -273,20 +358,16 @@ private struct MapPlaceholder: View {
                 Canvas { ctx, _ in
                     var grid = Path()
                     stride(from: CGFloat(0), through: w, by: 38).forEach { x in
-                        grid.move(to: .init(x: x, y: 0))
-                        grid.addLine(to: .init(x: x, y: h))
+                        grid.move(to: .init(x: x, y: 0)); grid.addLine(to: .init(x: x, y: h))
                     }
                     stride(from: CGFloat(0), through: h, by: 28).forEach { y in
-                        grid.move(to: .init(x: 0, y: y))
-                        grid.addLine(to: .init(x: w, y: y))
+                        grid.move(to: .init(x: 0, y: y)); grid.addLine(to: .init(x: w, y: y))
                     }
                     ctx.stroke(grid, with: .color(AppColor.teal.opacity(0.07)), lineWidth: 0.5)
 
                     var roads = Path()
-                    roads.move(to: .init(x: 0, y: h * 0.52))
-                    roads.addLine(to: .init(x: w, y: h * 0.44))
-                    roads.move(to: .init(x: w * 0.38, y: 0))
-                    roads.addLine(to: .init(x: w * 0.43, y: h))
+                    roads.move(to: .init(x: 0, y: h * 0.52)); roads.addLine(to: .init(x: w, y: h * 0.44))
+                    roads.move(to: .init(x: w * 0.38, y: 0)); roads.addLine(to: .init(x: w * 0.43, y: h))
                     ctx.stroke(roads, with: .color(AppColor.teal.opacity(0.2)), lineWidth: 1.5)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -302,11 +383,9 @@ private struct MapPlaceholder: View {
                         Text("Olney · Rockville · Silver Spring")
                             .font(.system(size: 10))
                             .foregroundColor(AppColor.teal.opacity(0.45))
-                            .padding(.trailing, 12)
-                            .padding(.bottom, 8)
+                            .padding(.trailing, 12).padding(.bottom, 8)
                     }
                 }
-
                 RoundedRectangle(cornerRadius: 12).stroke(AppColor.teal.opacity(0.2), lineWidth: 1)
             }
             .frame(width: w, height: h)
@@ -318,7 +397,6 @@ private struct MapPlaceholder: View {
 private struct MapDot: View {
     let label: String
     let count: Int?
-
     var body: some View {
         VStack(spacing: 3) {
             ZStack {
@@ -335,7 +413,6 @@ private struct MapDot: View {
 
 private struct ActivityFeed: View {
     private let items = CrewData.nearbyActivity
-
     var body: some View {
         VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
@@ -353,23 +430,17 @@ private struct ActivityFeed: View {
 
 private struct ActivityRow: View {
     let item: NearbyActivityItem
-
     var body: some View {
         HStack(spacing: 10) {
             ZStack {
                 Circle().fill(AppColor.raised).frame(width: 34, height: 34)
                 Text(String(item.userName.prefix(1)))
-                    .font(.system(.caption, weight: .semibold))
-                    .foregroundColor(AppColor.textMuted)
+                    .font(.system(.caption, weight: .semibold)).foregroundColor(AppColor.textMuted)
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    Text(item.userName)
-                        .font(.system(.subheadline, weight: .semibold))
-                        .foregroundColor(AppColor.textMain)
-                    Text(item.action)
-                        .font(.system(.subheadline))
-                        .foregroundColor(AppColor.textMuted)
+                    Text(item.userName).font(.system(.subheadline, weight: .semibold)).foregroundColor(AppColor.textMain)
+                    Text(item.action).font(.system(.subheadline)).foregroundColor(AppColor.textMuted)
                 }
                 .lineLimit(1)
                 Text(item.location).font(.system(.caption)).foregroundColor(AppColor.textFaint)
@@ -377,8 +448,7 @@ private struct ActivityRow: View {
             Spacer()
             Text(item.timeAgo).font(.system(.caption)).foregroundColor(AppColor.textFaint)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 12).padding(.vertical, 10)
     }
 }
 
@@ -388,7 +458,6 @@ private struct GroupsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Your Groups")
-
             VStack(spacing: 0) {
                 ForEach(Array(CrewData.groups.enumerated()), id: \.element.id) { index, group in
                     GroupRow(group: group)
@@ -419,7 +488,6 @@ private struct GroupsSection: View {
 
 private struct GroupRow: View {
     let group: CrewGroup
-
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
@@ -437,15 +505,12 @@ private struct GroupRow: View {
             }
             Image(systemName: "chevron.right").font(.system(.caption, weight: .medium)).foregroundColor(AppColor.textFaint)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 12).padding(.vertical, 12)
     }
 }
 
 // MARK: - Preview
 
 #Preview {
-    NavigationStack {
-        CrewView()
-    }
+    NavigationStack { CrewView() }
 }

@@ -1,10 +1,15 @@
 import Foundation
 
 /// Matches the `activity_type` enum in `activities`.
+/// New values (friend_accepted, game_won, game_progress) require
+/// social_activity_migration.sql to be applied first.
 enum ActivityType: String, Codable, Sendable {
-    case carSpotted = "car_spotted"
-    case carAdded   = "car_added"
-    case driveLogged = "drive_logged"
+    case carSpotted     = "car_spotted"
+    case carAdded       = "car_added"
+    case driveLogged    = "drive_logged"
+    case friendAccepted = "friend_accepted"
+    case gameWon        = "game_won"
+    case gameProgress   = "game_progress"
 }
 
 /// A row in `activities` — a normalized pointer, not stored copy. Exactly

@@ -1,14 +1,75 @@
 import Foundation
 import Supabase
 
-/// Writes rows to `activities` (the unified Home feed) when a car is
-/// spotted or added to the garage. This feature only ever *writes* here —
-/// reading/joining rows into feed copy belongs to the Home feature.
+// MARK: - Feed entry (read model, Crew → Home)
+
+/// Decoded result of the home-feed query: an activity row with its
+/// related profile, car, spot, and drive joined inline by PostgREST.
+/// Convert to `ActivityItem` in `HomeViewModel.toItem(_:)`.
+struct ActivityFeedEntry: Codable, Identifiable, Sendable {
+    let id: UUID
+    let actorID: UUID
+    let type: ActivityType
+    let createdAt: Date
+    let actor: ActorSummary?
+    let car: CarSummary?
+    let spot: SpotSummary?
+    let drive: DriveSummary?
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, actor, car, spot, drive
+        case actorID   = "actor_id"
+        case createdAt = "created_at"
+    }
+
+    struct ActorSummary: Codable, Sendable {
+        let displayName: String?
+        let username: String?
+        enum CodingKeys: String, CodingKey {
+            case displayName = "display_name"
+            case username
+        }
+        var label: String { displayName ?? username ?? "Someone" }
+    }
+
+    struct CarSummary: Codable, Sendable {
+        let make: String
+        let model: String
+        let year: Int?
+        var display: String {
+            if let year { return "\(year) \(make) \(model)" }
+            return "\(make) \(model)"
+        }
+    }
+
+    struct SpotSummary: Codable, Sendable {
+        let make: String
+        let model: String
+        let locationLabel: String?
+        enum CodingKeys: String, CodingKey {
+            case make, model
+            case locationLabel = "location_label"
+        }
+    }
+
+    struct DriveSummary: Codable, Sendable {
+        let distanceMiles: Double?
+        enum CodingKeys: String, CodingKey {
+            case distanceMiles = "distance_miles"
+        }
+    }
+}
+
+// MARK: - Service
+
+/// Writes activity rows and reads the home feed.
 struct ActivityService {
 
     private func requireUserID() async throws -> UUID {
         try await supabase.auth.session.user.id
     }
+
+    // MARK: - Write (called by Camera / Garage features)
 
     func logCarSpotted(carSpotID: UUID) async throws {
         try await insert(type: .carSpotted, carSpotID: carSpotID)
@@ -18,15 +79,88 @@ struct ActivityService {
         try await insert(type: .carAdded, carID: carID)
     }
 
-    private func insert(type: ActivityType, carID: UUID? = nil, carSpotID: UUID? = nil) async throws {
+    func logFriendAccepted() async throws {
+        try await insert(type: .friendAccepted)
+    }
+
+    func logGameWon() async throws {
+        try await insert(type: .gameWon)
+    }
+
+    // MARK: - Read (called by HomeViewModel)
+
+    /// Fetches the signed-in user's home feed: their own activities plus
+    /// activities from accepted friends, newest first, limited to 50 rows.
+    /// Uses PostgREST embedded joins to pull related profile/car/spot/drive
+    /// in a single round-trip.
+    func fetchHomeFeed() async throws -> [ActivityFeedEntry] {
+        let me = try await requireUserID()
+
+        // Collect accepted friend IDs from both sides of the friendship row.
+        async let sentRows: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("requester_id", value: me)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        async let receivedRows: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("addressee_id", value: me)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        let (sent, received) = try await (sentRows, receivedRows)
+        let friendIDs = sent.map(\.addresseeID) + received.map(\.requesterID)
+        let actorIDs  = (friendIDs + [me]).map { $0.uuidString.lowercased() }
+
+        // Single query: activity rows + related data via PostgREST joins.
+        // The `actor:profiles(...)` alias works because actor_id is the only
+        // FK from activities → profiles. Same pattern for car / spot / drive.
+        let entries: [ActivityFeedEntry] = try await supabase
+            .from("activities")
+            .select("""
+                id, actor_id, type, created_at,
+                actor:profiles(display_name, username),
+                car:cars(make, model, year),
+                spot:car_spots(make, model, location_label),
+                drive:drives(distance_miles)
+            """)
+            .in("actor_id", values: actorIDs)
+            .order("created_at", ascending: false)
+            .limit(50)
+            .execute()
+            .value
+
+        return entries
+    }
+
+    // MARK: - Private
+
+    private func insert(
+        type: ActivityType,
+        carID: UUID? = nil,
+        carSpotID: UUID? = nil,
+        driveID: UUID? = nil
+    ) async throws {
         let userID = try await requireUserID()
         struct NewActivity: Encodable {
             let actor_id: UUID
             let type: String
             let car_id: UUID?
             let car_spot_id: UUID?
+            let drive_id: UUID?
         }
-        let payload = NewActivity(actor_id: userID, type: type.rawValue, car_id: carID, car_spot_id: carSpotID)
+        let payload = NewActivity(
+            actor_id: userID,
+            type: type.rawValue,
+            car_id: carID,
+            car_spot_id: carSpotID,
+            drive_id: driveID
+        )
         try await supabase.from("activities").insert(payload).execute()
     }
 }
