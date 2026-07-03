@@ -25,23 +25,45 @@ struct CarConfirmationView: View {
                     year: $viewModel.year,
                     make: $viewModel.make,
                     model: $viewModel.model,
+                    color: $viewModel.color,
+                    trim: $viewModel.trim,
                     caption: $viewModel.caption,
                     locationLabel: $viewModel.locationLabel
                 )
                 .padding(.horizontal, 16)
 
-                if let blockMessage = viewModel.blockMessage {
-                    Text(blockMessage)
-                        .font(.caption)
-                        .foregroundColor(.red)
+                if let mismatchReason = viewModel.mismatchReason {
+                    SpotRetakeRequiredBanner(reason: mismatchReason, onRetake: viewModel.retake)
+                        .padding(.horizontal, 16)
+                } else {
+                    SpotPointsBanner(status: viewModel.effectiveVerificationStatus, earnsPoints: viewModel.earnsPoints)
                         .padding(.horizontal, 16)
                 }
 
-                SpotSubmitButton(isEnabled: viewModel.canSubmit, action: viewModel.submit)
+                SpotSubmitButton(isEnabled: viewModel.canSubmit && !viewModel.requiresRetake, action: viewModel.submit)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 32)
             }
             .padding(.top, 4)
+        }
+        .onAppear {
+            // Catches toy_or_model/not_car, which are already known the
+            // moment this screen appears (no edit needed to trigger them) —
+            // onChange below only catches retake-requiring edits made
+            // *after* the screen is up.
+            if viewModel.requiresRetake { viewModel.isShowingRetakeAlert = true }
+        }
+        .onChange(of: viewModel.requiresRetake) { _, newValue in
+            if newValue { viewModel.isShowingRetakeAlert = true }
+        }
+        .alert(
+            "That entry doesn't match the car in the image.",
+            isPresented: $viewModel.isShowingRetakeAlert
+        ) {
+            Button("Retake photo", action: viewModel.retake)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Please take another photo to verify this spot.")
         }
     }
 

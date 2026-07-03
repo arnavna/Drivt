@@ -5,6 +5,8 @@ struct SpotComposerFields: View {
     @Binding var year: String
     @Binding var make: String
     @Binding var model: String
+    @Binding var color: String
+    @Binding var trim: String
     @Binding var caption: String
     @Binding var locationLabel: String
 
@@ -16,6 +18,10 @@ struct SpotComposerFields: View {
                 labeledField("Make", text: $make, placeholder: "e.g. Subaru")
                 Divider().background(AppColor.border)
                 labeledField("Model", text: $model, placeholder: "e.g. WRX")
+                Divider().background(AppColor.border)
+                labeledField("Trim", text: $trim, placeholder: "e.g. Premium")
+                Divider().background(AppColor.border)
+                labeledField("Color", text: $color, placeholder: "e.g. WR Blue")
             }
 
             fieldGroup {
@@ -67,6 +73,7 @@ struct SpotComposerFields: View {
 #Preview {
     SpotComposerFields(
         year: .constant("2020"), make: .constant("Subaru"), model: .constant("WRX"),
+        color: .constant("WR Blue"), trim: .constant("Premium"),
         caption: .constant(""), locationLabel: .constant("Philadelphia, PA")
     )
     .padding(16)
