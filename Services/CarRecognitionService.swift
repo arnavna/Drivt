@@ -1,5 +1,7 @@
 import Foundation
 import UIKit
+import Supabase
+import Functions
 
 /// Recognizes a car's identity (make/model/color, optionally year/trim) by
 /// calling the `recognize-car` Supabase Edge Function, which holds the

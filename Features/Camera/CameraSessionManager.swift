@@ -1,5 +1,6 @@
 import AVFoundation
 import UIKit
+import Combine
 
 /// Owns the AVCaptureSession lifecycle for the custom in-app camera.
 /// Session configuration/start/stop happens on a dedicated serial queue per
