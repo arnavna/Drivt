@@ -21,13 +21,6 @@ enum GAC {
 
 // MARK: - Models
 
-struct GarageUser {
-    let initials: String
-    let name: String
-    let handle: String
-    let joinedLabel: String
-}
-
 struct GarageStats {
     let spotted: Int
     let cars: Int
@@ -102,13 +95,6 @@ enum SpotRarity {
 // MARK: - Mock Data
 
 enum GarageMockData {
-    static let user = GarageUser(
-        initials: "SK",
-        name: "Sujan K.",
-        handle: "@sujan",
-        joinedLabel: "joined Apr 2026"
-    )
-
     static let stats = GarageStats(spotted: 142, cars: 3, friends: 18)
 
     static let myCars: [GarageCar] = [

@@ -2,7 +2,7 @@ import SwiftUI
 import GoogleSignIn
 import GoogleSignInSwift
 
-/// Signed-out screen: app name + Sign in with Google.
+/// Signed-out screen: app name + Sign in with Google. Night Drive themed.
 struct LoginView: View {
     @EnvironmentObject private var auth: AuthService
 
@@ -13,9 +13,15 @@ struct LoginView: View {
         VStack(spacing: 32) {
             Spacer()
 
-            Text("CarApp")
-                .font(.system(size: 44, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
+            VStack(spacing: 8) {
+                Text("Apex")
+                    .font(.system(size: 40, weight: .semibold, design: .rounded))
+                    .foregroundColor(AppColor.textMain)
+
+                Text("Log your garage. Spot the rare ones.")
+                    .font(.subheadline)
+                    .foregroundColor(AppColor.textMuted)
+            }
 
             Spacer()
 
@@ -23,7 +29,7 @@ struct LoginView: View {
                 if isSigningIn {
                     ProgressView()
                         .controlSize(.large)
-                        .tint(.white)
+                        .tint(AppColor.brakeOrange)
                         .frame(height: 48)
                 } else {
                     GoogleSignInButton(
@@ -38,7 +44,7 @@ struct LoginView: View {
             .padding(.bottom, 48)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.ignoresSafeArea())
+        .background(AppColor.background.ignoresSafeArea())
         .alert(
             "Sign in failed",
             isPresented: Binding(
