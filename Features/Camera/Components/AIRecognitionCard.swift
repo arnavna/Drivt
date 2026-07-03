@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// "AI guess" card — shows what CarRecognitionService thinks the spotted
-/// car is, with a confidence indicator. The fields below this card (see
-/// SpotComposerFields) are what actually gets submitted; this is just the
-/// suggestion that prefilled them.
+/// car is (make/model/color, optionally year/trim), with confidence. The
+/// AI only identifies the car — no specs, history, or other car info.
+/// The fields below this card (see SpotComposerFields) are what actually
+/// gets submitted; this is just the suggestion that prefilled them.
 struct AIRecognitionCard: View {
     let result: CarRecognitionResult
 
@@ -19,17 +20,18 @@ struct AIRecognitionCard: View {
                     .textCase(.uppercase)
                     .kerning(0.4)
                 Spacer()
-                confidenceBadge
+                confidenceBadge(result.confidence)
             }
 
             Text(guessTitle)
                 .font(.headline)
                 .foregroundColor(AppColor.textMain)
 
-            if let explanation = result.explanation {
-                Text(explanation)
-                    .font(.caption)
-                    .foregroundColor(AppColor.textFaint)
+            VStack(alignment: .leading, spacing: 4) {
+                detailRow(label: "Color", value: result.color, confidence: result.colorConfidence)
+                if let trim = result.trim, let trimConfidence = result.trimConfidence {
+                    detailRow(label: "Trim", value: trim, confidence: trimConfidence)
+                }
             }
         }
         .padding(14)
@@ -45,11 +47,27 @@ struct AIRecognitionCard: View {
         return "\(result.make) \(result.model)"
     }
 
-    private var confidenceBadge: some View {
-        let percent = Int((result.confidence * 100).rounded())
-        let color: Color = result.confidence >= CarRecognitionResult.highConfidenceThreshold
+    private func detailRow(label: String, value: String, confidence: Double) -> some View {
+        HStack {
+            Text(label)
+                .font(.caption)
+                .foregroundColor(AppColor.textFaint)
+                .frame(width: 44, alignment: .leading)
+            Text(value)
+                .font(.caption.weight(.medium))
+                .foregroundColor(AppColor.textMuted)
+            Spacer()
+            Text("\(Int((confidence * 100).rounded()))%")
+                .font(.caption2)
+                .foregroundColor(AppColor.textFaint)
+        }
+    }
+
+    private func confidenceBadge(_ confidence: Double) -> some View {
+        let percent = Int((confidence * 100).rounded())
+        let color: Color = confidence >= CarRecognitionResult.highConfidenceThreshold
             ? AppColor.successGreen
-            : (result.confidence >= 0.5 ? AppColor.amber : AppColor.textFaint)
+            : (confidence >= 0.5 ? AppColor.amber : AppColor.textFaint)
 
         return Text("\(percent)% match")
             .font(.caption2.weight(.semibold))
@@ -64,11 +82,28 @@ struct AIRecognitionCard: View {
 #Preview {
     VStack(spacing: 12) {
         AIRecognitionCard(result: CarRecognitionResult(
-            year: 2020, make: "Subaru", model: "WRX", confidence: 0.91, explanation: nil
+            make: "Honda", model: "Civic", color: "White",
+            makeConfidence: 0.94, modelConfidence: 0.88, colorConfidence: 0.91,
+            year: 2020, yearConfidence: 0.55,
+            trim: "Si", trimConfidence: 0.62,
+            confidence: 0.86,
+            verificationStatus: .verified,
+            isRealFullSizeCar: true, isToyOrModel: false, vehicleScaleConfidence: 0.92,
+            needsRetake: false,
+            alternatives: [
+                CarRecognitionAlternative(make: "Honda", model: "Accord", color: "White", confidence: 0.42)
+            ]
         ))
         AIRecognitionCard(result: CarRecognitionResult(
-            year: 2019, make: "Honda", model: "Civic Si", confidence: 0.58,
-            explanation: "Mock recognition — no Edge Function deployed yet."
+            make: "Subaru", model: "WRX", color: "Blue",
+            makeConfidence: 0.7, modelConfidence: 0.62, colorConfidence: 0.8,
+            year: nil, yearConfidence: nil,
+            trim: nil, trimConfidence: nil,
+            confidence: 0.58,
+            verificationStatus: .uncertain,
+            isRealFullSizeCar: true, isToyOrModel: false, vehicleScaleConfidence: 0.55,
+            needsRetake: true,
+            alternatives: []
         ))
     }
     .padding(16)
