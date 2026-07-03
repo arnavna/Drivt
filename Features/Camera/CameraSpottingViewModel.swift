@@ -14,10 +14,13 @@ final class CameraSpottingViewModel: ObservableObject {
     @Published private(set) var stage: Stage = .idle
     @Published private(set) var processedImage: UIImage?
     @Published private(set) var aiResult: CarRecognitionResult?
+    @Published private(set) var uploadedImageURL: String?
 
     @Published var year = ""
     @Published var make = ""
     @Published var model = ""
+    @Published var color = ""
+    @Published var trim = ""
     @Published var caption = ""
     @Published var locationLabel = ""
 
@@ -39,7 +42,7 @@ final class CameraSpottingViewModel: ObservableObject {
             && !model.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
-    /// Kicks off blur → recognize → confirm once the user takes a photo.
+    /// Kicks off blur → upload → recognize → confirm once the user takes a photo.
     func didCapture(_ image: UIImage) {
         Task { await processCapturedImage(image) }
     }
@@ -49,13 +52,27 @@ final class CameraSpottingViewModel: ObservableObject {
         let processed = await LicensePlateBlurService.blurLicensePlateIfPossible(image)
         processedImage = processed
 
+        stage = .processing("Uploading photo…")
+        let imageURL: String
+        do {
+            imageURL = try await storageService.upload(
+                processed, to: .spotImages, filename: "\(UUID().uuidString).jpg"
+            )
+            uploadedImageURL = imageURL
+        } catch {
+            errorMessage = error.localizedDescription
+            stage = .idle
+            return
+        }
+
         stage = .processing("Recognizing car…")
-        let result = await recognitionService.recognize(processed)
-        aiResult = result
-        if let result {
-            year = result.year.map(String.init) ?? ""
-            make = result.make
-            model = result.model
+        do {
+            let result = try await recognitionService.recognize(imageUrl: imageURL)
+            applyRecognition(result)
+        } catch {
+            // Recognition is best-effort — the user can always fill the form
+            // in manually, so a failure here shouldn't block the flow.
+            aiResult = nil
         }
 
         // Location isn't needed until submit — resolve it in the background
@@ -71,12 +88,33 @@ final class CameraSpottingViewModel: ObservableObject {
         stage = .confirming
     }
 
+    /// Prefills the form from the AI guess. Make/model/color always prefill;
+    /// year/trim only prefill when the model was confident enough about them.
+    private func applyRecognition(_ result: CarRecognitionResult) {
+        aiResult = result
+        make = result.make
+        model = result.model
+        color = result.color
+
+        if let year = result.year,
+           let yearConfidence = result.yearConfidence,
+           yearConfidence >= CarRecognitionResult.optionalFieldConfidenceThreshold {
+            self.year = String(year)
+        }
+        if let trim = result.trim,
+           let trimConfidence = result.trimConfidence,
+           trimConfidence >= CarRecognitionResult.optionalFieldConfidenceThreshold {
+            self.trim = trim
+        }
+    }
+
     /// Back to the capture state — used by both the explicit "Retake"
     /// button and "Spot another" after a successful post.
     func retake() {
         processedImage = nil
         aiResult = nil
-        year = ""; make = ""; model = ""; caption = ""; locationLabel = ""
+        uploadedImageURL = nil
+        year = ""; make = ""; model = ""; color = ""; trim = ""; caption = ""; locationLabel = ""
         latitude = nil; longitude = nil
         errorMessage = nil
         blockMessage = nil
@@ -84,7 +122,7 @@ final class CameraSpottingViewModel: ObservableObject {
     }
 
     func submit() {
-        guard canSubmit, let processedImage else { return }
+        guard canSubmit, let imageURL = uploadedImageURL else { return }
         blockMessage = nil
 
         if let aiResult, CarRecognitionService.conflicts(aiResult: aiResult, userMake: make, userModel: model) {
@@ -94,18 +132,17 @@ final class CameraSpottingViewModel: ObservableObject {
 
         Task {
             do {
-                stage = .processing("Uploading photo…")
-                let imageURL = try await storageService.upload(
-                    processedImage, to: .spotImages, filename: "\(UUID().uuidString).jpg"
-                )
-
                 stage = .processing("Posting spot…")
                 let trimmedCaption = caption.trimmingCharacters(in: .whitespacesAndNewlines)
                 let trimmedLocation = locationLabel.trimmingCharacters(in: .whitespaces)
+                let trimmedColor = color.trimmingCharacters(in: .whitespaces)
+                let trimmedTrim = trim.trimmingCharacters(in: .whitespaces)
                 let spot = try await spotService.createSpot(
                     make: make.trimmingCharacters(in: .whitespaces),
                     model: model.trimmingCharacters(in: .whitespaces),
                     year: Int(year.trimmingCharacters(in: .whitespaces)),
+                    color: trimmedColor.isEmpty ? nil : trimmedColor,
+                    trim: trimmedTrim.isEmpty ? nil : trimmedTrim,
                     imageURL: imageURL,
                     latitude: latitude,
                     longitude: longitude,

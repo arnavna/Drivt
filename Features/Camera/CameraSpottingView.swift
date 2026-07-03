@@ -1,11 +1,7 @@
 import SwiftUI
-import UIKit
-import AVFoundation
 
 struct CameraSpottingView: View {
     @StateObject private var viewModel = CameraSpottingViewModel()
-    @State private var showCameraPicker = false
-    @State private var showPermissionAlert = false
 
     var body: some View {
         ZStack {
@@ -13,7 +9,7 @@ struct CameraSpottingView: View {
 
             switch viewModel.stage {
             case .idle:
-                idleState
+                CustomCameraView(onCapture: viewModel.didCapture)
             case .processing(let message):
                 ProcessingOverlay(message: message)
             case .confirming:
@@ -23,26 +19,6 @@ struct CameraSpottingView: View {
             case .success:
                 successState
             }
-        }
-        .fullScreenCover(isPresented: $showCameraPicker) {
-            CameraPicker(
-                onCapture: { image in
-                    showCameraPicker = false
-                    viewModel.didCapture(image)
-                },
-                onCancel: { showCameraPicker = false }
-            )
-            .ignoresSafeArea()
-        }
-        .alert("Camera access is off", isPresented: $showPermissionAlert) {
-            Button("Open Settings") {
-                if let url = URL(string: UIApplication.openSettingsURLString) {
-                    UIApplication.shared.open(url)
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Turn on camera access in Settings to spot a car.")
         }
         .alert(
             "Couldn't post that spot",
@@ -54,39 +30,6 @@ struct CameraSpottingView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(viewModel.errorMessage ?? "")
-        }
-    }
-
-    private var idleState: some View {
-        VStack(spacing: 16) {
-            Spacer()
-            Image(systemName: "camera.viewfinder")
-                .font(.system(size: 44))
-                .foregroundColor(AppColor.textFaint)
-            Text("Spot a car")
-                .font(.title2.bold())
-                .foregroundColor(AppColor.textMain)
-            Text("Snap a car in the wild — we'll guess what it is, you confirm.")
-                .font(.subheadline)
-                .foregroundColor(AppColor.textMuted)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 40)
-            Spacer()
-
-            Button(action: requestCamera) {
-                HStack(spacing: 8) {
-                    Image(systemName: "camera.fill")
-                    Text("Open camera")
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundColor(AppColor.background)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(AppColor.brakeOrange)
-                .cornerRadius(12)
-            }
-            .padding(.horizontal, 32)
-            .padding(.bottom, 48)
         }
     }
 
@@ -115,29 +58,6 @@ struct CameraSpottingView: View {
             }
             .padding(.horizontal, 32)
             .padding(.bottom, 48)
-        }
-    }
-
-    private func requestCamera() {
-        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
-            viewModel.errorMessage = "Camera isn't available on this device."
-            return
-        }
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized:
-            showCameraPicker = true
-        case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .video) { granted in
-                DispatchQueue.main.async {
-                    if granted {
-                        showCameraPicker = true
-                    } else {
-                        showPermissionAlert = true
-                    }
-                }
-            }
-        default:
-            showPermissionAlert = true
         }
     }
 }

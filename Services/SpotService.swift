@@ -15,6 +15,8 @@ struct SpotService {
         make: String,
         model: String,
         year: Int?,
+        color: String?,
+        trim: String?,
         imageURL: String?,
         latitude: Double?,
         longitude: Double?,
@@ -28,6 +30,8 @@ struct SpotService {
             let make: String
             let model: String
             let year: Int?
+            let color: String?
+            let trim: String?
             let image_url: String?
             let latitude: Double?
             let longitude: Double?
@@ -37,6 +41,7 @@ struct SpotService {
 
         let payload = NewSpot(
             spotter_id: userID, make: make, model: model, year: year,
+            color: color, trim: trim,
             image_url: imageURL, latitude: latitude, longitude: longitude,
             location_label: locationLabel, note: note
         )

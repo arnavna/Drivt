@@ -8,12 +8,16 @@ import Foundation
 /// `LocationService`) — never store exact street-level coordinates.
 /// `locationLabel` requires the additive migration; decodes to `nil` until
 /// that column exists, and the UI falls back to "Unknown area".
+/// `color`/`trim` require `car_spot_details_migration.sql`; decode to `nil`
+/// until that migration has been run.
 struct Spot: Codable, Identifiable, Sendable, Equatable {
     let id: UUID
     let spotterID: UUID
     var make: String
     var model: String
     var year: Int?
+    var color: String?
+    var trim: String?
     var imageURL: String?
     var latitude: Double?
     var longitude: Double?
@@ -24,7 +28,7 @@ struct Spot: Codable, Identifiable, Sendable, Equatable {
     enum CodingKeys: String, CodingKey {
         case id
         case spotterID = "spotter_id"
-        case make, model, year
+        case make, model, year, color, trim
         case imageURL  = "image_url"
         case latitude, longitude
         case locationLabel = "location_label"

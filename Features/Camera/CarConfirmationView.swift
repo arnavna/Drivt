@@ -25,6 +25,8 @@ struct CarConfirmationView: View {
                     year: $viewModel.year,
                     make: $viewModel.make,
                     model: $viewModel.model,
+                    color: $viewModel.color,
+                    trim: $viewModel.trim,
                     caption: $viewModel.caption,
                     locationLabel: $viewModel.locationLabel
                 )
