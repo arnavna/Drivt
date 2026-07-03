@@ -21,7 +21,10 @@ struct SpotService {
         latitude: Double?,
         longitude: Double?,
         locationLabel: String?,
-        note: String?
+        note: String?,
+        verificationStatus: String,
+        aiConfidence: Double?,
+        countsForPoints: Bool
     ) async throws -> Spot {
         let userID = try await requireUserID()
 
@@ -37,13 +40,18 @@ struct SpotService {
             let longitude: Double?
             let location_label: String?
             let note: String?
+            let verification_status: String
+            let ai_confidence: Double?
+            let counts_for_points: Bool
         }
 
         let payload = NewSpot(
             spotter_id: userID, make: make, model: model, year: year,
             color: color, trim: trim,
             image_url: imageURL, latitude: latitude, longitude: longitude,
-            location_label: locationLabel, note: note
+            location_label: locationLabel, note: note,
+            verification_status: verificationStatus, ai_confidence: aiConfidence,
+            counts_for_points: countsForPoints
         )
 
         return try await supabase

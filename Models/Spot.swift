@@ -10,6 +10,13 @@ import Foundation
 /// that column exists, and the UI falls back to "Unknown area".
 /// `color`/`trim` require `car_spot_details_migration.sql`; decode to `nil`
 /// until that migration has been run.
+/// `verificationStatus`/`aiConfidence`/`countsForPoints` require
+/// `car_spot_verification_migration.sql`; decode to `nil` until that
+/// migration has been run — treat a `nil` `countsForPoints` the same as
+/// `false`. `countsForPoints` is the materialized "does this spot earn
+/// game points" flag — leaderboard/challenge queries should filter on it
+/// directly rather than re-deriving the rule from `verificationStatus` +
+/// `aiConfidence` each time.
 struct Spot: Codable, Identifiable, Sendable, Equatable {
     let id: UUID
     let spotterID: UUID
@@ -24,6 +31,9 @@ struct Spot: Codable, Identifiable, Sendable, Equatable {
     var locationLabel: String?
     var note: String?
     let spottedAt: Date
+    var verificationStatus: SpotVerificationStatus?
+    var aiConfidence: Double?
+    var countsForPoints: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -34,6 +44,9 @@ struct Spot: Codable, Identifiable, Sendable, Equatable {
         case locationLabel = "location_label"
         case note
         case spottedAt = "spotted_at"
+        case verificationStatus = "verification_status"
+        case aiConfidence = "ai_confidence"
+        case countsForPoints = "counts_for_points"
     }
 
     var displayTitle: String {

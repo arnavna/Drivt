@@ -7,6 +7,7 @@ final class CameraSpottingViewModel: ObservableObject {
     enum Stage: Equatable {
         case idle
         case processing(String)
+        case cropping
         case confirming
         case success
     }
@@ -25,7 +26,12 @@ final class CameraSpottingViewModel: ObservableObject {
     @Published var locationLabel = ""
 
     @Published var errorMessage: String?
-    @Published var blockMessage: String?
+    /// One-shot trigger for the blocking "That entry doesn't match…" alert —
+    /// fires when `requiresRetake` transitions to true (see
+    /// `CarConfirmationView`'s `onChange`). `requiresRetake` itself stays
+    /// live the whole time so Post Spot stays disabled even after the
+    /// alert is dismissed.
+    @Published var isShowingRetakeAlert = false
 
     private var latitude: Double?
     private var longitude: Double?
@@ -42,7 +48,37 @@ final class CameraSpottingViewModel: ObservableObject {
             && !model.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
-    /// Kicks off blur → upload → recognize → confirm once the user takes a photo.
+    /// Why (if at all) the current photo + fields need a retake instead of
+    /// being postable — a toy/model/screen photo, no car at all, or a
+    /// high-confidence AI identification the user edited into something
+    /// implausible. `nil` means no retake is required.
+    var mismatchReason: String? {
+        CarRecognitionService.requiredRetakeReason(aiResult: aiResult, userMake: make, userModel: model)
+    }
+
+    /// When true, Post Spot is disabled and the confirmation screen shows
+    /// a blocking "retake required" state — this photo cannot be submitted
+    /// as-is, for points or otherwise, until the user either fixes their
+    /// entry back to something the photo supports or takes a new photo.
+    var requiresRetake: Bool { mismatchReason != nil }
+
+    /// The verification status that will actually be persisted with this
+    /// spot. Mirrors the AI's own result — any high-confidence mismatch is
+    /// handled upstream by `requiresRetake` blocking the submission
+    /// entirely, so by the time this is read it's never a disguised
+    /// conflict. No AI result at all (recognition failed, or hasn't run)
+    /// is `.manual`.
+    var effectiveVerificationStatus: SpotVerificationStatus {
+        aiResult?.verificationStatus ?? .manual
+    }
+
+    /// Whether submitting right now would earn game points.
+    var earnsPoints: Bool {
+        guard let aiResult, effectiveVerificationStatus == .verified else { return false }
+        return aiResult.confidence >= aiResult.pointsConfidenceThreshold
+    }
+
+    /// Kicks off blur → crop → upload → recognize → confirm once the user takes a photo.
     func didCapture(_ image: UIImage) {
         Task { await processCapturedImage(image) }
     }
@@ -51,12 +87,25 @@ final class CameraSpottingViewModel: ObservableObject {
         stage = .processing("Blurring plate…")
         let processed = await LicensePlateBlurService.blurLicensePlateIfPossible(image)
         processedImage = processed
+        stage = .cropping
+    }
 
+    /// Called once the user confirms (or skips) the crop step. `selection`
+    /// is the cropped car region, or `nil` if they chose to use the whole
+    /// photo — either way, only this image is sent for recognition; the
+    /// full processed photo is always what gets uploaded and displayed.
+    func confirmCrop(_ selection: UIImage?) {
+        guard let processedImage else { return }
+        let recognitionImage = selection ?? processedImage
+        Task { await uploadAndRecognize(fullImage: processedImage, recognitionImage: recognitionImage) }
+    }
+
+    private func uploadAndRecognize(fullImage: UIImage, recognitionImage: UIImage) async {
         stage = .processing("Uploading photo…")
         let imageURL: String
         do {
             imageURL = try await storageService.upload(
-                processed, to: .spotImages, filename: "\(UUID().uuidString).jpg"
+                fullImage, to: .spotImages, filename: "\(UUID().uuidString).jpg"
             )
             uploadedImageURL = imageURL
         } catch {
@@ -67,11 +116,12 @@ final class CameraSpottingViewModel: ObservableObject {
 
         stage = .processing("Recognizing car…")
         do {
-            let result = try await recognitionService.recognize(imageUrl: imageURL)
+            let result = try await recognitionService.recognize(image: recognitionImage)
             applyRecognition(result)
         } catch {
             // Recognition is best-effort — the user can always fill the form
-            // in manually, so a failure here shouldn't block the flow.
+            // in manually, so a failure here shouldn't block the flow. With
+            // no AI result, the spot is treated as manual (no points).
             aiResult = nil
         }
 
@@ -117,18 +167,16 @@ final class CameraSpottingViewModel: ObservableObject {
         year = ""; make = ""; model = ""; color = ""; trim = ""; caption = ""; locationLabel = ""
         latitude = nil; longitude = nil
         errorMessage = nil
-        blockMessage = nil
+        isShowingRetakeAlert = false
         stage = .idle
     }
 
     func submit() {
-        guard canSubmit, let imageURL = uploadedImageURL else { return }
-        blockMessage = nil
+        guard canSubmit, !requiresRetake, let imageURL = uploadedImageURL else { return }
 
-        if let aiResult, CarRecognitionService.conflicts(aiResult: aiResult, userMake: make, userModel: model) {
-            blockMessage = "That doesn't seem to match the photo. Retake the photo or use the AI suggestion."
-            return
-        }
+        let verificationStatus = effectiveVerificationStatus
+        let countsForPoints = earnsPoints
+        let aiConfidence = aiResult?.confidence
 
         Task {
             do {
@@ -147,7 +195,10 @@ final class CameraSpottingViewModel: ObservableObject {
                     latitude: latitude,
                     longitude: longitude,
                     locationLabel: trimmedLocation.isEmpty ? "Unknown area" : trimmedLocation,
-                    note: trimmedCaption.isEmpty ? nil : trimmedCaption
+                    note: trimmedCaption.isEmpty ? nil : trimmedCaption,
+                    verificationStatus: verificationStatus.rawValue,
+                    aiConfidence: aiConfidence,
+                    countsForPoints: countsForPoints
                 )
 
                 // Best-effort side effects — a spot the user can already see

@@ -12,6 +12,10 @@ struct CameraSpottingView: View {
                 CustomCameraView(onCapture: viewModel.didCapture)
             case .processing(let message):
                 ProcessingOverlay(message: message)
+            case .cropping:
+                if let image = viewModel.processedImage {
+                    CarCropView(image: image, onConfirm: viewModel.confirmCrop, onRetake: viewModel.retake)
+                }
             case .confirming:
                 if let image = viewModel.processedImage {
                     CarConfirmationView(viewModel: viewModel, image: image)

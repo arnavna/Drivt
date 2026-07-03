@@ -87,6 +87,9 @@ struct AIRecognitionCard: View {
             year: 2020, yearConfidence: 0.55,
             trim: "Si", trimConfidence: 0.62,
             confidence: 0.86,
+            verificationStatus: .verified,
+            isRealFullSizeCar: true, isToyOrModel: false, vehicleScaleConfidence: 0.92,
+            needsRetake: false,
             alternatives: [
                 CarRecognitionAlternative(make: "Honda", model: "Accord", color: "White", confidence: 0.42)
             ]
@@ -97,6 +100,9 @@ struct AIRecognitionCard: View {
             year: nil, yearConfidence: nil,
             trim: nil, trimConfidence: nil,
             confidence: 0.58,
+            verificationStatus: .uncertain,
+            isRealFullSizeCar: true, isToyOrModel: false, vehicleScaleConfidence: 0.55,
+            needsRetake: true,
             alternatives: []
         ))
     }
