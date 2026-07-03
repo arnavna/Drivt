@@ -1,15 +1,17 @@
 import SwiftUI
 
 struct GarageStatsRow: View {
-    let stats: GarageStats
+    let spotted: Int
+    let cars: Int
+    let friends: Int
 
     var body: some View {
         HStack(spacing: 0) {
-            statCell(value: "\(stats.spotted)", label: "Spotted")
+            statCell(value: "\(spotted)", label: "Spotted")
             divider
-            statCell(value: "\(stats.cars)", label: "Cars")
+            statCell(value: "\(cars)", label: "Cars")
             divider
-            statCell(value: "\(stats.friends)", label: "Friends")
+            statCell(value: "\(friends)", label: "Friends")
         }
         .padding(.vertical, 12)
         .background(GAC.raised)
@@ -37,7 +39,7 @@ struct GarageStatsRow: View {
 }
 
 #Preview {
-    GarageStatsRow(stats: GarageMockData.stats)
+    GarageStatsRow(spotted: 142, cars: 3, friends: 18)
         .padding(16)
         .background(GAC.bg)
 }
