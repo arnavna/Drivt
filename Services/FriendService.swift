@@ -1,57 +1,53 @@
-import Supabase
 import Foundation
+import Supabase
 
-enum FriendServiceError: LocalizedError {
-    case notAuthenticated
-    case userNotFound
-
-    var errorDescription: String? {
-        switch self {
-        case .notAuthenticated: return "You must be signed in to do that."
-        case .userNotFound:     return "User not found."
-        }
-    }
-}
-
+/// Reads and writes the `friendships` table (one table for both requests
+/// and accepted friends) and reads `profiles` for friend discovery.
+///
+/// Sending a request INSERTs a `pending` row; accepting/declining UPDATEs
+/// that same row's `status`. No separate friendships table exists —
+/// the status column is the source of truth.
 final class FriendService {
 
     // MARK: - Auth helper
 
-    private func currentUserId() async throws -> UUID {
-        let session = try await supabase.auth.session
-        return session.user.id
+    private func requireUserID() async throws -> UUID {
+        try await supabase.auth.session.user.id
     }
 
     // MARK: - Suggested friends
 
-    /// Returns users who are not the current user and have no existing request in either direction.
-    func fetchSuggestedFriends() async throws -> [UserProfile] {
-        let userId = try await currentUserId()
+    /// Returns profiles who share no existing friendship row (in either
+    /// direction) with the current user. Filtering happens client-side
+    /// since PostgREST can't easily express a NOT IN across two columns.
+    func fetchSuggestedFriends() async throws -> [Profile] {
+        let userID = try await requireUserID()
 
-        async let sent: [FriendRequest] = supabase
-            .from("friend_requests")
+        // All rows the current user is part of, in either seat.
+        async let sent: [Friendship] = supabase
+            .from("friendships")
             .select()
-            .eq("sender_id", value: userId.uuidString)
+            .eq("requester_id", value: userID)
             .execute()
             .value
 
-        async let received: [FriendRequest] = supabase
-            .from("friend_requests")
+        async let received: [Friendship] = supabase
+            .from("friendships")
             .select()
-            .eq("receiver_id", value: userId.uuidString)
+            .eq("addressee_id", value: userID)
             .execute()
             .value
 
-        let (sentRequests, receivedRequests) = try await (sent, received)
+        let (sentRows, receivedRows) = try await (sent, received)
 
         let excluded = Set(
-            sentRequests.map(\.receiverId) +
-            receivedRequests.map(\.senderId) +
-            [userId]
+            sentRows.map(\.addresseeID) +
+            receivedRows.map(\.requesterID) +
+            [userID]
         )
 
-        let all: [UserProfile] = try await supabase
-            .from("users")
+        let all: [Profile] = try await supabase
+            .from("profiles")
             .select()
             .execute()
             .value
@@ -61,43 +57,47 @@ final class FriendService {
 
     // MARK: - Send request
 
-    func sendFriendRequest(to receiverId: UUID) async throws {
-        let userId = try await currentUserId()
-        guard userId != receiverId else { return }
+    /// Inserts a `pending` friendship row. The unique constraint on
+    /// (requester_id, addressee_id) prevents duplicates at the DB level.
+    func sendFriendRequest(to addresseeID: UUID) async throws {
+        let userID = try await requireUserID()
+        guard userID != addresseeID else { return }
 
-        struct Insert: Encodable {
-            let sender_id: String
-            let receiver_id: String
+        struct NewFriendship: Encodable {
+            let requester_id: UUID
+            let addressee_id: UUID
             let status: String
         }
 
         try await supabase
-            .from("friend_requests")
-            .insert(Insert(
-                sender_id: userId.uuidString,
-                receiver_id: receiverId.uuidString,
-                status: FriendRequestStatus.pending.rawValue
+            .from("friendships")
+            .insert(NewFriendship(
+                requester_id: userID,
+                addressee_id: addresseeID,
+                status: FriendshipStatus.pending.rawValue
             ))
             .execute()
     }
 
     // MARK: - Incoming requests
 
+    /// Returns pending rows where the current user is the addressee,
+    /// each paired with the requester's profile.
     func fetchIncomingRequests() async throws -> [IncomingRequest] {
-        let userId = try await currentUserId()
+        let userID = try await requireUserID()
 
-        let requests: [FriendRequest] = try await supabase
-            .from("friend_requests")
+        let rows: [Friendship] = try await supabase
+            .from("friendships")
             .select()
-            .eq("receiver_id", value: userId.uuidString)
-            .eq("status", value: FriendRequestStatus.pending.rawValue)
+            .eq("addressee_id", value: userID)
+            .eq("status", value: FriendshipStatus.pending.rawValue)
             .execute()
             .value
 
         var result: [IncomingRequest] = []
-        for req in requests {
-            if let sender = try? await fetchUser(id: req.senderId) {
-                result.append(IncomingRequest(request: req, sender: sender))
+        for row in rows {
+            if let requester = try? await fetchProfile(id: row.requesterID) {
+                result.append(IncomingRequest(friendship: row, requester: requester))
             }
         }
         return result
@@ -105,74 +105,37 @@ final class FriendService {
 
     // MARK: - Accept
 
-    func acceptFriendRequest(_ request: FriendRequest) async throws {
-        let userId = try await currentUserId()
-
+    /// Updates the friendship row's status to `accepted`. No separate
+    /// row is inserted — the same row is reused for the full lifecycle.
+    func acceptRequest(_ friendship: Friendship) async throws {
         struct StatusUpdate: Encodable { let status: String }
-
-        // 1. Mark accepted
-        try await supabase
-            .from("friend_requests")
-            .update(StatusUpdate(status: FriendRequestStatus.accepted.rawValue))
-            .eq("id", value: request.id.uuidString)
-            .execute()
-
-        // 2. Create friendship with consistent ordering to prevent duplicates
-        struct FriendshipInsert: Encodable {
-            let user_id_1: String
-            let user_id_2: String
-        }
-        let a = request.senderId.uuidString
-        let b = request.receiverId.uuidString
         try await supabase
             .from("friendships")
-            .insert(FriendshipInsert(
-                user_id_1: a < b ? a : b,
-                user_id_2: a < b ? b : a
-            ))
-            .execute()
-
-        // 3. Log activity
-        struct ActivityPayload: Encodable { let friend_id: String }
-        struct ActivityInsert: Encodable {
-            let user_id: String
-            let type: String
-            let payload: ActivityPayload
-        }
-        try await supabase
-            .from("activities")
-            .insert(ActivityInsert(
-                user_id: userId.uuidString,
-                type: "friend_added",
-                payload: ActivityPayload(friend_id: request.senderId.uuidString)
-            ))
+            .update(StatusUpdate(status: FriendshipStatus.accepted.rawValue))
+            .eq("id", value: friendship.id)
             .execute()
     }
 
     // MARK: - Decline
 
-    func declineFriendRequest(_ request: FriendRequest) async throws {
+    func declineRequest(_ friendship: Friendship) async throws {
         struct StatusUpdate: Encodable { let status: String }
-
         try await supabase
-            .from("friend_requests")
-            .update(StatusUpdate(status: FriendRequestStatus.declined.rawValue))
-            .eq("id", value: request.id.uuidString)
+            .from("friendships")
+            .update(StatusUpdate(status: FriendshipStatus.declined.rawValue))
+            .eq("id", value: friendship.id)
             .execute()
     }
 
     // MARK: - Private helpers
 
-    private func fetchUser(id: UUID) async throws -> UserProfile {
-        let users: [UserProfile] = try await supabase
-            .from("users")
+    private func fetchProfile(id: UUID) async throws -> Profile {
+        try await supabase
+            .from("profiles")
             .select()
-            .eq("id", value: id.uuidString)
-            .limit(1)
+            .eq("id", value: id)
+            .single()
             .execute()
             .value
-
-        guard let user = users.first else { throw FriendServiceError.userNotFound }
-        return user
     }
 }

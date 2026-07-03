@@ -2,9 +2,9 @@ import Foundation
 
 @MainActor
 final class CrewViewModel: ObservableObject {
-    @Published var suggestedFriends: [UserProfile] = []
+    @Published var suggestedFriends: [Profile] = []
     @Published var incomingRequests: [IncomingRequest] = []
-    @Published var pendingIds: Set<UUID> = []
+    @Published var pendingIDs: Set<UUID> = []
     @Published var isLoading = false
     @Published var errorMessage: String?
 
@@ -27,13 +27,13 @@ final class CrewViewModel: ObservableObject {
 
     // MARK: - Send request
 
-    func sendFriendRequest(to user: UserProfile) async {
-        guard !pendingIds.contains(user.id) else { return }
-        pendingIds.insert(user.id)          // optimistic update
+    func sendFriendRequest(to profile: Profile) async {
+        guard !pendingIDs.contains(profile.id) else { return }
+        pendingIDs.insert(profile.id)           // optimistic
         do {
-            try await service.sendFriendRequest(to: user.id)
+            try await service.sendFriendRequest(to: profile.id)
         } catch {
-            pendingIds.remove(user.id)       // revert on failure
+            pendingIDs.remove(profile.id)        // revert on failure
             errorMessage = error.localizedDescription
         }
     }
@@ -42,9 +42,9 @@ final class CrewViewModel: ObservableObject {
 
     func acceptRequest(_ incoming: IncomingRequest) async {
         do {
-            try await service.acceptFriendRequest(incoming.request)
+            try await service.acceptRequest(incoming.friendship)
             incomingRequests.removeAll { $0.id == incoming.id }
-            suggestedFriends.removeAll  { $0.id == incoming.sender.id }
+            suggestedFriends.removeAll  { $0.id == incoming.requester.id }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -52,7 +52,7 @@ final class CrewViewModel: ObservableObject {
 
     func declineRequest(_ incoming: IncomingRequest) async {
         do {
-            try await service.declineFriendRequest(incoming.request)
+            try await service.declineRequest(incoming.friendship)
             incomingRequests.removeAll { $0.id == incoming.id }
         } catch {
             errorMessage = error.localizedDescription
