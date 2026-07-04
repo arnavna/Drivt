@@ -101,51 +101,6 @@ struct GameConfigStepView: View {
                     .foregroundColor(GC.textFaint)
             }
 
-        case .firstToPoints:
-            VStack(alignment: .leading, spacing: 8) {
-                sectionLabel("Point target")
-                presetRow(
-                    values: StartGameViewModel.pointTargetPresets,
-                    selected: viewModel.targetPoints,
-                    label: { "\($0)" }
-                ) { viewModel.targetPoints = $0 }
-                Text("Custom target coming soon.")
-                    .font(.caption2)
-                    .foregroundColor(GC.textFaint)
-            }
-
-        case .firstToRarity:
-            VStack(alignment: .leading, spacing: 8) {
-                sectionLabel("Rarity target")
-                VStack(spacing: 8) {
-                    ForEach(StartGameViewModel.rarityTargets, id: \.self) { tier in
-                        let isSelected = viewModel.targetRarityTier == tier
-                        Button {
-                            viewModel.targetRarityTier = tier
-                        } label: {
-                            HStack {
-                                Text("\(tier.rawValue.capitalized) or higher")
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundColor(GC.textMain)
-                                Spacer()
-                                if isSelected {
-                                    Image(systemName: "checkmark")
-                                        .foregroundColor(GC.orange)
-                                }
-                            }
-                            .padding(12)
-                            .background(isSelected ? GC.raised : GC.surface)
-                            .cornerRadius(10)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .stroke(isSelected ? GC.orange.opacity(0.6) : GC.border, lineWidth: 1)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-
         case .firstToSpecificCar:
             VStack(alignment: .leading, spacing: 8) {
                 sectionLabel("Target car")

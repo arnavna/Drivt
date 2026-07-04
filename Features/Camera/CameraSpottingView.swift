@@ -2,6 +2,11 @@ import SwiftUI
 
 struct CameraSpottingView: View {
     @StateObject private var viewModel = CameraSpottingViewModel()
+    // Owned here, not by CustomCameraView — this view stays mounted for
+    // the whole camera flow, so the same AVCaptureSession persists across
+    // retakes instead of being torn down and rebuilt every time. See
+    // CustomCameraView's doc comment on its sessionManager property.
+    @StateObject private var sessionManager = CameraSessionManager()
 
     var body: some View {
         ZStack {
@@ -9,7 +14,7 @@ struct CameraSpottingView: View {
 
             switch viewModel.stage {
             case .idle:
-                CustomCameraView(onCapture: viewModel.didCapture)
+                CustomCameraView(onCapture: viewModel.didCapture, sessionManager: sessionManager)
             case .processing(let message):
                 ProcessingOverlay(message: message)
             case .cropping:

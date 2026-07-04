@@ -6,7 +6,13 @@ import SwiftUI
 struct CustomCameraView: View {
     var onCapture: (UIImage) -> Void
 
-    @StateObject private var sessionManager = CameraSessionManager()
+    // Owned by `CameraSpottingView`, not here — this view fully unmounts
+    // and remounts on every retake (capture → crop/confirm → back to
+    // idle), so a `@StateObject` here would tear down and rebuild a brand
+    // new `AVCaptureSession` each time, racing the old one's async
+    // teardown against the new one's startup. Sharing one long-lived
+    // manager means retake just pauses/resumes the same session.
+    @ObservedObject var sessionManager: CameraSessionManager
     @State private var isCapturing = false
 
     var body: some View {
@@ -148,5 +154,5 @@ struct CustomCameraView: View {
 }
 
 #Preview {
-    CustomCameraView(onCapture: { _ in })
+    CustomCameraView(onCapture: { _ in }, sessionManager: CameraSessionManager())
 }

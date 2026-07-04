@@ -9,16 +9,12 @@ final class StartGameViewModel: ObservableObject {
     }
 
     static let durationPresets = [1, 3, 7]
-    static let pointTargetPresets = [250, 500, 1000, 2500]
-    static let rarityTargets: [RarityTier] = [.rare, .iconic, .legendary, .unicorn]
 
     @Published var step: Step = .configure
 
     @Published var title = "Spot Race"
     @Published var winCondition: GameWinCondition = .mostPointsByEndTime
     @Published var durationDays = 3
-    @Published var targetPoints = 500
-    @Published var targetRarityTier: RarityTier = .rare
     @Published var targetCarMake: String?
     @Published var targetCarModel: String?
 
@@ -45,8 +41,6 @@ final class StartGameViewModel: ObservableObject {
     private var configIsValid: Bool {
         switch winCondition {
         case .mostPointsByEndTime: return true
-        case .firstToPoints:       return targetPoints > 0
-        case .firstToRarity:       return true
         case .firstToSpecificCar:  return targetCarMake != nil && targetCarModel != nil
         }
     }
@@ -81,8 +75,6 @@ final class StartGameViewModel: ObservableObject {
                 title: title.trimmingCharacters(in: .whitespaces),
                 winCondition: winCondition,
                 durationDays: winCondition == .mostPointsByEndTime ? durationDays : nil,
-                targetPoints: winCondition == .firstToPoints ? targetPoints : nil,
-                targetRarityTier: winCondition == .firstToRarity ? targetRarityTier : nil,
                 targetCarMake: winCondition == .firstToSpecificCar ? targetCarMake : nil,
                 targetCarModel: winCondition == .firstToSpecificCar ? targetCarModel : nil,
                 groupID: selectedGroupID,

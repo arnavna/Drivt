@@ -35,8 +35,6 @@ struct GameService {
         title: String,
         winCondition: GameWinCondition,
         durationDays: Int? = nil,
-        targetPoints: Int? = nil,
-        targetRarityTier: RarityTier? = nil,
         targetCarMake: String? = nil,
         targetCarModel: String? = nil,
         groupID: UUID? = nil,
@@ -58,8 +56,6 @@ struct GameService {
             let game_type: String
             let win_condition: String
             let ends_at: Date?
-            let target_points: Int?
-            let target_rarity_tier: String?
             let target_car_make: String?
             let target_car_model: String?
         }
@@ -67,8 +63,7 @@ struct GameService {
         let payload = NewGame(
             creator_id: userID, group_id: groupID, title: title,
             game_type: GameType.spotRace.rawValue, win_condition: winCondition.rawValue,
-            ends_at: endsAt, target_points: targetPoints,
-            target_rarity_tier: targetRarityTier?.rawValue,
+            ends_at: endsAt,
             target_car_make: targetCarMake, target_car_model: targetCarModel
         )
 

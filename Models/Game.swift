@@ -9,18 +9,19 @@ enum GameType: String, Codable, Sendable, Equatable {
 
 /// How a `Game` is won. Each case requires its own configuration on the
 /// `games` row (enforced by a check constraint per case in the migration)
-/// — see `Game.targetPoints`/`targetRarityTier`/`targetCarMake`+`targetCarModel`/`endsAt`.
+/// — see `Game.targetCarMake`+`targetCarModel`/`endsAt`.
+///
+/// `first_to_points`/`first_to_rarity` were removed from the selectable
+/// set — see `games_win_condition_check` in the games migration. The
+/// underlying `target_points`/`target_rarity_tier` columns are left in
+/// place (unused, harmless) rather than dropped.
 enum GameWinCondition: String, Codable, Sendable, CaseIterable, Equatable {
     case mostPointsByEndTime = "most_points_by_end_time"
-    case firstToPoints       = "first_to_points"
-    case firstToRarity       = "first_to_rarity"
     case firstToSpecificCar  = "first_to_specific_car"
 
     var displayName: String {
         switch self {
         case .mostPointsByEndTime: return "Most points by end time"
-        case .firstToPoints:       return "First to reach a point target"
-        case .firstToRarity:       return "First to spot a rarity tier"
         case .firstToSpecificCar:  return "First to spot a specific car"
         }
     }
@@ -28,8 +29,6 @@ enum GameWinCondition: String, Codable, Sendable, CaseIterable, Equatable {
     var shortDescription: String {
         switch self {
         case .mostPointsByEndTime: return "Highest score when time runs out wins."
-        case .firstToPoints:       return "First player to hit the target score wins."
-        case .firstToRarity:       return "First verified spot at or above the target rarity wins."
         case .firstToSpecificCar:  return "First verified spot of the target car wins."
         }
     }
@@ -100,11 +99,6 @@ struct Game: Codable, Identifiable, Sendable, Equatable {
         switch winCondition {
         case .mostPointsByEndTime:
             return "Ends " + (endsAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "—")
-        case .firstToPoints:
-            return "First to \(targetPoints ?? 0) pts"
-        case .firstToRarity:
-            let tierName = targetRarityTier?.rawValue.capitalized ?? "—"
-            return "First to spot \(tierName) or higher"
         case .firstToSpecificCar:
             return "First to spot a \(targetCarMake ?? "") \(targetCarModel ?? "")"
         }

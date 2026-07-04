@@ -47,8 +47,10 @@ create table games (
   -- Free text, not a single-value check, so new game types don't need a
   -- migration to this table — v1 only ever writes 'spot_race'.
   game_type          text not null default 'spot_race',
+  -- 'first_to_points'/'first_to_rarity' were dropped before this ever
+  -- shipped — only these two win conditions are selectable in v1.
   win_condition      text not null check (win_condition in (
-    'most_points_by_end_time', 'first_to_points', 'first_to_rarity', 'first_to_specific_car'
+    'most_points_by_end_time', 'first_to_specific_car'
   )),
   status             text not null default 'active' check (status in ('active', 'completed', 'cancelled')),
   -- Only value for now — column exists so a real "public games" mode can
@@ -69,12 +71,6 @@ create table games (
   -- enforced here so a malformed game can't be created at all.
   constraint games_most_points_requires_end_time check (
     win_condition <> 'most_points_by_end_time' or ends_at is not null
-  ),
-  constraint games_first_to_points_requires_target check (
-    win_condition <> 'first_to_points' or target_points is not null
-  ),
-  constraint games_first_to_rarity_requires_target check (
-    win_condition <> 'first_to_rarity' or target_rarity_tier is not null
   ),
   constraint games_first_to_car_requires_target check (
     win_condition <> 'first_to_specific_car' or (target_car_make is not null and target_car_model is not null)

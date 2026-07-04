@@ -82,15 +82,15 @@ enum GameProgressExamples {
         let civicDefinition = makeDefinition(make: "Honda", model: "Civic", rarityTier: .daily)
         let pointSpot = makeSpot(awardedPoints: 42, carDefinitionID: civicDefinition.id)
         let mostPointsGame = makeGame(winCondition: .mostPointsByEndTime)
-        let firstToPointsGame = makeGame(winCondition: .firstToPoints, targetPoints: 100)
+        let civicSpecificCarGame = makeGame(winCondition: .firstToSpecificCar, targetCarMake: "Honda", targetCarModel: "Civic")
 
         check(
             "a verified spot qualifies for a most-points-by-end-time game",
             GameProgressService.qualifies(spot: pointSpot, matchedDefinition: civicDefinition, for: mostPointsGame)
         )
         check(
-            "the SAME spot also qualifies for a first-to-points game it's also in",
-            GameProgressService.qualifies(spot: pointSpot, matchedDefinition: civicDefinition, for: firstToPointsGame)
+            "the SAME spot also qualifies for a different active game (specific-car) it's also in",
+            GameProgressService.qualifies(spot: pointSpot, matchedDefinition: civicDefinition, for: civicSpecificCarGame)
         )
         // Points-based qualification never looks at the spot's own points
         // value (that's just what gets recorded, always spot.awardedPoints
@@ -101,35 +101,6 @@ enum GameProgressExamples {
         check(
             "an unverified spot cannot even reach per-game qualification checks",
             !GameProgressService.isSpotEligibleForGames(unverifiedSpot)
-        )
-
-        // --- first-to-points completes when target is reached ---
-
-        check("100 points does not meet a 250-point target", !GameProgressService.hasMetPointsTarget(totalPoints: 100, target: 250))
-        check("250 points meets a 250-point target", GameProgressService.hasMetPointsTarget(totalPoints: 250, target: 250))
-        check("300 points exceeds and meets a 250-point target", GameProgressService.hasMetPointsTarget(totalPoints: 300, target: 250))
-
-        // --- first-to-rarity respects rarity order ("or higher") ---
-
-        let unicornCar = makeDefinition(make: "Bugatti", model: "Chiron", rarityTier: .unicorn)
-        let rareCar = makeDefinition(make: "Porsche", model: "911", rarityTier: .rare)
-        let legendaryOrHigherGame = makeGame(winCondition: .firstToRarity, targetRarityTier: .legendary)
-
-        check(
-            "a unicorn-tier spot qualifies for a 'legendary or higher' game",
-            GameProgressService.qualifies(
-                spot: makeSpot(carDefinitionID: unicornCar.id), matchedDefinition: unicornCar, for: legendaryOrHigherGame
-            )
-        )
-        check(
-            "a rare-tier spot does NOT qualify for a 'legendary or higher' game",
-            !GameProgressService.qualifies(
-                spot: makeSpot(carDefinitionID: rareCar.id), matchedDefinition: rareCar, for: legendaryOrHigherGame
-            )
-        )
-        check(
-            "a spot with no matched car definition cannot qualify for a rarity game",
-            !GameProgressService.qualifies(spot: makeSpot(carDefinitionID: nil), matchedDefinition: nil, for: legendaryOrHigherGame)
         )
 
         // --- first-to-specific-car matches make/model only, not trim ---

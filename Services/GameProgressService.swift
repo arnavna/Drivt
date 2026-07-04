@@ -51,9 +51,9 @@ struct GameProgressService {
         guard !activeGames.isEmpty else { return }
 
         // Resolve the spot's matched catalog entry once — needed for the
-        // rarity/specific-car win conditions. `nil` here means the spot
-        // can still qualify for the two points-based conditions, just
-        // never for rarity/specific-car (there's nothing to compare).
+        // specific-car win condition. `nil` here means the spot can still
+        // qualify for most-points-by-end-time, just never for
+        // specific-car (there's nothing to compare).
         var matchedDefinition: CarDefinition?
         if let definitionID = spot.carDefinitionID {
             matchedDefinition = try? await carDefinitionService.fetchDefinition(id: definitionID)
@@ -101,14 +101,9 @@ struct GameProgressService {
     /// checked by the caller.
     static func qualifies(spot: Spot, matchedDefinition: CarDefinition?, for game: Game) -> Bool {
         switch game.winCondition {
-        case .mostPointsByEndTime, .firstToPoints:
+        case .mostPointsByEndTime:
             // Any verified, point-counting spot contributes.
             return true
-        case .firstToRarity:
-            guard let targetTier = game.targetRarityTier, let spotTier = matchedDefinition?.rarityTier else {
-                return false
-            }
-            return spotTier >= targetTier // "or higher" — Comparable, see RarityTier
         case .firstToSpecificCar:
             guard let targetMake = game.targetCarMake, let targetModel = game.targetCarModel,
                   let definition = matchedDefinition else {
@@ -140,26 +135,12 @@ struct GameProgressService {
         switch game.winCondition {
         case .mostPointsByEndTime:
             return // time-based only — see completeIfTimeExpired
-        case .firstToRarity, .firstToSpecificCar:
+        case .firstToSpecificCar:
             // "First participant to submit a verified qualifying spot" —
             // reaching this point (an entry was just recorded) means it
             // just happened.
             try await complete(game: game, winnerUserID: userID)
-        case .firstToPoints:
-            guard let target = game.targetPoints else { return }
-            let leaderboard = try await gameService.fetchGameLeaderboard(gameID: game.id)
-            guard let entry = leaderboard.first(where: { $0.userID == userID }),
-                  Self.hasMetPointsTarget(totalPoints: entry.totalPoints, target: target) else {
-                return
-            }
-            try await complete(game: game, winnerUserID: userID)
         }
-    }
-
-    /// Whether a `first_to_points` game's target has been met — pulled out
-    /// as its own pure function purely so it's directly testable.
-    static func hasMetPointsTarget(totalPoints: Int, target: Int) -> Bool {
-        totalPoints >= target
     }
 
     /// Lazily completes a `most_points_by_end_time` game once its end
