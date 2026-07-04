@@ -36,8 +36,25 @@ struct CarRecognitionResult: Codable, Sendable, Equatable {
     var makeConfidence: Double
     var modelConfidence: Double
     var colorConfidence: Double
-    var year: Int?
-    var yearConfidence: Double?
+    /// Broad year estimate, not a single guessed year — the vision model
+    /// is kept low-token and is never asked to commit to an exact year.
+    /// `nil` means the AI didn't venture even a range. See
+    /// `isPlausibleUserYear` for validating a user-entered exact year
+    /// against this range.
+    var estimatedYearStart: Int?
+    var estimatedYearEnd: Int?
+    /// Best-effort, e.g. "sedan"/"coupe"/"suv" — free text, not an enum,
+    /// since the vision model's vocabulary here isn't fixed. Used as a
+    /// last-resort fallback in `CarDefinitionService` matching.
+    var bodyStyle: String?
+    /// 0...1, best-effort read on the photo itself (blur/framing/lighting)
+    /// rather than the identification — feeds the photo-quality bonus in
+    /// `SpotScoringService`. `nil` means the AI didn't report one.
+    var imageQualityScore: Double?
+    /// Only ever a hint — "do not rely on this" per product spec. Never
+    /// used to unlock trim-specific points on its own; see
+    /// `SpotVerificationStatus.manual` for what happens when a user types
+    /// a trim the AI never suggested.
     var trim: String?
     var trimConfidence: Double?
     /// Overall confidence in the top guess. Drives the conflict-block rule
@@ -56,40 +73,17 @@ struct CarRecognitionResult: Codable, Sendable, Equatable {
     /// (see `CarRecognitionService.requiredRetakeReason`).
     static let highConfidenceThreshold = 0.85
 
-    /// Year/trim only prefill the form when their confidence clears this —
-    /// otherwise they're left blank for the user to fill in themselves.
+    /// Trim only prefills the form when its confidence clears this —
+    /// otherwise it's left blank for the user to fill in themselves.
     static let optionalFieldConfidenceThreshold = 0.6
 
-    /// Minimum `confidence` for a verified spot of an ordinary car to earn
-    /// game points.
-    static let normalCarPointsThreshold = 0.70
-
-    /// Minimum `confidence` for a verified spot of a rare/high-value car to
-    /// earn game points — stricter, since a false-positive exotic ID is
-    /// worth cheating for.
-    static let rareCarPointsThreshold = 0.85
-
-    /// Makes treated as "rare/high-value" for the stricter points bar.
-    /// Deliberately simple/hardcoded — this app has no car-rarity/valuation
-    /// data model, just an anti-cheat threshold bump for the makes most
-    /// likely to be worth faking a spot for.
-    private static let rareMakes: Set<String> = [
-        "ferrari", "lamborghini", "mclaren", "bugatti", "koenigsegg", "pagani",
-        "rolls-royce", "rolls royce", "bentley", "aston martin", "maserati",
-        "lotus", "rimac", "de tomaso", "spyker",
-    ]
-
-    /// The confidence bar this result's make must clear to earn game points.
-    var pointsConfidenceThreshold: Double {
-        let normalizedMake = make.lowercased().trimmingCharacters(in: .whitespaces)
-        return Self.rareMakes.contains(normalizedMake) ? Self.rareCarPointsThreshold : Self.normalCarPointsThreshold
-    }
-
-    /// Whether this AI result, taken at face value, qualifies for game
-    /// points. Callers still need to check for a conflicting manual edit —
-    /// see `CarRecognitionService.requiredRetakeReason` — which blocks
-    /// posting entirely rather than just withholding points.
-    var earnsPointsAsIs: Bool {
-        verificationStatus == .verified && confidence >= pointsConfidenceThreshold
+    /// Whether a user-supplied exact year is plausible given the AI's
+    /// (deliberately broad) estimated range. `slack` widens the range on
+    /// both ends so a slightly-conservative AI estimate doesn't cause a
+    /// false rejection of a correct manual entry. No estimated range at
+    /// all (AI didn't venture one) is treated as "anything is plausible."
+    func isPlausibleUserYear(_ year: Int, slack: Int = 2) -> Bool {
+        guard let start = estimatedYearStart, let end = estimatedYearEnd else { return true }
+        return ((start - slack)...(end + slack)).contains(year)
     }
 }

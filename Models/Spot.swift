@@ -17,6 +17,13 @@ import Foundation
 /// game points" flag — leaderboard/challenge queries should filter on it
 /// directly rather than re-deriving the rule from `verificationStatus` +
 /// `aiConfidence` each time.
+///
+/// `carDefinitionID`/`ai*`/`*PointsAwarded`/`awardedPoints` require the
+/// `car_rarity_database` migration; decode to `nil` until it's been run.
+/// `ai*` fields are the raw AI guess (audit trail — may differ from the
+/// user-confirmed `make`/`model`/`year`/`trim` above); `basePointsAwarded`/
+/// `bonusPointsAwarded`/`awardedPoints` are always `0` when
+/// `countsForPoints` is `false` — see `CameraSpottingViewModel`.
 struct Spot: Codable, Identifiable, Sendable, Equatable {
     let id: UUID
     let spotterID: UUID
@@ -34,6 +41,16 @@ struct Spot: Codable, Identifiable, Sendable, Equatable {
     var verificationStatus: SpotVerificationStatus?
     var aiConfidence: Double?
     var countsForPoints: Bool?
+    var carDefinitionID: UUID?
+    var aiMake: String?
+    var aiModel: String?
+    var aiEstimatedYearStart: Int?
+    var aiEstimatedYearEnd: Int?
+    var aiBodyStyle: String?
+    var aiImageQualityScore: Double?
+    var basePointsAwarded: Int?
+    var bonusPointsAwarded: Int?
+    var awardedPoints: Int?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -47,6 +64,16 @@ struct Spot: Codable, Identifiable, Sendable, Equatable {
         case verificationStatus = "verification_status"
         case aiConfidence = "ai_confidence"
         case countsForPoints = "counts_for_points"
+        case carDefinitionID = "car_definition_id"
+        case aiMake = "ai_make"
+        case aiModel = "ai_model"
+        case aiEstimatedYearStart = "ai_estimated_year_start"
+        case aiEstimatedYearEnd = "ai_estimated_year_end"
+        case aiBodyStyle = "ai_body_style"
+        case aiImageQualityScore = "ai_image_quality_score"
+        case basePointsAwarded = "base_points_awarded"
+        case bonusPointsAwarded = "bonus_points_awarded"
+        case awardedPoints = "awarded_points"
     }
 
     var displayTitle: String {
