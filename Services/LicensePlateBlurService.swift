@@ -1,6 +1,7 @@
 import UIKit
 import Vision
 import CoreImage
+import Combine
 
 /// Best-effort license-plate blur, run before any spot photo is uploaded.
 ///

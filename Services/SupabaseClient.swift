@@ -1,5 +1,6 @@
 import Foundation
 import Supabase
+import Combine
 
 /// Shared Supabase client for the whole app.
 ///

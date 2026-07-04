@@ -51,6 +51,7 @@ struct GarageView: View {
                     CarCarouselSection(
                         cars: viewModel.ownedCars,
                         dailyDriverID: viewModel.dailyDriverID,
+                        modifications: viewModel.modifications,
                         onAdd: { editorMode = .add(category: .owned) },
                         onTap: { detailCar = $0 },
                         onEdit: { editorMode = .edit($0) },
@@ -61,6 +62,7 @@ struct GarageView: View {
                     // Dream cars
                     DreamCarSection(
                         dreamCars: viewModel.dreamCars,
+                        modifications: viewModel.modifications,
                         onAdd: { editorMode = .add(category: .dream) },
                         onTap: { detailCar = $0 },
                         onEdit: { editorMode = .edit($0) },
@@ -93,7 +95,9 @@ struct GarageView: View {
                 viewModel.upsertCar(savedCar)
             }
         }
-        .sheet(item: $detailCar) { car in
+        .sheet(item: $detailCar, onDismiss: {
+            Task { await viewModel.loadModifications() }
+        }) { car in
             GarageCarDetailView(
                 car: car,
                 isDailyDriver: viewModel.dailyDriverID == car.id,

@@ -1,78 +1,234 @@
 import Foundation
 import Supabase
+import PostgREST
 
-/// Reads/writes the minimal real `groups`/`group_members` tables added
-/// for game invites. Deliberately small — v1 has no invite/accept flow
-/// for groups themselves (only the creator can add members); see the
-/// TODO on the `group_members: creator inserts` RLS policy in the games
-/// migration. Distinct from the Crew tab's `CrewGroup`, which is still
-/// static mock data.
-struct GroupService {
+final class GroupService {
 
     private func requireUserID() async throws -> UUID {
         try await supabase.auth.session.user.id
     }
 
-    /// Groups the current user created or belongs to. No explicit
-    /// creator/member filter here — RLS ("groups: select own or member")
-    /// already restricts rows to exactly that set.
-    func fetchMyGroups() async throws -> [PlayerGroup] {
-        try await supabase
-            .from("groups")
-            .select()
-            .order("created_at", ascending: false)
-            .execute()
-            .value
-    }
+    // MARK: - Create
 
-    /// Member profiles for a group (does not include the creator unless
-    /// they were also inserted as a member — see `createGroup`).
-    func fetchMembers(groupID: UUID) async throws -> [Profile] {
-        struct MemberRow: Decodable { let userID: UUID
-            enum CodingKeys: String, CodingKey { case userID = "user_id" }
-        }
-        let rows: [MemberRow] = try await supabase
-            .from("group_members")
-            .select("user_id")
-            .eq("group_id", value: groupID)
-            .execute()
-            .value
-        let ids = rows.map(\.userID)
-        guard !ids.isEmpty else { return [] }
-        return try await supabase
-            .from("profiles")
-            .select()
-            .in("id", values: ids)
-            .execute()
-            .value
-    }
-
-    /// Creates a group and adds the creator plus `memberUserIDs` as
-    /// members in one go.
-    @discardableResult
-    func createGroup(name: String, memberUserIDs: [UUID]) async throws -> PlayerGroup {
+    func createGroup(name: String) async throws -> Group {
         let userID = try await requireUserID()
 
-        struct NewGroup: Encodable {
-            let name: String
-            let creator_id: UUID
-        }
-        let group: PlayerGroup = try await supabase
+        struct NewGroup: Encodable { let name: String; let owner_id: UUID }
+        let group: Group = try await supabase
             .from("groups")
-            .insert(NewGroup(name: name, creator_id: userID))
+            .insert(NewGroup(name: name, owner_id: userID))
             .select()
             .single()
             .execute()
             .value
 
-        struct NewMember: Encodable {
-            let group_id: UUID
-            let user_id: UUID
-        }
-        let allMemberIDs = Set(memberUserIDs + [userID])
-        let payloads = allMemberIDs.map { NewMember(group_id: group.id, user_id: $0) }
-        try await supabase.from("group_members").insert(payloads).execute()
+        struct NewMember: Encodable { let group_id: UUID; let user_id: UUID; let role: String }
+        try await supabase
+            .from("group_members")
+            .insert(NewMember(group_id: group.id, user_id: userID, role: GroupMemberRole.owner.rawValue))
+            .execute()
 
         return group
+    }
+
+    // MARK: - Fetch user's groups
+
+    func fetchMyGroups() async throws -> [(group: Group, memberCount: Int, role: GroupMemberRole)] {
+        let userID = try await requireUserID()
+
+        struct MemberRow: Decodable {
+            let groupID: UUID
+            let role: GroupMemberRole
+            let group: Group
+            enum CodingKeys: String, CodingKey {
+                case role, group
+                case groupID = "group_id"
+            }
+        }
+
+        let rows: [MemberRow] = try await supabase
+            .from("group_members")
+            .select("group_id, role, group:groups(id, name, owner_id, created_at)")
+            .eq("user_id", value: userID)
+            .execute()
+            .value
+
+        guard !rows.isEmpty else { return [] }
+
+        let groupIDs = rows.map { $0.group.id.uuidString.lowercased() }
+
+        struct CountRow: Decodable {
+            let groupID: UUID
+            enum CodingKeys: String, CodingKey { case groupID = "group_id" }
+        }
+
+        let allMembers: [CountRow] = try await supabase
+            .from("group_members")
+            .select("group_id")
+            .in("group_id", values: groupIDs)
+            .execute()
+            .value
+
+        var countByID: [UUID: Int] = [:]
+        for m in allMembers { countByID[m.groupID, default: 0] += 1 }
+
+        return rows.map { (group: $0.group, memberCount: countByID[$0.group.id] ?? 1, role: $0.role) }
+    }
+
+    // MARK: - Members
+
+    func fetchGroupMembers(groupID: UUID) async throws -> [GroupMember] {
+        try await supabase
+            .from("group_members")
+            .select("id, group_id, user_id, role, joined_at, profile:profiles(display_name, username, avatar_url)")
+            .eq("group_id", value: groupID)
+            .order("joined_at", ascending: true)
+            .execute()
+            .value
+    }
+
+    // MARK: - Invites (outgoing)
+
+    func inviteFriend(groupID: UUID, userID: UUID) async throws {
+        let myID = try await requireUserID()
+        struct NewInvite: Encodable { let group_id: UUID; let inviter_id: UUID; let invitee_id: UUID }
+        try await supabase
+            .from("group_invites")
+            .insert(NewInvite(group_id: groupID, inviter_id: myID, invitee_id: userID))
+            .execute()
+    }
+
+    // MARK: - Invites (incoming)
+
+    func fetchIncomingGroupInvites() async throws -> [GroupInvite] {
+        let userID = try await requireUserID()
+        return try await supabase
+            .from("group_invites")
+            .select("""
+                id, group_id, inviter_id, invitee_id, status, created_at,
+                group:groups(name),
+                inviter:profiles!inviter_id(display_name, username)
+            """)
+            .eq("invitee_id", value: userID)
+            .eq("status", value: GroupInviteStatus.pending.rawValue)
+            .order("created_at", ascending: false)
+            .execute()
+            .value
+    }
+
+    func acceptGroupInvite(_ invite: GroupInvite) async throws {
+        let userID = try await requireUserID()
+
+        struct StatusUpdate: Encodable { let status: String }
+        try await supabase
+            .from("group_invites")
+            .update(StatusUpdate(status: GroupInviteStatus.accepted.rawValue))
+            .eq("id", value: invite.id)
+            .execute()
+
+        struct NewMember: Encodable { let group_id: UUID; let user_id: UUID; let role: String }
+        try await supabase
+            .from("group_members")
+            .insert(NewMember(group_id: invite.groupID, user_id: userID, role: GroupMemberRole.member.rawValue))
+            .execute()
+    }
+
+    func declineGroupInvite(_ invite: GroupInvite) async throws {
+        struct StatusUpdate: Encodable { let status: String }
+        try await supabase
+            .from("group_invites")
+            .update(StatusUpdate(status: GroupInviteStatus.declined.rawValue))
+            .eq("id", value: invite.id)
+            .execute()
+    }
+
+    // MARK: - Group activity (all member activities)
+
+    func fetchGroupActivities(groupID: UUID) async throws -> [ActivityFeedEntry] {
+        let members = try await fetchGroupMembers(groupID: groupID)
+        guard !members.isEmpty else { return [] }
+        let memberIDs = members.map { $0.userID.uuidString.lowercased() }
+
+        return try await supabase
+            .from("activities")
+            .select("""
+                id, actor_id, type, created_at,
+                actor:profiles(display_name, username),
+                car:cars(make, model, year),
+                spot:car_spots(make, model, location_label),
+                drive:drives(distance_miles)
+            """)
+            .in("actor_id", values: memberIDs)
+            .order("created_at", ascending: false)
+            .limit(30)
+            .execute()
+            .value
+    }
+
+    // MARK: - Group challenges
+
+    func fetchGroupChallenges(groupID: UUID) async throws -> [Challenge] {
+        try await supabase
+            .from("challenges")
+            .select()
+            .eq("group_id", value: groupID)
+            .order("starts_at", ascending: false)
+            .execute()
+            .value
+    }
+
+    // MARK: - Friends
+
+    func fetchMyFriends() async throws -> [Profile] {
+        let userID = try await requireUserID()
+
+        async let sentRows: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("requester_id", value: userID)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        async let receivedRows: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("addressee_id", value: userID)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        let (sent, received) = try await (sentRows, receivedRows)
+        let friendIDs = sent.map(\.addresseeID) + received.map(\.requesterID)
+        guard !friendIDs.isEmpty else { return [] }
+
+        return try await supabase
+            .from("profiles")
+            .select()
+            .in("id", values: friendIDs.map { $0.uuidString.lowercased() })
+            .execute()
+            .value
+    }
+
+    func fetchFriendsNotInGroup(groupID: UUID) async throws -> [Profile] {
+        async let friendsTask = fetchMyFriends()
+        async let membersTask = fetchGroupMembers(groupID: groupID)
+        let (friends, members) = try await (friendsTask, membersTask)
+        let memberIDs = Set(members.map(\.userID))
+
+        struct InviteRow: Decodable {
+            let inviteeID: UUID
+            enum CodingKeys: String, CodingKey { case inviteeID = "invitee_id" }
+        }
+        let pendingInvites: [InviteRow] = (try? await supabase
+            .from("group_invites")
+            .select("invitee_id")
+            .eq("group_id", value: groupID)
+            .eq("status", value: GroupInviteStatus.pending.rawValue)
+            .execute()
+            .value) ?? []
+        let invitedIDs = Set(pendingInvites.map(\.inviteeID))
+
+        return friends.filter { !memberIDs.contains($0.id) && !invitedIDs.contains($0.id) }
     }
 }

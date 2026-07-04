@@ -1,5 +1,7 @@
 import Foundation
+import Realtime
 import Combine
+import Supabase
 
 @MainActor
 final class HomeViewModel: ObservableObject {
@@ -11,11 +13,33 @@ final class HomeViewModel: ObservableObject {
     private let activityService  = ActivityService()
     private let challengeService = ChallengeService()
 
+    private var activitiesChannel: RealtimeChannelV2?
+
+    deinit {
+        if let channel = activitiesChannel {
+            Task { await supabase.removeChannel(channel) }
+        }
+    }
+
+    // MARK: - Lifecycle (called by HomeView)
+
+    func start() async {
+        await loadHomeFeed()
+        await subscribeToActivities()
+    }
+
+    func stop() async {
+        guard let channel = activitiesChannel else { return }
+        await supabase.removeChannel(channel)
+        activitiesChannel = nil
+    }
+
+    // MARK: - Load
+
     func loadHomeFeed() async {
         isLoading = true
         errorMessage = nil
         do {
-            // Fetch feed and active challenge concurrently.
             async let feedTask      = activityService.fetchHomeFeed()
             async let challengeTask = challengeService.fetchActiveChallenge()
 
@@ -41,6 +65,22 @@ final class HomeViewModel: ObservableObject {
 
     func refresh() async {
         await loadHomeFeed()
+    }
+
+    // MARK: - Realtime
+
+    private func subscribeToActivities() async {
+        guard let myID = try? await supabase.auth.session.user.id else { return }
+
+        let channel = activityService.makeActivitiesChannel(userID: myID) {
+            Task { @MainActor [weak self] in
+                guard let self, !self.isLoading else { return }
+                await self.loadHomeFeed()
+            }
+        }
+
+        await channel.subscribe()
+        activitiesChannel = channel
     }
 
     // MARK: - Mapping

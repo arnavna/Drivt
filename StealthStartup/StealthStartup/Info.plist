@@ -29,10 +29,12 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Apex needs your camera to spot cars.</string>
 
-	<!-- Camera Spotting flow: only ever used for a vague “City, ST” label
-	     on a spot — see LocationService, which coarsens/rounds before
-	     storing and never keeps exact street-level location. -->
+	<!-- Two uses: (1) Camera Spotting — vague “City, ST” label on a spot.
+	     (2) Crew map — when you enable “Share mine”, your spots show on
+	     friends' nearby activity map as neighborhood-level pins.
+	     LocationService coarsens coordinates to ~1km before storing —
+	     never an exact street address. -->
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Apex uses your location to tag spots with a general area, like “Philadelphia, PA” -- never your exact address.</string>
+	<string>Apex uses your location to tag spots with a general area (like “Philadelphia, PA”) and, if you opt in, to show your spots on friends' nearby activity map as neighborhood-level pins — never your exact address.</string>
 </dict>
 </plist>

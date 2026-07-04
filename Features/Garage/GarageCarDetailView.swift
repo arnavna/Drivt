@@ -11,7 +11,24 @@ struct GarageCarDetailView: View {
     let onToggleDailyDriver: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var detailVM: CarDetailViewModel
     @State private var showDeleteConfirmation = false
+    @State private var showAddModification = false
+
+    init(
+        car: GarageCar,
+        isDailyDriver: Bool,
+        onEdit: @escaping () -> Void,
+        onDelete: @escaping () -> Void,
+        onToggleDailyDriver: (() -> Void)?
+    ) {
+        self.car = car
+        self.isDailyDriver = isDailyDriver
+        self.onEdit = onEdit
+        self.onDelete = onDelete
+        self.onToggleDailyDriver = onToggleDailyDriver
+        _detailVM = StateObject(wrappedValue: CarDetailViewModel(car: car))
+    }
 
     var body: some View {
         NavigationStack {
@@ -24,6 +41,10 @@ struct GarageCarDetailView: View {
 
                         sectionBlock(title: "Photo") {
                             photoBlock
+                        }
+
+                        sectionBlock(title: car.carType == .owned ? "Modifications" : "Planned Mods") {
+                            modificationsSection
                         }
 
                         if let notes = car.notes, !notes.isEmpty {
@@ -71,6 +92,12 @@ struct GarageCarDetailView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .task { await detailVM.load() }
+        .sheet(isPresented: $showAddModification) {
+            AddModificationView { type, notes in
+                Task { await detailVM.add(type: type, notes: notes) }
+            }
+        }
         .confirmationDialog(
             "Delete \(car.displayTitle)?",
             isPresented: $showDeleteConfirmation,
@@ -83,6 +110,17 @@ struct GarageCarDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This can't be undone.")
+        }
+        .alert(
+            "Modification error",
+            isPresented: Binding(
+                get:  { detailVM.errorMessage != nil },
+                set:  { if !$0 { detailVM.errorMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(detailVM.errorMessage ?? "")
         }
     }
 
@@ -137,6 +175,80 @@ struct GarageCarDetailView: View {
         .frame(height: 190)
         .clipped()
     }
+
+    // MARK: - Modifications section
+
+    @ViewBuilder
+    private var modificationsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if detailVM.isLoading && detailVM.modifications.isEmpty {
+                HStack {
+                    ProgressView().tint(GAC.textFaint)
+                        .padding(.vertical, 12)
+                    Spacer()
+                }
+            } else if detailVM.modifications.isEmpty {
+                Text("No modifications yet")
+                    .font(.subheadline)
+                    .foregroundColor(GAC.textFaint)
+                    .padding(.vertical, 8)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(detailVM.modifications.enumerated()), id: \.element.id) { index, mod in
+                        modRow(mod)
+                        if index < detailVM.modifications.count - 1 {
+                            Divider().background(GAC.border)
+                        }
+                    }
+                }
+                .background(GAC.raised)
+                .cornerRadius(10)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(GAC.border, lineWidth: 1))
+            }
+
+            Button {
+                showAddModification = true
+            } label: {
+                Label("Add modification", systemImage: "plus.circle")
+                    .font(.subheadline)
+                    .foregroundColor(GAC.orange)
+            }
+        }
+    }
+
+    private func modRow(_ mod: CarModification) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: mod.type.symbolName)
+                .font(.system(size: 14))
+                .foregroundColor(GAC.orange)
+                .frame(width: 28)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(mod.type.displayName)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundColor(GAC.textMain)
+                if let notes = mod.notes, !notes.isEmpty {
+                    Text(notes)
+                        .font(.caption)
+                        .foregroundColor(GAC.textMuted)
+                }
+            }
+
+            Spacer()
+
+            Button {
+                Task { await detailVM.remove(mod) }
+            } label: {
+                Image(systemName: "minus.circle")
+                    .font(.subheadline)
+                    .foregroundColor(GAC.textFaint)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+    }
+
+    // MARK: - Actions
 
     private var actions: some View {
         VStack(spacing: 10) {

@@ -89,6 +89,7 @@ struct GamesView: View {
                 navigationPath.append(game.id)
             }
         }
+
         .alert("Error", isPresented: Binding(
             get:  { viewModel.errorMessage != nil },
             set:  { if !$0 { viewModel.errorMessage = nil } }
@@ -133,6 +134,36 @@ struct GamesView: View {
                 }
                 .buttonStyle(.plain)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var leaderboardSection: some View {
+        if viewModel.isLoadingLeaderboard {
+            HStack(spacing: 10) {
+                ProgressView().tint(GC.textFaint)
+                Text("Loading leaderboard…")
+                    .font(.subheadline)
+                    .foregroundColor(GC.textFaint)
+            }
+            .padding(.vertical, 16)
+
+        } else if let err = viewModel.leaderboardError {
+            ChallengeStatusCard(
+                icon: "exclamationmark.triangle",
+                title: "Couldn't load leaderboard",
+                subtitle: err
+            )
+
+        } else if viewModel.leaderboardEntries.isEmpty {
+            ChallengeStatusCard(
+                icon: "list.number",
+                title: "No scores yet",
+                subtitle: "Be the first to spot a car and get on the board."
+            )
+
+        } else {
+            LeaderboardCard(entries: viewModel.leaderboardEntries, group: "All Players")
         }
     }
 

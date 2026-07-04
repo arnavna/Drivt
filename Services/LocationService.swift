@@ -1,5 +1,6 @@
 import Foundation
 import CoreLocation
+import Combine
 
 /// Vague-only location for spots: a coarsened lat/long plus a "City, ST"
 /// label. Never resolves or stores exact street-level location — see
@@ -17,6 +18,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         static let unknown = VagueLocation(label: "Unknown area", latitude: nil, longitude: nil)
     }
 
+    @Published var authorizationStatus: CLAuthorizationStatus = .notDetermined
+
     private let manager = CLLocationManager()
     private var permissionContinuation: CheckedContinuation<CLAuthorizationStatus, Never>?
     private var locationContinuation: CheckedContinuation<CLLocation, Error>?
@@ -24,6 +27,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     override init() {
         super.init()
         manager.delegate = self
+        authorizationStatus = manager.authorizationStatus
     }
 
     /// Requests "when in use" permission if not yet determined, and waits
@@ -94,6 +98,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
         Task { @MainActor in
+            authorizationStatus = status
             permissionContinuation?.resume(returning: status)
             permissionContinuation = nil
         }

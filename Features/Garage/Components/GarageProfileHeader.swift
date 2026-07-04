@@ -58,21 +58,22 @@ struct GarageProfileHeader: View {
         Circle()
             .fill(GAC.raised)
             .frame(width: 52, height: 52)
-            .overlay(
-                Group {
-                    if let urlString = profile?.avatarURL, let url = URL(string: urlString) {
-                        AsyncImage(url: url) { image in
-                            image.resizable().scaledToFill()
-                        } placeholder: {
-                            initialsLabel
-                        }
-                        .clipShape(Circle())
-                    } else {
-                        initialsLabel
-                    }
-                }
-            )
+            .overlay(avatarContent)
             .overlay(Circle().stroke(GAC.border, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private var avatarContent: some View {
+        if let urlString = profile?.avatarURL, let url = URL(string: urlString) {
+            AsyncImage(url: url) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                initialsLabel
+            }
+            .clipShape(Circle())
+        } else {
+            initialsLabel
+        }
     }
 
     private var initialsLabel: some View {

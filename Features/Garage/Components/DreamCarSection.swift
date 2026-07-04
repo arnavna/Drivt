@@ -5,6 +5,7 @@ import SwiftUI
 // row of separate cards.
 struct DreamCarSection: View {
     let dreamCars: [GarageCar]
+    var modifications: [UUID: [CarModification]] = [:]
     let onAdd: () -> Void
     let onTap: (GarageCar) -> Void
     let onEdit: (GarageCar) -> Void
@@ -26,9 +27,15 @@ struct DreamCarSection: View {
             } else {
                 TabView(selection: $selection) {
                     ForEach(Array(dreamCars.enumerated()), id: \.offset) { index, car in
-                        DreamCarCard(car: car, onTap: { onTap(car) }, onEdit: { onEdit(car) }, onDelete: { onDelete(car) })
-                            .padding(.horizontal, 16)
-                            .tag(index)
+                        DreamCarCard(
+                            car: car,
+                            modifications: modifications[car.id, default: []],
+                            onTap: { onTap(car) },
+                            onEdit: { onEdit(car) },
+                            onDelete: { onDelete(car) }
+                        )
+                        .padding(.horizontal, 16)
+                        .tag(index)
                     }
                 }
                 .frame(height: 180)
@@ -71,15 +78,24 @@ struct DreamCarSection: View {
 
 private struct DreamCarCard: View {
     let car: GarageCar
+    var modifications: [CarModification] = []
     var onTap: (() -> Void)? = nil
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Car2DSilhouette(type: .infer(make: car.make, model: car.model), tint: GAC.amber)
-                .frame(height: 70)
-                .padding(.vertical, 10)
+            ZStack(alignment: .bottomTrailing) {
+                Car2DSilhouette(type: .infer(make: car.make, model: car.model), tint: GAC.amber)
+                    .frame(height: 70)
+                    .padding(.vertical, 10)
+
+                if !modifications.isEmpty {
+                    ModificationBadgeRow(modifications: modifications)
+                        .padding(.trailing, 10)
+                        .padding(.bottom, 5)
+                }
+            }
 
             Divider().background(GAC.border)
 

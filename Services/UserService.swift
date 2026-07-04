@@ -1,6 +1,7 @@
 import Foundation
 import Supabase
 import UIKit
+import Combine
 
 /// A row in `profiles`. Column names match the schema exactly (snake_case),
 /// mapped to Swift camelCase via CodingKeys.
@@ -66,6 +67,35 @@ final class UserService {
             .single()
             .execute()
             .value
+    }
+
+    // MARK: - Location sharing
+
+    func fetchLocationSharing() async throws -> Bool {
+        let userID = try await requireUserID()
+        struct Row: Decodable {
+            let locationSharingEnabled: Bool
+            enum CodingKeys: String, CodingKey {
+                case locationSharingEnabled = "location_sharing_enabled"
+            }
+        }
+        let row: Row = try await supabase
+            .from("profiles")
+            .select("location_sharing_enabled")
+            .eq("id", value: userID)
+            .single()
+            .execute()
+            .value
+        return row.locationSharingEnabled
+    }
+
+    func updateLocationSharing(enabled: Bool) async throws {
+        let userID = try await requireUserID()
+        try await supabase
+            .from("profiles")
+            .update(["location_sharing_enabled": enabled])
+            .eq("id", value: userID)
+            .execute()
     }
 
     // MARK: - Avatar

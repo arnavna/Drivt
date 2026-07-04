@@ -1,5 +1,6 @@
 import Foundation
 import Supabase
+import Combine
 
 /// Creates in-app notifications when a car is spotted. Recipient targeting
 /// is intentionally simple: notify the spotter's accepted friends, reusing

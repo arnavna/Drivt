@@ -165,6 +165,32 @@ final class FriendService {
             .execute()
     }
 
+    // MARK: - Realtime
+
+    /// Creates a configured (but not yet subscribed) channel that calls `onChange`
+    /// whenever a friendship row is inserted or updated where the current user is
+    /// the addressee — i.e., a new incoming request or a status change on one.
+    ///
+    /// Caller must:
+    ///   1. `await channel.subscribe()` to start receiving events.
+    ///   2. `await supabase.removeChannel(channel)` when done.
+    func makeIncomingRequestsChannel(
+        userID: UUID,
+        onChange: @escaping @Sendable () -> Void
+    ) -> RealtimeChannelV2 {
+        let id = userID.uuidString.lowercased()
+        let channel = supabase.channel("friendships-incoming-\(id)")
+        channel.onPostgresChange(
+            InsertAction.self, schema: "public", table: "friendships",
+            filter: "addressee_id=eq.\(id)"
+        ) { _ in onChange() }
+        channel.onPostgresChange(
+            UpdateAction.self, schema: "public", table: "friendships",
+            filter: "addressee_id=eq.\(id)"
+        ) { _ in onChange() }
+        return channel
+    }
+
     // MARK: - Private helpers
 
     private func fetchProfile(id: UUID) async throws -> Profile {

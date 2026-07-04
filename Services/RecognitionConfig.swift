@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// Tunable knobs for car-recognition cost/quality tradeoffs, kept in one
 /// place so they're easy to find and adjust without hunting through

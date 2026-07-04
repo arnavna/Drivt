@@ -6,6 +6,7 @@ import SwiftUI
 struct CarCarouselSection: View {
     let cars: [GarageCar]
     let dailyDriverID: UUID?
+    var modifications: [UUID: [CarModification]] = [:]
     let onAdd: () -> Void
     let onTap: (GarageCar) -> Void
     let onEdit: (GarageCar) -> Void
@@ -30,6 +31,7 @@ struct CarCarouselSection: View {
                     ForEach(Array(cars.enumerated()), id: \.offset) { index, car in
                         GarageCarCard(
                             car: car,
+                            modifications: modifications[car.id, default: []],
                             isDailyDriver: car.id == dailyDriverID,
                             onTap: { onTap(car) },
                             onEdit: { onEdit(car) },

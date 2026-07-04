@@ -1,6 +1,7 @@
 import Foundation
 import Supabase
 import UIKit
+import Combine
 
 /// Uploads images to Supabase Storage, following the `<userID>/<filename>`
 /// path convention required by the storage RLS policies in `schema.sql`.
