@@ -191,6 +191,63 @@ final class FriendService {
         return channel
     }
 
+    // MARK: - Friends list
+
+    /// Returns accepted friends' profiles, resolving whichever seat
+    /// (requester/addressee) isn't the current user.
+    func listFriends() async throws -> [Profile] {
+        let userID = try await requireUserID()
+
+        async let sent: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("requester_id", value: userID)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        async let received: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("addressee_id", value: userID)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        let (sentRows, receivedRows) = try await (sent, received)
+
+        let friendIDs = Set(
+            sentRows.map(\.addresseeID) +
+            receivedRows.map(\.requesterID)
+        )
+
+        guard !friendIDs.isEmpty else { return [] }
+
+        return try await supabase
+            .from("profiles")
+            .select()
+            .in("id", values: Array(friendIDs))
+            .execute()
+            .value
+    }
+
+    // MARK: - Search
+
+    /// Case-insensitive prefix search on `username`, excluding the current user.
+    func searchUsers(byUsername query: String) async throws -> [Profile] {
+        let userID = try await requireUserID()
+        guard !query.isEmpty else { return [] }
+
+        return try await supabase
+            .from("profiles")
+            .select()
+            .ilike("username", value: "\(query)%")
+            .neq("id", value: userID)
+            .limit(20)
+            .execute()
+            .value
+    }
+
     // MARK: - Private helpers
 
     private func fetchProfile(id: UUID) async throws -> Profile {

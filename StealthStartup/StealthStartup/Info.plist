@@ -2,12 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Google OAuth client ID for this iOS app.
-	     Format: <NUMBER>-<HASH>.apps.googleusercontent.com
-	     Get it from Google Cloud Console → APIs & Services → Credentials → your iOS OAuth client. -->
-	<key>GIDClientID</key>
-	<string>906533556013-3olvl4qoj449268sfpujrgpm8jasag7h.apps.googleusercontent.com</string>
-
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -17,13 +11,23 @@
 			<string>GIDClientID</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<!-- REVERSED client ID: take GIDClientID above and reverse the
-				     dotted parts, i.e. com.googleusercontent.apps.<NUMBER>-<HASH>
-				     (NOT the plain client ID). This is the redirect scheme onOpenURL receives. -->
 				<string>com.googleusercontent.apps.906533556013-3olvl4qoj449268sfpujrgpm8jasag7h</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.apex.referral</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>apex</string>
+			</array>
+		</dict>
 	</array>
+
+	<key>GIDClientID</key>
+	<string>906533556013-3olvl4qoj449268sfpujrgpm8jasag7h.apps.googleusercontent.com</string>
 
 	<!-- Camera Spotting flow: native camera capture (Features/Camera). -->
 	<key>NSCameraUsageDescription</key>
