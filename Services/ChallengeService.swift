@@ -1,6 +1,21 @@
 import Foundation
 import Supabase
 
+/// One row returned by the get_challenge_leaderboard RPC.
+struct LeaderboardRankEntry: Decodable, Sendable {
+    let userID: UUID
+    let displayName: String
+    let spotCount: Int
+    let rank: Int
+
+    enum CodingKeys: String, CodingKey {
+        case userID      = "user_id"
+        case displayName = "display_name"
+        case spotCount   = "spot_count"
+        case rank
+    }
+}
+
 /// Reads the active challenge and the current user's progress against it.
 /// All progress is authoritative from the DB — spot count is always re-fetched,
 /// never derived from local state.
@@ -23,6 +38,29 @@ struct ChallengeService {
             .execute()
             .value
         return rows.first
+    }
+
+    /// Returns the most recently ended challenge — used to show the leaderboard
+    /// when no challenge is currently active.
+    func fetchMostRecentChallenge() async throws -> Challenge? {
+        let rows: [Challenge] = try await supabase
+            .from("challenges")
+            .select()
+            .order("ends_at", ascending: false)
+            .limit(1)
+            .execute()
+            .value
+        return rows.first
+    }
+
+    /// Calls the `get_challenge_leaderboard` Postgres RPC and returns ranked rows.
+    /// Uses DENSE_RANK so tied users share a rank (requires leaderboard_rpc_migration.sql).
+    func fetchLeaderboard(for challengeID: UUID) async throws -> [LeaderboardRankEntry] {
+        struct Params: Encodable { let p_challenge_id: UUID }
+        return try await supabase
+            .rpc("get_challenge_leaderboard", params: Params(p_challenge_id: challengeID))
+            .execute()
+            .value
     }
 
     /// Fetches all spots the current user has submitted for `challenge`, derives

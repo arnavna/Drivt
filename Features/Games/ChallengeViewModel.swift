@@ -9,6 +9,10 @@ final class ChallengeViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
 
+    @Published var leaderboardEntries: [LeaderboardEntry] = []
+    @Published var isLoadingLeaderboard = false
+    @Published var leaderboardError: String?
+
     private let challengeService = ChallengeService()
     private let activityService  = ActivityService()
 
@@ -29,6 +33,45 @@ final class ChallengeViewModel: ObservableObject {
             errorMessage = error.localizedDescription
         }
         isLoading = false
+        // Leaderboard runs after so activeChallenge is already resolved.
+        await loadLeaderboard()
+    }
+
+    /// Fetches ranked leaderboard for the active challenge, or the most recently
+    /// ended one if no challenge is live. Read-only — the app never writes ranks.
+    func loadLeaderboard() async {
+        isLoadingLeaderboard = true
+        leaderboardError = nil
+        do {
+            let myID = try await supabase.auth.session.user.id
+
+            // Prefer active challenge; fall back to most recently ended.
+            let target: Challenge?
+            if let active = activeChallenge {
+                target = active
+            } else {
+                target = try await challengeService.fetchMostRecentChallenge()
+            }
+
+            guard let challenge = target else {
+                leaderboardEntries = []
+                isLoadingLeaderboard = false
+                return
+            }
+
+            let rows = try await challengeService.fetchLeaderboard(for: challenge.id)
+            leaderboardEntries = rows.map { row in
+                LeaderboardEntry(
+                    rank: row.rank,
+                    name: row.userID == myID ? "You" : row.displayName,
+                    spots: row.spotCount,
+                    isCurrentUser: row.userID == myID
+                )
+            }
+        } catch {
+            leaderboardError = error.localizedDescription
+        }
+        isLoadingLeaderboard = false
     }
 
     // MARK: - Submit
@@ -59,20 +102,18 @@ final class ChallengeViewModel: ObservableObject {
             locationLabel: locationLabel, note: note,
             challengeID: challenge.id
         )
-        // Best-effort activity rows — a failed feed write shouldn't surface as an error.
         try? await activityService.logCarSpotted(carSpotID: spot.id)
         try? await activityService.logGameProgress()
 
         latestSubmission = spot
-        // Re-fetch from DB so the count is authoritative.
         let updated = try await challengeService.fetchUserProgress(for: challenge)
         userProgress = updated
+        await loadLeaderboard()
         return spot
     }
 
-    // MARK: - Computed views
+    // MARK: - Computed for NowPlayingCard
 
-    /// Shapes challenge + progress into the struct NowPlayingCard expects.
     var asActiveGame: ActiveGame? {
         guard let challenge = activeChallenge, !challenge.isExpired else { return nil }
         let progress = userProgress
@@ -103,7 +144,8 @@ final class ChallengeViewModel: ObservableObject {
         )
     }
 
-    /// Shapes challenge + progress into the struct ChallengeCard (Home) expects.
+    // MARK: - Computed for ChallengeCard (Home)
+
     var asHomeChallenge: HomeChallenge? {
         guard let challenge = activeChallenge else { return nil }
         return HomeChallenge(

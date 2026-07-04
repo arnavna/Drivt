@@ -40,12 +40,8 @@ struct GamesView: View {
                     nowPlayingSection
                         .padding(.horizontal, 16)
 
-                    // Leaderboard — still static (real-time not in scope yet)
-                    LeaderboardCard(
-                        entries: GamesMockData.leaderboard,
-                        group: "All Players"
-                    )
-                    .padding(.horizontal, 16)
+                    leaderboardSection
+                        .padding(.horizontal, 16)
 
                     StartGameSection(options: GamesMockData.gameOptions)
                         .padding(.horizontal, 16)
@@ -63,6 +59,36 @@ struct GamesView: View {
             Button("OK", role: .cancel) { viewModel.errorMessage = nil }
         } message: {
             Text(viewModel.errorMessage ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private var leaderboardSection: some View {
+        if viewModel.isLoadingLeaderboard {
+            HStack(spacing: 10) {
+                ProgressView().tint(GC.textFaint)
+                Text("Loading leaderboard…")
+                    .font(.subheadline)
+                    .foregroundColor(GC.textFaint)
+            }
+            .padding(.vertical, 16)
+
+        } else if let err = viewModel.leaderboardError {
+            ChallengeStatusCard(
+                icon: "exclamationmark.triangle",
+                title: "Couldn't load leaderboard",
+                subtitle: err
+            )
+
+        } else if viewModel.leaderboardEntries.isEmpty {
+            ChallengeStatusCard(
+                icon: "list.number",
+                title: "No scores yet",
+                subtitle: "Be the first to spot a car and get on the board."
+            )
+
+        } else {
+            LeaderboardCard(entries: viewModel.leaderboardEntries, group: "All Players")
         }
     }
 
