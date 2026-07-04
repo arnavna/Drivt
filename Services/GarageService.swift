@@ -145,6 +145,62 @@ final class GarageService {
             .value
     }
 
+    // MARK: - Modifications
+
+    /// Fetches all modifications for a single car, newest first.
+    func fetchModifications(for carID: UUID) async throws -> [CarModification] {
+        try await supabase
+            .from("car_modifications")
+            .select()
+            .eq("car_id", value: carID)
+            .order("created_at", ascending: false)
+            .execute()
+            .value
+    }
+
+    /// Batch-fetches modifications for multiple cars in one round-trip.
+    /// Returns an empty array (not an error) when `carIDs` is empty.
+    func fetchModifications(carIDs: [UUID]) async throws -> [CarModification] {
+        guard !carIDs.isEmpty else { return [] }
+        return try await supabase
+            .from("car_modifications")
+            .select()
+            .in("car_id", values: carIDs.map { $0.uuidString.lowercased() })
+            .order("created_at", ascending: false)
+            .execute()
+            .value
+    }
+
+    @discardableResult
+    func addModification(
+        carID: UUID,
+        type: ModificationType,
+        notes: String?
+    ) async throws -> CarModification {
+        let userID = try await requireUserID()
+        struct NewMod: Encodable {
+            let car_id: UUID
+            let owner_id: UUID
+            let type: String
+            let notes: String?
+        }
+        return try await supabase
+            .from("car_modifications")
+            .insert(NewMod(car_id: carID, owner_id: userID, type: type.rawValue, notes: notes))
+            .select()
+            .single()
+            .execute()
+            .value
+    }
+
+    func removeModification(id: UUID) async throws {
+        try await supabase
+            .from("car_modifications")
+            .delete()
+            .eq("id", value: id)
+            .execute()
+    }
+
     // MARK: - Stats
 
     /// Count of accepted friendships involving the signed-in user, for the

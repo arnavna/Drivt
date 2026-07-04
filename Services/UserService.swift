@@ -68,6 +68,35 @@ final class UserService {
             .value
     }
 
+    // MARK: - Location sharing
+
+    func fetchLocationSharing() async throws -> Bool {
+        let userID = try await requireUserID()
+        struct Row: Decodable {
+            let locationSharingEnabled: Bool
+            enum CodingKeys: String, CodingKey {
+                case locationSharingEnabled = "location_sharing_enabled"
+            }
+        }
+        let row: Row = try await supabase
+            .from("profiles")
+            .select("location_sharing_enabled")
+            .eq("id", value: userID)
+            .single()
+            .execute()
+            .value
+        return row.locationSharingEnabled
+    }
+
+    func updateLocationSharing(enabled: Bool) async throws {
+        let userID = try await requireUserID()
+        try await supabase
+            .from("profiles")
+            .update(["location_sharing_enabled": enabled])
+            .eq("id", value: userID)
+            .execute()
+    }
+
     // MARK: - Avatar
 
     /// Uploads a new avatar to the `avatars` bucket at `<userID>/avatar.jpg`

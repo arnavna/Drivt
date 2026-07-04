@@ -2,6 +2,7 @@ import SwiftUI
 
 struct GarageCarCard: View {
     let car: GarageCar
+    var modifications: [CarModification] = []
     var isDailyDriver: Bool = false
     var onTap: (() -> Void)? = nil
     var onEdit: (() -> Void)? = nil
@@ -10,12 +11,20 @@ struct GarageCarCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Car2DSilhouette(
-                type: .infer(make: car.make, model: car.model),
-                tint: GAC.blue
-            )
-            .frame(height: 80)
-            .padding(.vertical, 12)
+            ZStack(alignment: .bottomTrailing) {
+                Car2DSilhouette(
+                    type: .infer(make: car.make, model: car.model),
+                    tint: GAC.blue
+                )
+                .frame(height: 80)
+                .padding(.vertical, 12)
+
+                if !modifications.isEmpty {
+                    ModificationBadgeRow(modifications: modifications)
+                        .padding(.trailing, 10)
+                        .padding(.bottom, 6)
+                }
+            }
 
             Divider().background(GAC.border)
 

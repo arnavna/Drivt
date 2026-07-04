@@ -8,6 +8,8 @@ final class GarageViewModel: ObservableObject {
     @Published private(set) var dreamCars: [GarageCar] = []
     @Published private(set) var spots: [Spot] = []
     @Published private(set) var friendsCount = 0
+    /// Keyed by car ID — used for badge display on cards.
+    @Published private(set) var modifications: [UUID: [CarModification]] = [:]
 
     @Published var isLoading = false
     @Published var loadErrorMessage: String?
@@ -18,7 +20,8 @@ final class GarageViewModel: ObservableObject {
 
     var dailyDriverID: UUID? { profile?.dailyDriverCarID }
 
-    /// Loads profile, cars, spots, and friend count in parallel.
+    /// Loads profile, cars, spots, and friend count in parallel, then
+    /// fetches modifications for all cars (best-effort — badge display only).
     func load() async {
         isLoading = true
         defer { isLoading = false }
@@ -35,8 +38,21 @@ final class GarageViewModel: ObservableObject {
             self.spots = spots
             self.friendsCount = friendsCount
             loadErrorMessage = nil
+
+            if let mods = try? await garageService.fetchModifications(carIDs: cars.map(\.id)) {
+                modifications = Dictionary(grouping: mods, by: \.carID)
+            }
         } catch {
             loadErrorMessage = error.localizedDescription
+        }
+    }
+
+    /// Re-fetches only modification data (called after the detail sheet dismisses).
+    func loadModifications() async {
+        let allCars = ownedCars + dreamCars
+        guard !allCars.isEmpty else { return }
+        if let mods = try? await garageService.fetchModifications(carIDs: allCars.map(\.id)) {
+            modifications = Dictionary(grouping: mods, by: \.carID)
         }
     }
 

@@ -10,6 +10,15 @@ struct ContactSuggestion: Identifiable {
     let phone: String?
 }
 
+// MARK: - Group display item (ViewModel-layer aggregate for GroupsSection)
+
+struct GroupDisplayItem: Identifiable {
+    var id: UUID { group.id }
+    let group: Group
+    let memberCount: Int
+    let role: GroupMemberRole
+}
+
 // MARK: - ViewModel
 
 @MainActor
@@ -21,8 +30,12 @@ final class CrewViewModel: ObservableObject {
     @Published var contactsStatus: CNAuthorizationStatus = CNContactStore.authorizationStatus(for: .contacts)
     @Published var isLoading = false
     @Published var errorMessage: String?
+    @Published var groups: [GroupDisplayItem] = []
+    @Published var groupInvites: [GroupInvite] = []
+    @Published var acceptedFriends: [Profile] = []
 
-    private let service = FriendService()
+    private let service      = FriendService()
+    private let groupService = GroupService()
 
     // Holds the active realtime channel. Nil when not subscribed.
     private var requestsChannel: RealtimeChannelV2?
@@ -57,9 +70,18 @@ final class CrewViewModel: ObservableObject {
         isLoading = true
         errorMessage = nil
         do {
-            async let friends  = service.fetchSuggestedFriends()
-            async let requests = service.fetchIncomingRequests()
-            (suggestedFriends, incomingRequests) = try await (friends, requests)
+            async let friends   = service.fetchSuggestedFriends()
+            async let requests  = service.fetchIncomingRequests()
+            async let rawGroups = groupService.fetchMyGroups()
+            async let invites   = groupService.fetchIncomingGroupInvites()
+            async let myFriends = groupService.fetchMyFriends()
+
+            let (f, r, g, i, mf) = try await (friends, requests, rawGroups, invites, myFriends)
+            suggestedFriends = f
+            incomingRequests = r
+            groups           = g.map { GroupDisplayItem(group: $0.group, memberCount: $0.memberCount, role: $0.role) }
+            groupInvites     = i
+            acceptedFriends  = mf
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -102,6 +124,44 @@ final class CrewViewModel: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    // MARK: - Groups
+
+    func createGroup(name: String, inviteFriendIDs: [UUID]) async {
+        do {
+            let group = try await groupService.createGroup(name: name)
+            for friendID in inviteFriendIDs {
+                try? await groupService.inviteFriend(groupID: group.id, userID: friendID)
+            }
+            await reloadGroups()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func acceptGroupInvite(_ invite: GroupInvite) async {
+        do {
+            try await groupService.acceptGroupInvite(invite)
+            groupInvites.removeAll { $0.id == invite.id }
+            await reloadGroups()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func declineGroupInvite(_ invite: GroupInvite) async {
+        do {
+            try await groupService.declineGroupInvite(invite)
+            groupInvites.removeAll { $0.id == invite.id }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func reloadGroups() async {
+        guard let rawGroups = try? await groupService.fetchMyGroups() else { return }
+        groups = rawGroups.map { GroupDisplayItem(group: $0.group, memberCount: $0.memberCount, role: $0.role) }
     }
 
     // MARK: - Contacts

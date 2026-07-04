@@ -60,6 +60,50 @@ struct ActivityFeedEntry: Codable, Identifiable, Sendable {
     }
 }
 
+// MARK: - Map entry (Crew map)
+
+/// Decoded result of the map query: a car_spotted activity from a friend,
+/// joined to the actor's profile (for name + sharing flag) and the spot
+/// (for coordinates and car label). Convert to `MapActivityPin` in the VM.
+struct MapActivityEntry: Codable, Identifiable, Sendable {
+    let id: UUID
+    let actorID: UUID
+    let type: ActivityType
+    let createdAt: Date
+    let actor: ActorSummary?
+    let spot: SpotSummary?
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, actor, spot
+        case actorID   = "actor_id"
+        case createdAt = "created_at"
+    }
+
+    struct ActorSummary: Codable, Sendable {
+        let displayName: String?
+        let username: String?
+        let locationSharingEnabled: Bool
+        enum CodingKeys: String, CodingKey {
+            case displayName = "display_name"
+            case username
+            case locationSharingEnabled = "location_sharing_enabled"
+        }
+        var name: String { displayName ?? username ?? "Friend" }
+    }
+
+    struct SpotSummary: Codable, Sendable {
+        let make: String
+        let model: String
+        let latitude: Double?
+        let longitude: Double?
+        let locationLabel: String?
+        enum CodingKeys: String, CodingKey {
+            case make, model, latitude, longitude
+            case locationLabel = "location_label"
+        }
+    }
+}
+
 // MARK: - Service
 
 /// Writes activity rows and reads the home feed.
@@ -140,6 +184,60 @@ struct ActivityService {
             .value
 
         return entries
+    }
+
+    // MARK: - Map (called by MapActivityViewModel)
+
+    /// Fetches recent car-spotted activities from accepted friends who have
+    /// location sharing enabled. Returns at most 50 entries from the last 7 days.
+    /// Client-side filters out entries with no coordinates or sharing disabled,
+    /// so the caller receives only pinnable results.
+    func fetchMapActivities() async throws -> [MapActivityEntry] {
+        let me = try await requireUserID()
+
+        async let sentRows: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("requester_id", value: me)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        async let receivedRows: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("addressee_id", value: me)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        let (sent, received) = try await (sentRows, receivedRows)
+        let friendIDs = sent.map(\.addresseeID) + received.map(\.requesterID)
+        guard !friendIDs.isEmpty else { return [] }
+
+        let formatter = ISO8601DateFormatter()
+        let cutoff = formatter.string(from: Date().addingTimeInterval(-7 * 86400))
+
+        let entries: [MapActivityEntry] = try await supabase
+            .from("activities")
+            .select("""
+                id, actor_id, type, created_at,
+                actor:profiles(display_name, username, location_sharing_enabled),
+                spot:car_spots(make, model, latitude, longitude, location_label)
+            """)
+            .eq("type", value: ActivityType.carSpotted.rawValue)
+            .in("actor_id", values: friendIDs.map { $0.uuidString.lowercased() })
+            .gte("created_at", value: cutoff)
+            .order("created_at", ascending: false)
+            .limit(50)
+            .execute()
+            .value
+
+        return entries.filter {
+            $0.actor?.locationSharingEnabled == true &&
+            $0.spot?.latitude != nil &&
+            $0.spot?.longitude != nil
+        }
     }
 
     // MARK: - Realtime

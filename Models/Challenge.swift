@@ -12,6 +12,7 @@ struct Challenge: Codable, Identifiable, Sendable {
     let endsAt: Date
     let isActive: Bool
     let goalCount: Int?    // added by challenge_goal_migration.sql; decodes nil until then
+    let groupID: UUID?     // added by group_migration.sql; nil for global challenges
     let createdAt: Date
 
     enum CodingKeys: String, CodingKey {
@@ -20,6 +21,7 @@ struct Challenge: Codable, Identifiable, Sendable {
         case endsAt    = "ends_at"
         case isActive  = "is_active"
         case goalCount = "goal_count"
+        case groupID   = "group_id"
         case createdAt = "created_at"
     }
 
