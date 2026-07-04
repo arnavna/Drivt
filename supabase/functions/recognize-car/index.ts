@@ -6,26 +6,45 @@
 import "@supabase/functions-js/edge-runtime.d.ts";
 import { withSupabase } from "@supabase/server";
 
-// Identifies the car in a photo — make/model/color, and (only when the
-// model is confident) year/trim. Never returns specs, history, fun facts,
-// mileage, pricing, or any other commentary — that's out of scope by
-// design, both here and on the client.
+// Identifies the car in a photo — make/model/color, a broad estimated year
+// range, body style, and (only when the model is confident) trim. Kept
+// deliberately compact/structured, no prose — never returns specs,
+// history, fun facts, mileage, pricing, or any other commentary, that's
+// out of scope by design, both here and on the client.
 //
 // Also acts as the anti-cheat gate for the spotting game: classifies
 // whether the photo shows a real, full-size car (vs. a toy/diecast/RC
 // model, a poster, a photo of a screen, or no car at all) via
 // `verificationStatus`. The client only awards game points when this
-// comes back "verified" at high enough confidence — see
-// `CarRecognitionResult.pointsConfidenceThreshold` in the Swift app.
+// comes back "verified" at high enough confidence for the matched car's
+// rarity tier — see `RarityTier.requiredConfidence` in the Swift app.
 //
-// Request body:  { "imageUrl": "https://..." } — either a normal https
-// URL or a "data:image/jpeg;base64,..." URL. The app sends the
-// user-cropped car region (falling back to the full photo) as a data URL
-// so recognition sees just the car, not the whole scene.
-// Response body: CarIdentification, as strict JSON.
+// Request body:  { "imageUrl": "https://...", "detail"?: "low"|"high",
+// "includeTrim"?: boolean }. imageUrl is either a normal https URL or a
+// "data:image/jpeg;base64,..." URL — the app sends the user-cropped car
+// region (falling back to the full photo) as a data URL so recognition
+// sees just the car, not the whole scene.
+//
+// "detail" controls OpenAI's image_url detail level — "low" is a flat,
+// cheap per-image cost regardless of resolution; "high" costs several
+// times more. The app defaults to "low" for the first pass and only
+// escalates to "high" for a small minority of spots (see
+// `CarRecognitionService` / `RecognitionConfig` in the Swift app).
+//
+// "includeTrim" gates whether the model bothers evaluating trim at all —
+// trim is off by default (cheaper, faster) and only requested for a
+// second pass or an explicit user request.
+//
+// Response body: CarIdentification fields, plus "modelUsed" and
+// "tokenUsage" — added by this function itself (not part of the strict
+// schema asked of the model) purely for client-side cost logging/caching.
+// The client's CarRecognitionResult only decodes the CarIdentification
+// fields and ignores the rest.
 
 interface RecognizeRequestBody {
   imageUrl?: unknown;
+  detail?: unknown;
+  includeTrim?: unknown;
 }
 
 interface CarAlternative {
@@ -52,8 +71,18 @@ interface CarIdentification {
   makeConfidence: number;
   modelConfidence: number;
   colorConfidence: number;
-  year: number | null;
-  yearConfidence: number | null;
+  // A broad year range, never a single guessed year — kept broad on
+  // purpose since the model can't reliably pin an exact year from a
+  // photo. Used client-side to match against car_definitions.year_start/
+  // year_end.
+  estimatedYearStart: number | null;
+  estimatedYearEnd: number | null;
+  // e.g. "sedan"/"coupe"/"suv" — free text, last-resort fallback signal
+  // for matching against the car catalog.
+  bodyStyle: string | null;
+  // 0...1 read on the photo itself (blur/framing/lighting), not the
+  // identification — feeds the client's photo-quality points bonus.
+  imageQualityScore: number | null;
   trim: string | null;
   trimConfidence: number | null;
   confidence: number;
@@ -67,21 +96,35 @@ interface CarIdentification {
 
 const OPENAI_MODEL = "gpt-4o-mini";
 
-const SYSTEM_PROMPT = `You identify the car in a photo for a car-spotting game app. Photos that
+// Trim is off by default (cheaper: one less thing for the model to reason
+// about) — only requested on a second pass or explicit user ask. When
+// off, the model is told to skip it outright rather than quietly guess.
+function buildSystemPrompt(includeTrim: boolean): string {
+  const trimInstruction = includeTrim
+    ? `- trim (only if you are reasonably confident — otherwise null)`
+    : `- trim — always return null, and null for trimConfidence. Do not
+  attempt to identify trim this pass.`;
+
+  return `You identify the car in a photo for a car-spotting game app. Photos that
 verify as a real car earn the poster game points, so you must be a strict,
 skeptical judge of what's actually in the photo — not just a car identifier.
 
-Only report the car's identity:
+Only report, compactly, with no reasoning or explanation:
 - make (brand)
 - model
 - color
-- year (only if you are reasonably confident — otherwise null)
-- trim (only if you are reasonably confident — otherwise null)
+- estimatedYearStart/estimatedYearEnd — a BROAD year range, never a single
+  exact year. Never narrower than a few years. Null both if you can't even
+  guess a rough era.
+- bodyStyle — one or two words, e.g. "sedan", "coupe", "suv", "pickup".
+  Null if unclear.
+- imageQualityScore — 0 to 1, how clear/usable the PHOTO itself is (blur,
+  framing, lighting), not how confident you are about the car.
+${trimInstruction}
 
 Do NOT include fun facts, descriptions, specs, history, mileage, top speed,
-pricing, or any other commentary. Do not invent details you can't see in the
-photo. If you are not confident about year or trim, return null for that
-field and its confidence rather than guessing.
+pricing, or any other commentary. Do not invent details you can't see in
+the photo.
 
 If more than one vehicle appears in the photo, identify only the single
 most centered and dominant full-size car in frame — ignore background or
@@ -121,6 +164,7 @@ Include 2-3 alternatives when you are unsure between similar-looking cars.
 
 Respond with strict JSON only, matching the given schema exactly. No
 markdown, no code fences, no prose outside the JSON.`;
+}
 
 const RESPONSE_JSON_SCHEMA = {
   name: "car_identification",
@@ -135,8 +179,10 @@ const RESPONSE_JSON_SCHEMA = {
       makeConfidence: { type: "number" },
       modelConfidence: { type: "number" },
       colorConfidence: { type: "number" },
-      year: { type: ["integer", "null"] },
-      yearConfidence: { type: ["number", "null"] },
+      estimatedYearStart: { type: ["integer", "null"] },
+      estimatedYearEnd: { type: ["integer", "null"] },
+      bodyStyle: { type: ["string", "null"] },
+      imageQualityScore: { type: ["number", "null"] },
       trim: { type: ["string", "null"] },
       trimConfidence: { type: ["number", "null"] },
       confidence: { type: "number" },
@@ -170,8 +216,10 @@ const RESPONSE_JSON_SCHEMA = {
       "makeConfidence",
       "modelConfidence",
       "colorConfidence",
-      "year",
-      "yearConfidence",
+      "estimatedYearStart",
+      "estimatedYearEnd",
+      "bodyStyle",
+      "imageQualityScore",
       "trim",
       "trimConfidence",
       "confidence",
@@ -201,11 +249,29 @@ function sanitizeVerificationStatus(value: unknown): VerificationStatus {
     : "uncertain";
 }
 
+const MIN_PLAUSIBLE_YEAR = 1885; // first automobiles
+const MAX_PLAUSIBLE_YEAR = new Date().getFullYear() + 1; // allow next model year
+
+// A broad year *range*, never trusted as an exact year. Both ends must be
+// present and sane or the whole range is nulled out — a lopsided
+// start-with-no-end (or an out-of-plausible-bounds value) is treated as
+// "no estimate" rather than guessed at further.
+function sanitizeYearRange(rawStart: unknown, rawEnd: unknown): { start: number | null; end: number | null } {
+  const start = typeof rawStart === "number" ? Math.trunc(rawStart) : null;
+  const end = typeof rawEnd === "number" ? Math.trunc(rawEnd) : null;
+  if (start === null || end === null) return { start: null, end: null };
+
+  const inBounds = (y: number) => y >= MIN_PLAUSIBLE_YEAR && y <= MAX_PLAUSIBLE_YEAR;
+  if (!inBounds(start) || !inBounds(end)) return { start: null, end: null };
+
+  return start <= end ? { start, end } : { start: end, end: start };
+}
+
 // Normalizes/clamps whatever OpenAI returned into our strict shape. Never
 // trusts the model's output blindly: confidence is clamped to [0, 1], and
-// year/trim are only kept when *both* the value and its confidence survived
-// — a value without a confidence (or vice versa) is treated as "not
-// confident enough" and nulled out entirely.
+// trim is only kept when *both* the value and its confidence survived — a
+// value without a confidence (or vice versa) is treated as "not confident
+// enough" and nulled out entirely.
 //
 // The verification fields get the same skepticism, since they gate game
 // points: an unrecognized/missing status defaults to "uncertain" (no
@@ -214,8 +280,11 @@ function sanitizeVerificationStatus(value: unknown): VerificationStatus {
 // guess), and a contradiction between the boolean flags and the reported
 // status is resolved toward the more conservative reading.
 function sanitizeIdentification(raw: Record<string, unknown>): CarIdentification {
-  const year = typeof raw.year === "number" ? Math.trunc(raw.year) : null;
-  const yearConfidence = clampConfidenceOrNull(raw.yearConfidence);
+  const { start: estimatedYearStart, end: estimatedYearEnd } =
+    sanitizeYearRange(raw.estimatedYearStart, raw.estimatedYearEnd);
+  const bodyStyle =
+    typeof raw.bodyStyle === "string" && raw.bodyStyle.trim().length > 0 ? raw.bodyStyle.trim() : null;
+  const imageQualityScore = clampConfidenceOrNull(raw.imageQualityScore);
   const trim = typeof raw.trim === "string" && raw.trim.trim().length > 0 ? raw.trim : null;
   const trimConfidence = clampConfidenceOrNull(raw.trimConfidence);
 
@@ -242,8 +311,10 @@ function sanitizeIdentification(raw: Record<string, unknown>): CarIdentification
     makeConfidence: clampConfidence(raw.makeConfidence),
     modelConfidence: clampConfidence(raw.modelConfidence),
     colorConfidence: clampConfidence(raw.colorConfidence),
-    year: year !== null && yearConfidence !== null ? year : null,
-    yearConfidence: year !== null && yearConfidence !== null ? yearConfidence : null,
+    estimatedYearStart,
+    estimatedYearEnd,
+    bodyStyle,
+    imageQualityScore,
     trim: trim !== null && trimConfidence !== null ? trim : null,
     trimConfidence: trim !== null && trimConfidence !== null ? trimConfidence : null,
     confidence: clampConfidence(raw.confidence),
@@ -264,7 +335,17 @@ function sanitizeIdentification(raw: Record<string, unknown>): CarIdentification
   };
 }
 
-async function identifyCar(imageUrl: string, apiKey: string): Promise<CarIdentification> {
+interface IdentifyResult {
+  identification: CarIdentification;
+  tokenUsage: number | null;
+}
+
+async function identifyCar(
+  imageUrl: string,
+  apiKey: string,
+  detail: "low" | "high",
+  includeTrim: boolean,
+): Promise<IdentifyResult> {
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -274,14 +355,18 @@ async function identifyCar(imageUrl: string, apiKey: string): Promise<CarIdentif
     body: JSON.stringify({
       model: OPENAI_MODEL,
       temperature: 0.2,
-      max_tokens: 750,
+      // Trim off by default needs slightly less headroom than with it.
+      max_tokens: includeTrim ? 750 : 650,
       messages: [
-        { role: "system", content: SYSTEM_PROMPT },
+        { role: "system", content: buildSystemPrompt(includeTrim) },
         {
           role: "user",
           content: [
             { type: "text", text: "Identify the car in this photo." },
-            { type: "image_url", image_url: { url: imageUrl } },
+            // "detail: low" is a flat, cheap per-image cost regardless of
+            // resolution; "high" costs several times more — only used for
+            // the rare second-pass/high-rarity/user-requested case.
+            { type: "image_url", image_url: { url: imageUrl, detail } },
           ],
         },
       ],
@@ -301,8 +386,11 @@ async function identifyCar(imageUrl: string, apiKey: string): Promise<CarIdentif
     throw new Error("OpenAI response missing message content");
   }
 
+  const rawUsage = payload?.usage?.total_tokens;
+  const tokenUsage = typeof rawUsage === "number" ? rawUsage : null;
+
   const raw = JSON.parse(content) as Record<string, unknown>;
-  return sanitizeIdentification(raw);
+  return { identification: sanitizeIdentification(raw), tokenUsage };
 }
 
 // This endpoint uses 'publishable' | 'secret' access, apiKey is required.
@@ -326,6 +414,9 @@ export default {
       return Response.json({ error: "imageUrl is required" }, { status: 400 });
     }
 
+    const detail = body.detail === "high" ? "high" : "low";
+    const includeTrim = body.includeTrim === true;
+
     // OPENAI_API_KEY lives only in Supabase secrets — never in the app, never
     // logged, never echoed back in a response.
     const apiKey = Deno.env.get("OPENAI_API_KEY");
@@ -338,8 +429,16 @@ export default {
     }
 
     try {
-      const result = await identifyCar(imageUrl, apiKey);
-      return Response.json(result);
+      const { identification, tokenUsage } = await identifyCar(imageUrl, apiKey, detail, includeTrim);
+      console.log(
+        `recognize-car: detail=${detail} includeTrim=${includeTrim} model=${OPENAI_MODEL}` +
+          ` tokenUsage=${tokenUsage ?? "unknown"} verificationStatus=${identification.verificationStatus}`,
+      );
+      return Response.json({
+        ...identification,
+        modelUsed: OPENAI_MODEL,
+        tokenUsage,
+      });
     } catch (error) {
       console.error(
         "recognize-car: recognition failed:",

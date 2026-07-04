@@ -1,10 +1,11 @@
 import SwiftUI
 
 /// "AI guess" card — shows what CarRecognitionService thinks the spotted
-/// car is (make/model/color, optionally year/trim), with confidence. The
-/// AI only identifies the car — no specs, history, or other car info.
-/// The fields below this card (see SpotComposerFields) are what actually
-/// gets submitted; this is just the suggestion that prefilled them.
+/// car is (make/model/color, optionally trim, plus a broad estimated year
+/// range), with confidence. The AI only identifies the car — no specs,
+/// history, or other car info. The fields below this card (see
+/// SpotComposerFields) are what actually gets submitted; this is just the
+/// suggestion that prefilled them.
 struct AIRecognitionCard: View {
     let result: CarRecognitionResult
 
@@ -23,12 +24,24 @@ struct AIRecognitionCard: View {
                 confidenceBadge(result.confidence)
             }
 
-            Text(guessTitle)
-                .font(.headline)
-                .foregroundColor(AppColor.textMain)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(guessTitle)
+                    .font(.headline)
+                    .foregroundColor(AppColor.textMain)
+                if let yearRangeText {
+                    Text(yearRangeText)
+                        .font(.caption)
+                        .foregroundColor(AppColor.textFaint)
+                }
+            }
 
             VStack(alignment: .leading, spacing: 4) {
                 detailRow(label: "Color", value: result.color, confidence: result.colorConfidence)
+                if let bodyStyle = result.bodyStyle {
+                    Text("Body: \(bodyStyle)")
+                        .font(.caption)
+                        .foregroundColor(AppColor.textMuted)
+                }
                 if let trim = result.trim, let trimConfidence = result.trimConfidence {
                     detailRow(label: "Trim", value: trim, confidence: trimConfidence)
                 }
@@ -41,10 +54,16 @@ struct AIRecognitionCard: View {
     }
 
     private var guessTitle: String {
-        if let year = result.year {
-            return "\(year) \(result.make) \(result.model)"
-        }
-        return "\(result.make) \(result.model)"
+        "\(result.make) \(result.model)"
+    }
+
+    /// e.g. "Estimated year: 2018–2022" — never a single confident year,
+    /// since the AI only ever returns a broad range. `nil` when the AI
+    /// didn't venture even a range, so callers never show awkward "null"
+    /// text.
+    private var yearRangeText: String? {
+        guard let start = result.estimatedYearStart, let end = result.estimatedYearEnd else { return nil }
+        return start == end ? "Estimated year: \(start)" : "Estimated year: \(start)–\(end)"
     }
 
     private func detailRow(label: String, value: String, confidence: Double) -> some View {
@@ -84,7 +103,8 @@ struct AIRecognitionCard: View {
         AIRecognitionCard(result: CarRecognitionResult(
             make: "Honda", model: "Civic", color: "White",
             makeConfidence: 0.94, modelConfidence: 0.88, colorConfidence: 0.91,
-            year: 2020, yearConfidence: 0.55,
+            estimatedYearStart: 2019, estimatedYearEnd: 2021,
+            bodyStyle: "sedan", imageQualityScore: 0.9,
             trim: "Si", trimConfidence: 0.62,
             confidence: 0.86,
             verificationStatus: .verified,
@@ -97,7 +117,8 @@ struct AIRecognitionCard: View {
         AIRecognitionCard(result: CarRecognitionResult(
             make: "Subaru", model: "WRX", color: "Blue",
             makeConfidence: 0.7, modelConfidence: 0.62, colorConfidence: 0.8,
-            year: nil, yearConfidence: nil,
+            estimatedYearStart: nil, estimatedYearEnd: nil,
+            bodyStyle: nil, imageQualityScore: 0.4,
             trim: nil, trimConfidence: nil,
             confidence: 0.58,
             verificationStatus: .uncertain,

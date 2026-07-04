@@ -16,6 +16,12 @@ final class CameraSpottingViewModel: ObservableObject {
     @Published private(set) var processedImage: UIImage?
     @Published private(set) var aiResult: CarRecognitionResult?
     @Published private(set) var uploadedImageURL: String?
+    /// The catalog entry (if any) the current AI result matches — resolved
+    /// right after recognition (and re-resolved after a second pass, if
+    /// one runs). Drives the tier-based confidence gate in
+    /// `effectiveVerificationStatus`. Re-matched against the final
+    /// user-confirmed fields at submit time — see `submit()`.
+    @Published private(set) var matchedDefinition: CarDefinitionService.Match?
 
     @Published var year = ""
     @Published var make = ""
@@ -37,6 +43,8 @@ final class CameraSpottingViewModel: ObservableObject {
     private var longitude: Double?
 
     private let recognitionService = CarRecognitionService()
+    private let carDefinitionService = CarDefinitionService()
+    private let scoringService     = SpotScoringService()
     private let locationService    = LocationService()
     private let storageService     = StorageService()
     private let spotService        = SpotService()
@@ -67,20 +75,25 @@ final class CameraSpottingViewModel: ObservableObject {
     var requiresRetake: Bool { mismatchReason != nil }
 
     /// The verification status that will actually be persisted with this
-    /// spot. Mirrors the AI's own result — any high-confidence mismatch is
-    /// handled upstream by `requiresRetake` blocking the submission
-    /// entirely, so by the time this is read it's never a disguised
-    /// conflict. No AI result at all (recognition failed, or hasn't run)
-    /// is `.manual`.
+    /// spot. A "verified" AI result only stays "verified" if its
+    /// confidence clears the *matched car's own rarity tier* bar (see
+    /// `RarityTier.requiredConfidence`) — a rare/iconic/legendary/unicorn
+    /// claim needs more confidence than a daily car does. This replaces
+    /// the old hardcoded rare-make gate that used to live on
+    /// `CarRecognitionResult`. No AI result at all (recognition failed, or
+    /// hasn't run) is `.manual`. High-confidence mismatches are handled
+    /// upstream by `requiresRetake` blocking submission entirely, so by
+    /// the time this is read it's never a disguised conflict.
     var effectiveVerificationStatus: SpotVerificationStatus {
-        aiResult?.verificationStatus ?? .manual
+        guard let aiResult else { return .manual }
+        guard aiResult.verificationStatus == .verified else { return aiResult.verificationStatus }
+
+        let requiredConfidence = (matchedDefinition?.definition.rarityTier ?? .daily).requiredConfidence
+        return aiResult.confidence >= requiredConfidence ? .verified : .uncertain
     }
 
     /// Whether submitting right now would earn game points.
-    var earnsPoints: Bool {
-        guard let aiResult, effectiveVerificationStatus == .verified else { return false }
-        return aiResult.confidence >= aiResult.pointsConfidenceThreshold
-    }
+    var earnsPoints: Bool { effectiveVerificationStatus == .verified }
 
     /// Call once when the camera screen appears so the active challenge ID is
     /// ready by the time the user hits Submit.
@@ -128,11 +141,14 @@ final class CameraSpottingViewModel: ObservableObject {
         do {
             let result = try await recognitionService.recognize(image: recognitionImage)
             applyRecognition(result)
+            matchedDefinition = try? await carDefinitionService.findBestCarDefinitionMatch(for: result)
+            await runSecondPassIfWarranted(recognitionImage: recognitionImage, firstPass: result)
         } catch {
             // Recognition is best-effort — the user can always fill the form
             // in manually, so a failure here shouldn't block the flow. With
             // no AI result, the spot is treated as manual (no points).
             aiResult = nil
+            matchedDefinition = nil
         }
 
         // Location isn't needed until submit — resolve it in the background
@@ -148,19 +164,47 @@ final class CameraSpottingViewModel: ObservableObject {
         stage = .confirming
     }
 
-    /// Prefills the form from the AI guess. Make/model/color always prefill;
-    /// year/trim only prefill when the model was confident enough about them.
+    /// A cheap first pass (low detail, no trim) is enough for most spots.
+    /// Only escalates to a second, higher-detail/trim-aware pass when it's
+    /// actually likely to change the outcome: the tentative match is a
+    /// high-rarity car (worth double-checking before trusting), or the
+    /// first pass wasn't confident but the photo itself looks usable
+    /// (worth a better look, rather than a bad photo we can't improve on).
+    /// Never blocks the flow on failure — the first-pass result stands.
+    private func runSecondPassIfWarranted(recognitionImage: UIImage, firstPass: CarRecognitionResult) async {
+        guard RecognitionConfig.enableSecondPassVerification else { return }
+
+        let isHighRarityMatch = matchedDefinition?.definition.rarityTier.isHighRarity ?? false
+        let isLowConfidenceButUsablePhoto = firstPass.confidence < RecognitionConfig.firstPassConfidenceThreshold
+            && (firstPass.imageQualityScore ?? 0) >= RecognitionConfig.minimumImageQualityForSecondPass
+
+        guard isHighRarityMatch || isLowConfidenceButUsablePhoto else { return }
+
+        guard let secondPass = try? await recognitionService.recognize(
+            image: recognitionImage, detail: .high, includeTrim: true
+        ) else { return }
+
+        // A second pass isn't assumed better just because it cost more —
+        // only adopt it if it actually improved on (or matches) the first.
+        guard secondPass.confidence >= RecognitionConfig.secondPassConfidenceThreshold
+            || secondPass.confidence >= firstPass.confidence else { return }
+
+        applyRecognition(secondPass)
+        matchedDefinition = try? await carDefinitionService.findBestCarDefinitionMatch(for: secondPass)
+    }
+
+    /// Prefills the form from the AI guess. Make/model/color always
+    /// prefill; trim only prefills when the model was confident enough
+    /// about it. Year is deliberately left blank — the AI only ever
+    /// returns a broad estimated range (shown separately in
+    /// `AIRecognitionCard`), never a specific year to prefill, so the
+    /// user types the exact year themselves.
     private func applyRecognition(_ result: CarRecognitionResult) {
         aiResult = result
         make = result.make
         model = result.model
         color = result.color
 
-        if let year = result.year,
-           let yearConfidence = result.yearConfidence,
-           yearConfidence >= CarRecognitionResult.optionalFieldConfidenceThreshold {
-            self.year = String(year)
-        }
         if let trim = result.trim,
            let trimConfidence = result.trimConfidence,
            trimConfidence >= CarRecognitionResult.optionalFieldConfidenceThreshold {
@@ -173,6 +217,7 @@ final class CameraSpottingViewModel: ObservableObject {
     func retake() {
         processedImage = nil
         aiResult = nil
+        matchedDefinition = nil
         uploadedImageURL = nil
         year = ""; make = ""; model = ""; color = ""; trim = ""; caption = ""; locationLabel = ""
         latitude = nil; longitude = nil
@@ -186,19 +231,44 @@ final class CameraSpottingViewModel: ObservableObject {
 
         let verificationStatus = effectiveVerificationStatus
         let countsForPoints = earnsPoints
-        let aiConfidence = aiResult?.confidence
+        let aiResult = self.aiResult
+        let finalMake = make.trimmingCharacters(in: .whitespaces)
+        let finalModel = model.trimmingCharacters(in: .whitespaces)
+        let finalYear = Int(year.trimmingCharacters(in: .whitespaces))
 
         Task {
             do {
                 stage = .processing("Posting spot…")
+
+                // Re-match against the *final* user-confirmed make/model,
+                // but the AI's own trim — never the user-typed trim. This
+                // is what stops a user from typing e.g. "M3" on a photo
+                // the AI only confirmed as a "3 Series" to claim M3-tier
+                // points; only a trim the AI itself verified can move the
+                // catalog match to a higher-rarity entry.
+                let finalMatch = try? await carDefinitionService.findBestCarDefinitionMatch(
+                    make: finalMake,
+                    model: finalModel,
+                    trim: aiResult?.trim,
+                    estimatedYearStart: finalYear ?? aiResult?.estimatedYearStart,
+                    estimatedYearEnd: finalYear ?? aiResult?.estimatedYearEnd,
+                    bodyStyle: aiResult?.bodyStyle
+                )
+
+                let breakdown = await pointBreakdown(
+                    countsForPoints: countsForPoints,
+                    match: finalMatch,
+                    aiResult: aiResult
+                )
+
                 let trimmedCaption = caption.trimmingCharacters(in: .whitespacesAndNewlines)
                 let trimmedLocation = locationLabel.trimmingCharacters(in: .whitespaces)
                 let trimmedColor = color.trimmingCharacters(in: .whitespaces)
                 let trimmedTrim = trim.trimmingCharacters(in: .whitespaces)
                 let spot = try await spotService.createSpot(
-                    make: make.trimmingCharacters(in: .whitespaces),
-                    model: model.trimmingCharacters(in: .whitespaces),
-                    year: Int(year.trimmingCharacters(in: .whitespaces)),
+                    make: finalMake,
+                    model: finalModel,
+                    year: finalYear,
                     color: trimmedColor.isEmpty ? nil : trimmedColor,
                     trim: trimmedTrim.isEmpty ? nil : trimmedTrim,
                     imageURL: imageURL,
@@ -207,9 +277,19 @@ final class CameraSpottingViewModel: ObservableObject {
                     locationLabel: trimmedLocation.isEmpty ? "Unknown area" : trimmedLocation,
                     note: trimmedCaption.isEmpty ? nil : trimmedCaption,
                     verificationStatus: verificationStatus.rawValue,
-                    aiConfidence: aiConfidence,
+                    aiConfidence: aiResult?.confidence,
                     countsForPoints: countsForPoints,
-                    challengeID: activeChallengeID
+                    challengeID: activeChallengeID,
+                    carDefinitionID: finalMatch?.definition.id,
+                    aiMake: aiResult?.make,
+                    aiModel: aiResult?.model,
+                    aiEstimatedYearStart: aiResult?.estimatedYearStart,
+                    aiEstimatedYearEnd: aiResult?.estimatedYearEnd,
+                    aiBodyStyle: aiResult?.bodyStyle,
+                    aiImageQualityScore: aiResult?.imageQualityScore,
+                    basePointsAwarded: breakdown.basePoints,
+                    bonusPointsAwarded: breakdown.bonusPoints,
+                    awardedPoints: breakdown.totalPoints
                 )
 
                 // Best-effort side effects — a spot the user can already see
@@ -227,5 +307,37 @@ final class CameraSpottingViewModel: ObservableObject {
                 stage = .confirming
             }
         }
+    }
+
+    /// Computes the point breakdown for submission. Deliberately zeroes
+    /// everything out when the spot doesn't count for points — "do not
+    /// over-award uncertain recognition" is enforced at the data layer,
+    /// not just via the separate `countsForPoints` flag, so nothing
+    /// downstream can accidentally sum an unverified spot's points.
+    private func pointBreakdown(
+        countsForPoints: Bool,
+        match: CarDefinitionService.Match?,
+        aiResult: CarRecognitionResult?
+    ) async -> SpotPointBreakdown {
+        guard countsForPoints, let match else {
+            return SpotPointBreakdown(basePoints: 0, bonusPoints: 0, totalPoints: 0)
+        }
+
+        let isFirstTime = (try? await scoringService.isFirstTimeSpot(carDefinitionID: match.definition.id)) ?? false
+
+        // Only a specific, non-generic, non-fallback match at genuinely
+        // high AI confidence counts as "exact model" for the bonus — a
+        // generic body-style match or a make-model-only match (year
+        // range didn't line up) isn't a confirmed exact model.
+        let isHighConfidenceExactModel = aiResult?.verificationStatus == .verified
+            && (aiResult?.confidence ?? 0) >= CarRecognitionResult.highConfidenceThreshold
+            && (match.quality == .exactWithTrim || match.quality == .makeModelYear)
+
+        return SpotScoringService.calculateSpotPoints(
+            basePoints: match.definition.basePoints,
+            isFirstTime: isFirstTime,
+            isHighConfidenceExactModel: isHighConfidenceExactModel,
+            imageQualityScore: aiResult?.imageQualityScore
+        )
     }
 }
