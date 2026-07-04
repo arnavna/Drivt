@@ -51,6 +51,7 @@ final class CameraSpottingViewModel: ObservableObject {
     private let activityService    = ActivityService()
     private let notificationService = NotificationService()
     private let challengeService   = ChallengeService()
+    private let gameProgressService = GameProgressService()
 
     // Populated at init so the camera submit can tag the spot to the active challenge.
     private var activeChallengeID: UUID?
@@ -300,6 +301,10 @@ final class CameraSpottingViewModel: ObservableObject {
                     try? await activityService.logGameProgress()
                 }
                 try? await notificationService.notifyFriendsOfSpot(carSpotID: spot.id)
+                // Records this spot against any active Spot Race games the
+                // user is a joined participant in — no-ops entirely for an
+                // unverified/no-points spot (checked first thing inside).
+                try? await gameProgressService.recordSpotAgainstActiveGames(spot: spot)
 
                 stage = .success
             } catch {

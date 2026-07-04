@@ -42,6 +42,20 @@ enum RarityTier: String, Codable, Sendable, CaseIterable, Equatable {
     var isHighRarity: Bool { Self.highRarityTiers.contains(self) }
 }
 
+/// Ordering for "or higher" comparisons (e.g. a `first_to_rarity` game
+/// targeting "legendary or higher" — a unicorn spot should count too).
+/// The single source of truth for tier order is this enum's declaration
+/// order above, which is deliberately kept identical to `rarity_tiers.
+/// sort_order` in Postgres (daily=1 ... unicorn=6) — never hardcode the
+/// order a second time elsewhere.
+extension RarityTier: Comparable {
+    private var sortOrder: Int { Self.allCases.firstIndex(of: self) ?? 0 }
+
+    static func < (lhs: RarityTier, rhs: RarityTier) -> Bool {
+        lhs.sortOrder < rhs.sortOrder
+    }
+}
+
 /// A row from `rarity_tiers` — a tier name paired with its current base
 /// point value and display order.
 struct RarityTierInfo: Codable, Sendable, Equatable, Identifiable {

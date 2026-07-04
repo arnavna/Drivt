@@ -53,6 +53,39 @@ struct CarDefinitionService {
             .value
     }
 
+    /// Single-row lookup by id — used by `GameProgressService` to resolve
+    /// a spot's matched car (rarity tier, make/model) against a game's
+    /// win condition without re-fetching the whole catalog.
+    func fetchDefinition(id: UUID) async throws -> CarDefinition? {
+        let rows: [CarDefinition] = try await supabase
+            .from("car_definitions_with_points")
+            .select()
+            .eq("id", value: id)
+            .limit(1)
+            .execute()
+            .value
+        return rows.first
+    }
+
+    /// Distinct make/model pairs across the active catalog, deduped so a
+    /// model with multiple year-range/trim rows (e.g. base Civic + Civic
+    /// Type R) only shows once, and excluding the generic body-style
+    /// fallback rows (not real cars a game could target) — what the
+    /// "specific car" game-target picker needs, not the full row-level
+    /// catalog.
+    func fetchDistinctMakeModels() async throws -> [(make: String, model: String)] {
+        let definitions = try await fetchActiveCarDefinitions()
+        var seen = Set<String>()
+        var result: [(make: String, model: String)] = []
+        for definition in definitions.sorted(by: { $0.make == $1.make ? $0.model < $1.model : $0.make < $1.make }) {
+            guard definition.make.lowercased() != "generic" else { continue }
+            let key = "\(definition.make.lowercased())|\(definition.model.lowercased())"
+            guard seen.insert(key).inserted else { continue }
+            result.append((make: definition.make, model: definition.model))
+        }
+        return result
+    }
+
     /// Finds the best catalog match for an AI recognition result. Never
     /// throws on "nothing matched" — a `nil` result just means no catalog
     /// entry applies (generic/unrated spot), which is an expected, normal
