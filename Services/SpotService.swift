@@ -1,5 +1,6 @@
 import Foundation
 import Supabase
+import Combine
 
 /// Creates a `car_spots` row — the final write of the camera spotting flow,
 /// after photo upload, plate blur, AI recognition/confirmation, and vague

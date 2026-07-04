@@ -9,7 +9,7 @@ struct RootView: View {
     @StateObject private var auth = AuthService()
 
     var body: some View {
-        Group {
+        SwiftUI.Group {
             if auth.session != nil {
                 RootTabView()
             } else {

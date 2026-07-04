@@ -1,6 +1,7 @@
 import Foundation
 import Supabase
 import UIKit
+import Combine
 
 /// A row in `profiles`. Column names match the schema exactly (snake_case),
 /// mapped to Swift camelCase via CodingKeys.

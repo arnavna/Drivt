@@ -62,13 +62,21 @@ final class StartGameViewModel: ObservableObject {
 
     func loadOptions() async {
         isLoadingOptions = true
-        async let friendsResult: [Profile]? = try? friendService.fetchAcceptedFriends()
-        async let groupsResult: [PlayerGroup]? = try? groupService.fetchMyGroups()
-        async let carsResult: [(make: String, model: String)]? = try? carDefinitionService.fetchDistinctMakeModels()
-        friends = await friendsResult ?? []
-        groups = await groupsResult ?? []
-        availableCarOptions = await carsResult ?? []
-        isLoadingOptions = false
+        defer { isLoadingOptions = false }
+
+        friends = (try? await friendService.fetchAcceptedFriends()) ?? []
+
+        let fetchedGroups = (try? await groupService.fetchMyGroups()) ?? []
+        groups = fetchedGroups.map { row in
+            PlayerGroup(
+                id: row.group.id,
+                name: row.group.name,
+                creatorID: row.group.ownerID,
+                createdAt: row.group.createdAt
+            )
+        }
+
+        availableCarOptions = (try? await carDefinitionService.fetchDistinctMakeModels()) ?? []
     }
 
     @discardableResult

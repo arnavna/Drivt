@@ -1,5 +1,6 @@
 import Foundation
 import MapKit
+import Combine
 
 // MARK: - Pin model
 

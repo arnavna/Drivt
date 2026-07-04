@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import Supabase
+import Combine
 
 /// Caches `recognize-car` results by a hash of the exact (compressed)
 /// image bytes sent for analysis, so a byte-identical image (a retry, a

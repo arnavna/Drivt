@@ -1,5 +1,6 @@
 import Foundation
 import CoreLocation
+import Combine
 
 /// Vague-only location for spots: a coarsened lat/long plus a "City, ST"
 /// label. Never resolves or stores exact street-level location — see

@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 struct GroupDetailView: View {
     @StateObject private var viewModel: GroupDetailViewModel

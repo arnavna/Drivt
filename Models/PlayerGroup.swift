@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// A row in `groups` — a minimal, real group, distinct from the Crew
 /// tab's `CrewGroup` (which remains 100% static mock data with no table).

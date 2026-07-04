@@ -1,4 +1,6 @@
 import Foundation
+import Supabase
+import PostgREST
 
 final class GroupService {
 

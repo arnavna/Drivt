@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 struct CreateGroupView: View {
     let friends: [Profile]

@@ -11,7 +11,7 @@ struct StartGameFlowView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            SwiftUI.Group {
                 switch viewModel.step {
                 case .configure:
                     GameConfigStepView(viewModel: viewModel)

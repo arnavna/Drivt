@@ -1,5 +1,7 @@
 import Foundation
 import Realtime
+import Combine
+import Supabase
 
 @MainActor
 final class HomeViewModel: ObservableObject {

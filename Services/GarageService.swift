@@ -1,5 +1,6 @@
 import Foundation
 import Supabase
+import Combine
 
 /// Reads/writes the signed-in user's garage (`cars` table — both
 /// `car_type == .owned` and `.dream` rows live here) and fetches their

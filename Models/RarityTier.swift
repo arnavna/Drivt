@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// The six real-world-rarity tiers a `CarDefinition` can belong to.
 /// Mirrors the `rarity_tiers.tier` values in Postgres. This enum only

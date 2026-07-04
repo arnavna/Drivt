@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 /// A horizontal row of small modification-type icons. Shows up to `maxVisible`
 /// badges, then a "+N" pill for any overflow.

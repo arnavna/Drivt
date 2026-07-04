@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 struct AddModificationView: View {
     let onAdd: (ModificationType, String?) -> Void

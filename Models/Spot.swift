@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// A row in `car_spots` — created by the camera spotting flow. Read-only
 /// from the Garage's perspective; it's the source for the "spotted cars"

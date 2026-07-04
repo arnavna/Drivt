@@ -25,7 +25,7 @@ struct LoginView: View {
 
             Spacer()
 
-            Group {
+            SwiftUI.Group {
                 if isSigningIn {
                     ProgressView()
                         .controlSize(.large)

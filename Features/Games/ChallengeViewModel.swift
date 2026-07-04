@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import Realtime
+import Supabase
 
 @MainActor
 final class ChallengeViewModel: ObservableObject {

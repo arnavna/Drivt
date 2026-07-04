@@ -1,6 +1,9 @@
 import Foundation
 import Contacts
 import Realtime
+import Combine
+import Auth
+import Supabase
 
 // MARK: - Contact suggestion (local to Crew)
 

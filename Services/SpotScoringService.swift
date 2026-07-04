@@ -1,5 +1,6 @@
 import Foundation
 import Supabase
+import Combine
 
 /// Base/bonus/total point breakdown for a single spot — mirrors
 /// `car_spots.base_points_awarded`/`bonus_points_awarded`/`awarded_points`.

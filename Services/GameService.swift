@@ -85,8 +85,8 @@ struct GameService {
 
         var inviteeIDs = Set(invitedFriendIDs)
         if let groupID {
-            let members = try? await GroupService().fetchMembers(groupID: groupID)
-            inviteeIDs.formUnion((members ?? []).map(\.id))
+            let members = try? await GroupService().fetchGroupMembers(groupID: groupID)
+            inviteeIDs.formUnion((members ?? []).map(\.userID))
         }
         inviteeIDs.remove(userID)
 
