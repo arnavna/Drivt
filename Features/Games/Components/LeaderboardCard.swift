@@ -1,0 +1,82 @@
+import SwiftUI
+
+struct LeaderboardCard: View {
+    let entries: [LeaderboardEntry]
+    let group: String
+
+    @State private var expanded = false
+
+    private var topEntries: [LeaderboardEntry] {
+        expanded ? entries : Array(entries.prefix(3))
+    }
+
+    private var youEntry: LeaderboardEntry? {
+        entries.first(where: { $0.isCurrentUser })
+    }
+
+    private var youVisibleInTop: Bool {
+        topEntries.contains(where: { $0.isCurrentUser })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+
+            // Header
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Leaderboard")
+                    .font(.subheadline.bold())
+                    .foregroundColor(GC.textMain)
+                Text("\(group) · This week")
+                    .font(.caption)
+                    .foregroundColor(GC.textFaint)
+            }
+            .padding(.bottom, 12)
+
+            Divider().background(GC.border)
+
+            // Top rows
+            ForEach(topEntries.indices, id: \.self) { i in
+                LeaderboardRow(entry: topEntries[i])
+                if i < topEntries.count - 1 {
+                    Divider().background(GC.border)
+                }
+            }
+
+            // Always show "You" below a separator when collapsed and not in top 3
+            if !expanded, let you = youEntry, !youVisibleInTop {
+                Divider().background(GC.border)
+                LeaderboardRow(entry: you)
+            }
+
+            Divider().background(GC.border).padding(.top, 2)
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() }
+            } label: {
+                HStack {
+                    Text(expanded ? "Show less" : "See full leaderboard")
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(GC.textMuted)
+                    Spacer()
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.caption)
+                        .foregroundColor(GC.textFaint)
+                }
+                .padding(.top, 10)
+            }
+        }
+        .padding(16)
+        .background(GC.raised)
+        .cornerRadius(12)
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(GC.border, lineWidth: 1)
+        )
+    }
+}
+
+#Preview {
+    LeaderboardCard(entries: GamesMockData.leaderboard, group: "Olney Drivers")
+        .padding(16)
+        .background(GC.bg)
+}

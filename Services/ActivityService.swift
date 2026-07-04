@@ -1,0 +1,289 @@
+import Foundation
+import Supabase
+
+// MARK: - Feed entry (read model, Crew → Home)
+
+/// Decoded result of the home-feed query: an activity row with its
+/// related profile, car, spot, and drive joined inline by PostgREST.
+/// Convert to `ActivityItem` in `HomeViewModel.toItem(_:)`.
+struct ActivityFeedEntry: Codable, Identifiable, Sendable {
+    let id: UUID
+    let actorID: UUID
+    let type: ActivityType
+    let createdAt: Date
+    let actor: ActorSummary?
+    let car: CarSummary?
+    let spot: SpotSummary?
+    let drive: DriveSummary?
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, actor, car, spot, drive
+        case actorID   = "actor_id"
+        case createdAt = "created_at"
+    }
+
+    struct ActorSummary: Codable, Sendable {
+        let displayName: String?
+        let username: String?
+        enum CodingKeys: String, CodingKey {
+            case displayName = "display_name"
+            case username
+        }
+        var label: String { displayName ?? username ?? "Someone" }
+    }
+
+    struct CarSummary: Codable, Sendable {
+        let make: String
+        let model: String
+        let year: Int?
+        var display: String {
+            if let year { return "\(year) \(make) \(model)" }
+            return "\(make) \(model)"
+        }
+    }
+
+    struct SpotSummary: Codable, Sendable {
+        let make: String
+        let model: String
+        let locationLabel: String?
+        enum CodingKeys: String, CodingKey {
+            case make, model
+            case locationLabel = "location_label"
+        }
+    }
+
+    struct DriveSummary: Codable, Sendable {
+        let distanceMiles: Double?
+        enum CodingKeys: String, CodingKey {
+            case distanceMiles = "distance_miles"
+        }
+    }
+}
+
+// MARK: - Map entry (Crew map)
+
+/// Decoded result of the map query: a car_spotted activity from a friend,
+/// joined to the actor's profile (for name + sharing flag) and the spot
+/// (for coordinates and car label). Convert to `MapActivityPin` in the VM.
+struct MapActivityEntry: Codable, Identifiable, Sendable {
+    let id: UUID
+    let actorID: UUID
+    let type: ActivityType
+    let createdAt: Date
+    let actor: ActorSummary?
+    let spot: SpotSummary?
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, actor, spot
+        case actorID   = "actor_id"
+        case createdAt = "created_at"
+    }
+
+    struct ActorSummary: Codable, Sendable {
+        let displayName: String?
+        let username: String?
+        let locationSharingEnabled: Bool
+        enum CodingKeys: String, CodingKey {
+            case displayName = "display_name"
+            case username
+            case locationSharingEnabled = "location_sharing_enabled"
+        }
+        var name: String { displayName ?? username ?? "Friend" }
+    }
+
+    struct SpotSummary: Codable, Sendable {
+        let make: String
+        let model: String
+        let latitude: Double?
+        let longitude: Double?
+        let locationLabel: String?
+        enum CodingKeys: String, CodingKey {
+            case make, model, latitude, longitude
+            case locationLabel = "location_label"
+        }
+    }
+}
+
+// MARK: - Service
+
+/// Writes activity rows and reads the home feed.
+struct ActivityService {
+
+    private func requireUserID() async throws -> UUID {
+        try await supabase.auth.session.user.id
+    }
+
+    // MARK: - Write (called by Camera / Garage features)
+
+    func logCarSpotted(carSpotID: UUID) async throws {
+        try await insert(type: .carSpotted, carSpotID: carSpotID)
+    }
+
+    func logCarAdded(carID: UUID) async throws {
+        try await insert(type: .carAdded, carID: carID)
+    }
+
+    func logFriendAccepted() async throws {
+        try await insert(type: .friendAccepted)
+    }
+
+    func logGameWon() async throws {
+        try await insert(type: .gameWon)
+    }
+
+    func logGameProgress() async throws {
+        try await insert(type: .gameProgress)
+    }
+
+    // MARK: - Read (called by HomeViewModel)
+
+    /// Fetches the signed-in user's home feed: their own activities plus
+    /// activities from accepted friends, newest first, limited to 50 rows.
+    /// Uses PostgREST embedded joins to pull related profile/car/spot/drive
+    /// in a single round-trip.
+    func fetchHomeFeed() async throws -> [ActivityFeedEntry] {
+        let me = try await requireUserID()
+
+        // Collect accepted friend IDs from both sides of the friendship row.
+        async let sentRows: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("requester_id", value: me)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        async let receivedRows: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("addressee_id", value: me)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        let (sent, received) = try await (sentRows, receivedRows)
+        let friendIDs = sent.map(\.addresseeID) + received.map(\.requesterID)
+        let actorIDs  = (friendIDs + [me]).map { $0.uuidString.lowercased() }
+
+        // Single query: activity rows + related data via PostgREST joins.
+        // The `actor:profiles(...)` alias works because actor_id is the only
+        // FK from activities → profiles. Same pattern for car / spot / drive.
+        let entries: [ActivityFeedEntry] = try await supabase
+            .from("activities")
+            .select("""
+                id, actor_id, type, created_at,
+                actor:profiles(display_name, username),
+                car:cars(make, model, year),
+                spot:car_spots(make, model, location_label),
+                drive:drives(distance_miles)
+            """)
+            .in("actor_id", values: actorIDs)
+            .order("created_at", ascending: false)
+            .limit(50)
+            .execute()
+            .value
+
+        return entries
+    }
+
+    // MARK: - Map (called by MapActivityViewModel)
+
+    /// Fetches recent car-spotted activities from accepted friends who have
+    /// location sharing enabled. Returns at most 50 entries from the last 7 days.
+    /// Client-side filters out entries with no coordinates or sharing disabled,
+    /// so the caller receives only pinnable results.
+    func fetchMapActivities() async throws -> [MapActivityEntry] {
+        let me = try await requireUserID()
+
+        async let sentRows: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("requester_id", value: me)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        async let receivedRows: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("addressee_id", value: me)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        let (sent, received) = try await (sentRows, receivedRows)
+        let friendIDs = sent.map(\.addresseeID) + received.map(\.requesterID)
+        guard !friendIDs.isEmpty else { return [] }
+
+        let formatter = ISO8601DateFormatter()
+        let cutoff = formatter.string(from: Date().addingTimeInterval(-7 * 86400))
+
+        let entries: [MapActivityEntry] = try await supabase
+            .from("activities")
+            .select("""
+                id, actor_id, type, created_at,
+                actor:profiles(display_name, username, location_sharing_enabled),
+                spot:car_spots(make, model, latitude, longitude, location_label)
+            """)
+            .eq("type", value: ActivityType.carSpotted.rawValue)
+            .in("actor_id", values: friendIDs.map { $0.uuidString.lowercased() })
+            .gte("created_at", value: cutoff)
+            .order("created_at", ascending: false)
+            .limit(50)
+            .execute()
+            .value
+
+        return entries.filter {
+            $0.actor?.locationSharingEnabled == true &&
+            $0.spot?.latitude != nil &&
+            $0.spot?.longitude != nil
+        }
+    }
+
+    // MARK: - Realtime
+
+    /// Creates a configured (but not yet subscribed) channel that calls `onChange`
+    /// on every INSERT into the `activities` table.
+    /// The channel does not filter by user — the full feed re-fetch inside `onChange`
+    /// handles friend filtering correctly via the existing fetchHomeFeed() query.
+    ///
+    /// Caller must:
+    ///   1. `await channel.subscribe()` to start receiving events.
+    ///   2. `await supabase.removeChannel(channel)` when done.
+    func makeActivitiesChannel(
+        userID: UUID,
+        onChange: @escaping @Sendable () -> Void
+    ) -> RealtimeChannelV2 {
+        let channel = supabase.channel("activities-feed-\(userID.uuidString.lowercased())")
+        channel.onPostgresChange(
+            InsertAction.self, schema: "public", table: "activities"
+        ) { _ in onChange() }
+        return channel
+    }
+
+    // MARK: - Private
+
+    private func insert(
+        type: ActivityType,
+        carID: UUID? = nil,
+        carSpotID: UUID? = nil,
+        driveID: UUID? = nil
+    ) async throws {
+        let userID = try await requireUserID()
+        struct NewActivity: Encodable {
+            let actor_id: UUID
+            let type: String
+            let car_id: UUID?
+            let car_spot_id: UUID?
+            let drive_id: UUID?
+        }
+        let payload = NewActivity(
+            actor_id: userID,
+            type: type.rawValue,
+            car_id: carID,
+            car_spot_id: carSpotID,
+            drive_id: driveID
+        )
+        try await supabase.from("activities").insert(payload).execute()
+    }
+}

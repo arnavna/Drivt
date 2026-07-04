@@ -1,0 +1,44 @@
+import SwiftUI
+
+struct GameOptionCard: View {
+    let option: GameOption
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(option.name)
+                    .font(.subheadline.bold())
+                    .foregroundColor(GC.textMain)
+                Text(option.description)
+                    .font(.caption)
+                    .foregroundColor(GC.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(option.metadata)
+                    .font(.caption2.weight(.medium))
+                    .foregroundColor(GC.textFaint)
+                    .padding(.top, 2)
+            }
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundColor(GC.textFaint)
+        }
+        .padding(14)
+        .background(GC.surface)
+        .cornerRadius(10)
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(GC.border, lineWidth: 1)
+        )
+    }
+}
+
+#Preview {
+    VStack(spacing: 10) {
+        ForEach(GamesMockData.gameOptions, id: \.name) { option in
+            GameOptionCard(option: option)
+        }
+    }
+    .padding(16)
+    .background(GC.bg)
+}

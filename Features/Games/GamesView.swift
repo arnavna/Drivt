@@ -1,0 +1,158 @@
+import SwiftUI
+
+struct GamesView: View {
+    @StateObject private var viewModel = ChallengeViewModel()
+
+    var body: some View {
+        ZStack {
+            GC.bg.ignoresSafeArea()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+
+                    // Header
+                    HStack {
+                        Text("Games")
+                            .font(.title2.bold())
+                            .foregroundColor(GC.textMain)
+                        Spacer()
+                        HStack(spacing: 14) {
+                            Image(systemName: "bell")
+                                .font(.system(size: 17))
+                                .foregroundColor(GC.textMuted)
+                            Circle()
+                                .fill(GC.raised)
+                                .frame(width: 30, height: 30)
+                                .overlay(
+                                    Text("AN")
+                                        .font(.caption2.bold())
+                                        .foregroundColor(GC.textMain)
+                                )
+                                .overlay(
+                                    Circle().stroke(GC.border, lineWidth: 1)
+                                )
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
+
+                    // Active challenge section
+                    nowPlayingSection
+                        .padding(.horizontal, 16)
+
+                    leaderboardSection
+                        .padding(.horizontal, 16)
+
+                    StartGameSection(options: GamesMockData.gameOptions)
+                        .padding(.horizontal, 16)
+
+                    Spacer(minLength: 40)
+                }
+                .padding(.vertical, 8)
+            }
+        }
+        .task { await viewModel.start() }
+        .onDisappear { Task { await viewModel.stop() } }
+        .alert("Error", isPresented: Binding(
+            get:  { viewModel.errorMessage != nil },
+            set:  { if !$0 { viewModel.errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { viewModel.errorMessage = nil }
+        } message: {
+            Text(viewModel.errorMessage ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private var leaderboardSection: some View {
+        if viewModel.isLoadingLeaderboard {
+            HStack(spacing: 10) {
+                ProgressView().tint(GC.textFaint)
+                Text("Loading leaderboard…")
+                    .font(.subheadline)
+                    .foregroundColor(GC.textFaint)
+            }
+            .padding(.vertical, 16)
+
+        } else if let err = viewModel.leaderboardError {
+            ChallengeStatusCard(
+                icon: "exclamationmark.triangle",
+                title: "Couldn't load leaderboard",
+                subtitle: err
+            )
+
+        } else if viewModel.leaderboardEntries.isEmpty {
+            ChallengeStatusCard(
+                icon: "list.number",
+                title: "No scores yet",
+                subtitle: "Be the first to spot a car and get on the board."
+            )
+
+        } else {
+            LeaderboardCard(entries: viewModel.leaderboardEntries, group: "All Players")
+        }
+    }
+
+    @ViewBuilder
+    private var nowPlayingSection: some View {
+        if viewModel.isLoading {
+            HStack(spacing: 10) {
+                ProgressView().tint(GC.textFaint)
+                Text("Loading challenge…")
+                    .font(.subheadline)
+                    .foregroundColor(GC.textFaint)
+            }
+            .padding(.vertical, 20)
+
+        } else if let game = viewModel.asActiveGame {
+            NowPlayingCard(game: game)
+
+        } else if let challenge = viewModel.activeChallenge, challenge.isExpired {
+            ChallengeStatusCard(
+                icon: "flag.checkered",
+                title: "Challenge ended",
+                subtitle: "\(challenge.title) wrapped up. New one coming soon."
+            )
+
+        } else {
+            ChallengeStatusCard(
+                icon: "clock",
+                title: "No active challenge",
+                subtitle: "Check back soon for the next weekly challenge."
+            )
+        }
+    }
+}
+
+// MARK: - Empty / expired state card
+
+private struct ChallengeStatusCard: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 22))
+                .foregroundColor(GC.textFaint)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(GC.textMain)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundColor(GC.textMuted)
+            }
+            Spacer()
+        }
+        .padding(16)
+        .background(GC.raised)
+        .cornerRadius(12)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
+    }
+}
+
+#Preview {
+    GamesView()
+}

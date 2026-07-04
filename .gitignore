@@ -1,0 +1,10 @@
+# Local Supabase Edge Function secrets (e.g. OPENAI_API_KEY) — never commit.
+supabase/.env.local
+supabase/.env
+
+# Supabase CLI local link cache — regenerated per machine via `supabase link`.
+supabase/.temp/
+
+# Xcode user data
+*.xcuserstate
+**/xcuserdata/
