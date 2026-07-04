@@ -41,7 +41,8 @@ struct HomeView: View {
             }
             .refreshable { await viewModel.refresh() }
         }
-        .task { await viewModel.loadHomeFeed() }
+        .task { await viewModel.start() }
+        .onDisappear { Task { await viewModel.stop() } }
         .alert("Error", isPresented: Binding(
             get:  { viewModel.errorMessage != nil },
             set:  { if !$0 { viewModel.errorMessage = nil } }

@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import Realtime
 
 @MainActor
 final class ChallengeViewModel: ObservableObject {
@@ -15,6 +16,29 @@ final class ChallengeViewModel: ObservableObject {
 
     private let challengeService = ChallengeService()
     private let activityService  = ActivityService()
+
+    private var spotsChannel: RealtimeChannelV2?
+
+    deinit {
+        if let channel = spotsChannel {
+            Task { await supabase.removeChannel(channel) }
+        }
+    }
+
+    // MARK: - Lifecycle (called by GamesView)
+
+    func start() async {
+        await loadActiveChallenge()
+        if let challenge = activeChallenge {
+            await subscribeToSpots(challengeID: challenge.id)
+        }
+    }
+
+    func stop() async {
+        guard let channel = spotsChannel else { return }
+        await supabase.removeChannel(channel)
+        spotsChannel = nil
+    }
 
     // MARK: - Load
 
@@ -33,19 +57,15 @@ final class ChallengeViewModel: ObservableObject {
             errorMessage = error.localizedDescription
         }
         isLoading = false
-        // Leaderboard runs after so activeChallenge is already resolved.
         await loadLeaderboard()
     }
 
-    /// Fetches ranked leaderboard for the active challenge, or the most recently
-    /// ended one if no challenge is live. Read-only — the app never writes ranks.
     func loadLeaderboard() async {
         isLoadingLeaderboard = true
         leaderboardError = nil
         do {
             let myID = try await supabase.auth.session.user.id
 
-            // Prefer active challenge; fall back to most recently ended.
             let target: Challenge?
             if let active = activeChallenge {
                 target = active
@@ -76,8 +96,6 @@ final class ChallengeViewModel: ObservableObject {
 
     // MARK: - Submit
 
-    /// Submit a spot directly tied to the active challenge.
-    /// Progress is always re-fetched from the backend after write — local count is never trusted.
     @discardableResult
     func submitChallengeSpot(
         make: String,
@@ -110,6 +128,30 @@ final class ChallengeViewModel: ObservableObject {
         userProgress = updated
         await loadLeaderboard()
         return spot
+    }
+
+    // MARK: - Realtime
+
+    private func subscribeToSpots(challengeID: UUID) async {
+        let channel = challengeService.makeSpotsChannel(challengeID: challengeID) {
+            // A new spot was submitted for the active challenge by any user.
+            // Re-fetch progress (for current user) and leaderboard (all users).
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let challenge = self.activeChallenge, !self.isLoading {
+                    if let progress = try? await self.challengeService.fetchUserProgress(for: challenge) {
+                        self.userProgress = progress
+                        self.latestSubmission = progress.latestSpot
+                    }
+                }
+                if !self.isLoadingLeaderboard {
+                    await self.loadLeaderboard()
+                }
+            }
+        }
+
+        await channel.subscribe()
+        spotsChannel = channel
     }
 
     // MARK: - Computed for NowPlayingCard

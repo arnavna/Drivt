@@ -1,6 +1,6 @@
 import Foundation
 import Contacts
-import Combine
+import Realtime
 
 // MARK: - Contact suggestion (local to Crew)
 
@@ -24,6 +24,33 @@ final class CrewViewModel: ObservableObject {
 
     private let service = FriendService()
 
+    // Holds the active realtime channel. Nil when not subscribed.
+    private var requestsChannel: RealtimeChannelV2?
+
+    deinit {
+        // Safety net: if stop() was never called, clean up the channel.
+        if let channel = requestsChannel {
+            Task { await supabase.removeChannel(channel) }
+        }
+    }
+
+    // MARK: - Lifecycle (called by CrewView)
+
+    /// Loads initial data then starts the realtime subscription.
+    /// Call this from `.task { }` in the view so it is automatically
+    /// cancelled (and the view disappears) when the task is torn down.
+    func start() async {
+        await load()
+        await subscribeToFriendships()
+    }
+
+    /// Removes the realtime channel. Call from `.onDisappear { }` in the view.
+    func stop() async {
+        guard let channel = requestsChannel else { return }
+        await supabase.removeChannel(channel)
+        requestsChannel = nil
+    }
+
     // MARK: - Load
 
     func load() async {
@@ -38,7 +65,6 @@ final class CrewViewModel: ObservableObject {
         }
         isLoading = false
 
-        // Fall back to contacts when the app has no friend suggestions.
         if suggestedFriends.isEmpty {
             await loadContactsIfPermitted()
         }
@@ -95,6 +121,24 @@ final class CrewViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Realtime
+
+    private func subscribeToFriendships() async {
+        guard let myID = try? await supabase.auth.session.user.id else { return }
+
+        let channel = service.makeIncomingRequestsChannel(userID: myID) {
+            // Called from a background thread by the Realtime system.
+            // Hop to MainActor before touching any @Published state.
+            Task { @MainActor [weak self] in
+                guard let self, !self.isLoading else { return }
+                await self.load()
+            }
+        }
+
+        await channel.subscribe()
+        requestsChannel = channel
+    }
+
     // MARK: - Private helpers
 
     private func loadContactsIfPermitted() async {
@@ -104,7 +148,6 @@ final class CrewViewModel: ObservableObject {
     }
 
     private func loadContacts() async {
-        // CNContactStore.enumerateContacts is synchronous — run off main thread.
         let suggestions: [ContactSuggestion] = await Task.detached(priority: .userInitiated) {
             let store = CNContactStore()
             let keys = [

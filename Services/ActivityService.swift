@@ -142,6 +142,27 @@ struct ActivityService {
         return entries
     }
 
+    // MARK: - Realtime
+
+    /// Creates a configured (but not yet subscribed) channel that calls `onChange`
+    /// on every INSERT into the `activities` table.
+    /// The channel does not filter by user — the full feed re-fetch inside `onChange`
+    /// handles friend filtering correctly via the existing fetchHomeFeed() query.
+    ///
+    /// Caller must:
+    ///   1. `await channel.subscribe()` to start receiving events.
+    ///   2. `await supabase.removeChannel(channel)` when done.
+    func makeActivitiesChannel(
+        userID: UUID,
+        onChange: @escaping @Sendable () -> Void
+    ) -> RealtimeChannelV2 {
+        let channel = supabase.channel("activities-feed-\(userID.uuidString.lowercased())")
+        channel.onPostgresChange(
+            InsertAction.self, schema: "public", table: "activities"
+        ) { _ in onChange() }
+        return channel
+    }
+
     // MARK: - Private
 
     private func insert(

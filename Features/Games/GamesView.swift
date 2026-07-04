@@ -51,7 +51,8 @@ struct GamesView: View {
                 .padding(.vertical, 8)
             }
         }
-        .task { await viewModel.loadActiveChallenge() }
+        .task { await viewModel.start() }
+        .onDisappear { Task { await viewModel.stop() } }
         .alert("Error", isPresented: Binding(
             get:  { viewModel.errorMessage != nil },
             set:  { if !$0 { viewModel.errorMessage = nil } }

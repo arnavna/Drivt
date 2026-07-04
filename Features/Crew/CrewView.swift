@@ -51,7 +51,8 @@ struct CrewView: View {
         .navigationTitle("Crew")
         .navigationBarTitleDisplayMode(.large)
         .toolbarColorScheme(.dark, for: .navigationBar)
-        .task { await viewModel.load() }
+        .task { await viewModel.start() }
+        .onDisappear { Task { await viewModel.stop() } }
         .alert("Error", isPresented: Binding(
             get:  { viewModel.errorMessage != nil },
             set:  { if !$0 { viewModel.errorMessage = nil } }

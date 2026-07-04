@@ -85,6 +85,30 @@ struct ChallengeService {
         )
     }
 
+    // MARK: - Realtime
+
+    /// Creates a configured (but not yet subscribed) channel that calls `onChange`
+    /// whenever a car_spots row is inserted for `challengeID` — i.e., any player
+    /// makes a valid submission for the active challenge.
+    /// Progress and leaderboard should be re-fetched inside `onChange` so scores
+    /// always come from the database.
+    ///
+    /// Caller must:
+    ///   1. `await channel.subscribe()` to start receiving events.
+    ///   2. `await supabase.removeChannel(channel)` when done.
+    func makeSpotsChannel(
+        challengeID: UUID,
+        onChange: @escaping @Sendable () -> Void
+    ) -> RealtimeChannelV2 {
+        let id = challengeID.uuidString.lowercased()
+        let channel = supabase.channel("car-spots-challenge-\(id)")
+        channel.onPostgresChange(
+            InsertAction.self, schema: "public", table: "car_spots",
+            filter: "challenge_id=eq.\(id)"
+        ) { _ in onChange() }
+        return channel
+    }
+
     // MARK: - Write
 
     /// Inserts a car_spots row linked to `challengeID`.
