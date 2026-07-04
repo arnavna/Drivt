@@ -17,16 +17,17 @@ private extension Profile {
 
 struct CrewView: View {
     @StateObject private var viewModel = CrewViewModel()
+    @EnvironmentObject private var auth: AuthService
+    @State private var showingRequests = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
 
                 if !viewModel.incomingRequests.isEmpty {
-                    IncomingRequestsSection(
-                        requests:  viewModel.incomingRequests,
-                        onAccept:  { r in Task { await viewModel.acceptRequest(r) } },
-                        onDecline: { r in Task { await viewModel.declineRequest(r) } }
+                    RequestsBadgeButton(
+                        count:  viewModel.incomingRequests.count,
+                        action: { showingRequests = true }
                     )
                 }
 
@@ -36,6 +37,7 @@ struct CrewView: View {
                     isLoading:      viewModel.isLoading,
                     contacts:       viewModel.contactSuggestions,
                     contactsStatus: viewModel.contactsStatus,
+                    referrerID:     auth.currentUserID,
                     onInvite:       { p in Task { await viewModel.sendFriendRequest(to: p) } },
                     onRequestContacts: { Task { await viewModel.requestContactsAccess() } }
                 )
@@ -52,6 +54,10 @@ struct CrewView: View {
         .navigationBarTitleDisplayMode(.large)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .task { await viewModel.load() }
+        .sheet(isPresented: $showingRequests) {
+            RequestsView()
+                .onDisappear { Task { await viewModel.load() } }
+        }
         .alert("Error", isPresented: Binding(
             get:  { viewModel.errorMessage != nil },
             set:  { if !$0 { viewModel.errorMessage = nil } }
@@ -74,89 +80,44 @@ private struct SectionHeader: View {
     }
 }
 
-// MARK: - Incoming Requests
+// MARK: - Requests badge (opens the full Requests screen)
 
-private struct IncomingRequestsSection: View {
-    let requests:  [IncomingRequest]
-    let onAccept:  (IncomingRequest) -> Void
-    let onDecline: (IncomingRequest) -> Void
+private struct RequestsBadgeButton: View {
+    let count:  Int
+    let action: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                SectionHeader(title: "Friend Requests")
-                Text("\(requests.count)")
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: "person.crop.circle.badge.exclamationmark")
+                    .font(.system(.headline))
+                    .foregroundColor(AppColor.brakeOrange)
+
+                Text("Friend Requests")
+                    .font(.system(.subheadline, weight: .semibold))
+                    .foregroundColor(AppColor.textMain)
+
+                Spacer()
+
+                Text("\(count)")
                     .font(.system(.caption, weight: .semibold))
                     .foregroundColor(AppColor.brakeOrange)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
                     .background(AppColor.brakeOrange.opacity(0.15))
                     .clipShape(Capsule())
-            }
 
-            VStack(spacing: 0) {
-                ForEach(Array(requests.enumerated()), id: \.element.id) { index, req in
-                    IncomingRequestRow(
-                        request:   req,
-                        onAccept:  { onAccept(req) },
-                        onDecline: { onDecline(req) }
-                    )
-                    if index < requests.count - 1 {
-                        Divider().background(AppColor.border).padding(.leading, 54)
-                    }
-                }
+                Image(systemName: "chevron.right")
+                    .font(.system(.caption, weight: .medium))
+                    .foregroundColor(AppColor.textFaint)
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
             .background(AppColor.surface)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
         }
-    }
-}
-
-private struct IncomingRequestRow: View {
-    let request:   IncomingRequest
-    let onAccept:  () -> Void
-    let onDecline: () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(AppColor.raised).frame(width: 38, height: 38)
-                Text(request.requester.initials)
-                    .font(.system(.subheadline, weight: .semibold))
-                    .foregroundColor(AppColor.textMuted)
-            }
-
-            Text(request.requester.label)
-                .font(.system(.subheadline, weight: .semibold))
-                .foregroundColor(AppColor.textMain)
-
-            Spacer()
-
-            HStack(spacing: 8) {
-                Button(action: onDecline) {
-                    Text("Decline")
-                        .font(.system(.caption, weight: .semibold))
-                        .foregroundColor(AppColor.textMuted)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(AppColor.raised)
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(AppColor.border, lineWidth: 1))
-                }
-                Button(action: onAccept) {
-                    Text("Accept")
-                        .font(.system(.caption, weight: .semibold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(AppColor.successGreen)
-                        .clipShape(Capsule())
-                }
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
+        .buttonStyle(.plain)
     }
 }
 
@@ -168,6 +129,7 @@ private struct InviteFriendsSection: View {
     let isLoading:         Bool
     let contacts:          [ContactSuggestion]
     let contactsStatus:    CNAuthorizationStatus
+    let referrerID:        UUID?
     let onInvite:          (Profile) -> Void
     let onRequestContacts: () -> Void
 
@@ -176,9 +138,17 @@ private struct InviteFriendsSection: View {
             HStack {
                 SectionHeader(title: "Invite Friends")
                 Spacer()
-                Button("See All") {}
-                    .font(.system(.subheadline))
-                    .foregroundColor(AppColor.textMuted)
+                if let referrerID {
+                    // Share the https link — it's the only form Messages/Mail
+                    // etc. render as tappable; apex:// alone wouldn't be.
+                    // Once Associated Domains + AASA are set up for real, this
+                    // same link opens the app directly as a universal link.
+                    ShareLink(item: ReferralService.inviteLinkHTTPSFallback(referrerID: referrerID)) {
+                        Label("Invite", systemImage: "square.and.arrow.up")
+                            .font(.system(.subheadline, weight: .medium))
+                            .foregroundColor(AppColor.brakeOrange)
+                    }
+                }
             }
 
             if isLoading && friends.isEmpty && contacts.isEmpty {

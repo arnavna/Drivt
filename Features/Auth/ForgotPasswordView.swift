@@ -1,34 +1,29 @@
 import SwiftUI
 
-/// Password reset via emailed code (no deep-link handling needed): request a
-/// code, verify it, then set a new password. Night Drive themed, pushed from
-/// PasswordView.
+/// Password reset via emailed link: request a link, then wait for the user to
+/// tap it — the app's `.onOpenURL` (AuthService.handlePasswordRecoveryLink)
+/// catches the redirect and RootView swaps to ResetPasswordView from there.
+/// Night Drive themed, pushed from SignInView.
 struct ForgotPasswordView: View {
     let email: String
 
     @EnvironmentObject private var auth: AuthService
 
-    @State private var stage: Stage = .requestCode
-    @State private var code = ""
-    @State private var newPassword = ""
-    @State private var confirmPassword = ""
     @State private var isSubmitting = false
+    @State private var linkSent = false
     @State private var errorMessage: String?
-
-    private enum Stage {
-        case requestCode
-        case enterCodeAndPassword
-    }
 
     var body: some View {
         VStack(spacing: 24) {
             header
 
-            switch stage {
-            case .requestCode:
-                requestCodeForm
-            case .enterCodeAndPassword:
-                resetForm
+            if linkSent {
+                Text("We've sent a password reset link to your email. Please click the link in your email to reset your password.")
+                    .font(.subheadline)
+                    .foregroundColor(AppColor.textMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                requestLinkForm
             }
 
             Spacer()
@@ -62,18 +57,18 @@ struct ForgotPasswordView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var requestCodeForm: some View {
+    private var requestLinkForm: some View {
         VStack(spacing: 24) {
-            Text("We'll email you a 6-digit code.")
+            Text("We'll email you a link to reset your password.")
                 .font(.subheadline)
                 .foregroundColor(AppColor.textMuted)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            Button(action: requestCode) {
+            Button(action: sendLink) {
                 if isSubmitting {
                     ProgressView().tint(AppColor.textMain)
                 } else {
-                    Text("Send Code")
+                    Text("Send Reset Link")
                         .fontWeight(.semibold)
                 }
             }
@@ -86,85 +81,13 @@ struct ForgotPasswordView: View {
         }
     }
 
-    private var resetForm: some View {
-        VStack(spacing: 12) {
-            Text("Enter the code we sent to \(email) and choose a new password.")
-                .font(.subheadline)
-                .foregroundColor(AppColor.textMuted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            AuthTextField(
-                placeholder: "6-digit code",
-                text: $code,
-                keyboardType: .numberPad
-            )
-            AuthTextField(
-                placeholder: "New password",
-                text: $newPassword,
-                isSecure: true,
-                textContentType: .newPassword
-            )
-            AuthTextField(
-                placeholder: "Confirm new password",
-                text: $confirmPassword,
-                isSecure: true,
-                textContentType: .newPassword
-            )
-
-            Button(action: resetPassword) {
-                if isSubmitting {
-                    ProgressView().tint(AppColor.textMain)
-                } else {
-                    Text("Reset Password")
-                        .fontWeight(.semibold)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .background(AppColor.brakeOrange)
-            .foregroundColor(AppColor.textMain)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .disabled(!canResetPassword || isSubmitting)
-            .opacity(canResetPassword ? 1 : 0.5)
-
-            Button("Didn't get a code? Send again") {
-                requestCode()
-            }
-            .font(.footnote)
-            .foregroundColor(AppColor.brakeOrange)
-        }
-    }
-
-    private var canResetPassword: Bool {
-        !code.isEmpty && !newPassword.isEmpty && newPassword == confirmPassword
-    }
-
-    private func requestCode() {
+    private func sendLink() {
         Task {
             isSubmitting = true
             defer { isSubmitting = false }
             do {
                 try await auth.requestPasswordReset(email: email)
-                stage = .enterCodeAndPassword
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-        }
-    }
-
-    private func resetPassword() {
-        Task {
-            isSubmitting = true
-            defer { isSubmitting = false }
-            do {
-                guard newPassword == confirmPassword else {
-                    errorMessage = "Passwords don't match."
-                    return
-                }
-                try await auth.verifyPasswordResetCode(email: email, code: code)
-                try await auth.updatePassword(newPassword)
-                // RootView drops `isRecoveringPassword` and routes into
-                // onboarding/tabs via the published session.
+                linkSent = true
             } catch {
                 errorMessage = error.localizedDescription
             }

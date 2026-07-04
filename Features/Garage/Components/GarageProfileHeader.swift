@@ -10,6 +10,8 @@ struct GarageProfileHeader: View {
     let email: String?
     let onLogout: () -> Void
 
+    @State private var remindersEnabled = ReminderService.isEnabled
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 14) {
@@ -40,6 +42,16 @@ struct GarageProfileHeader: View {
                         .cornerRadius(6)
                         .overlay(RoundedRectangle(cornerRadius: 6).stroke(GAC.border, lineWidth: 1))
                 }
+            }
+
+            Toggle(isOn: $remindersEnabled) {
+                Text("Daily reminder")
+                    .font(.caption.weight(.medium))
+                    .foregroundColor(GAC.textMuted)
+            }
+            .tint(GAC.textMain)
+            .onChange(of: remindersEnabled) { _, newValue in
+                ReminderService.isEnabled = newValue
             }
 
             Button(action: onLogout) {

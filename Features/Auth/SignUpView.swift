@@ -1,17 +1,18 @@
 import SwiftUI
+import Auth
 
-/// Password creation for a brand-new email. Night Drive themed, pushed from
-/// EmailEntryView once `email_exists` returns false.
+/// Create-account screen: Email, Password, Confirm Password. Night Drive
+/// themed, pushed from WelcomeView.
 struct SignUpView: View {
-    let email: String
+    @Binding var path: [AuthRoute]
 
     @EnvironmentObject private var auth: AuthService
 
+    @State private var email = ""
     @State private var password = ""
     @State private var confirmPassword = ""
     @State private var isSubmitting = false
     @State private var errorMessage: String?
-    @State private var confirmationRequired = false
 
     var body: some View {
         VStack(spacing: 24) {
@@ -19,49 +20,44 @@ struct SignUpView: View {
                 Text("Create your account")
                     .font(.system(size: 28, weight: .semibold, design: .rounded))
                     .foregroundColor(AppColor.textMain)
-
-                Text(email)
-                    .font(.subheadline)
-                    .foregroundColor(AppColor.textMuted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if confirmationRequired {
-                Text("Check \(email) to confirm your account, then come back and sign in.")
-                    .font(.subheadline)
-                    .foregroundColor(AppColor.successGreen)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                VStack(spacing: 12) {
-                    AuthTextField(
-                        placeholder: "Password",
-                        text: $password,
-                        isSecure: true,
-                        textContentType: .newPassword
-                    )
-                    AuthTextField(
-                        placeholder: "Confirm password",
-                        text: $confirmPassword,
-                        isSecure: true,
-                        textContentType: .newPassword
-                    )
-                }
-
-                Button(action: signUp) {
-                    if isSubmitting {
-                        ProgressView().tint(AppColor.textMain)
-                    } else {
-                        Text("Sign Up")
-                            .fontWeight(.semibold)
-                    }
-                }
-                .frame(height: 48)
-                .background(AppColor.brakeOrange)
-                .foregroundColor(AppColor.textMain)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .disabled(!canSubmit || isSubmitting)
-                .opacity(canSubmit ? 1 : 0.5)
+            VStack(spacing: 12) {
+                AuthTextField(
+                    placeholder: "Email",
+                    text: $email,
+                    keyboardType: .emailAddress,
+                    textContentType: .username
+                )
+                AuthTextField(
+                    placeholder: "Password",
+                    text: $password,
+                    isSecure: true,
+                    textContentType: .newPassword
+                )
+                AuthTextField(
+                    placeholder: "Confirm password",
+                    text: $confirmPassword,
+                    isSecure: true,
+                    textContentType: .newPassword
+                )
             }
+
+            Button(action: signUp) {
+                if isSubmitting {
+                    ProgressView().tint(AppColor.textMain)
+                } else {
+                    Text("Sign Up")
+                        .fontWeight(.semibold)
+                }
+            }
+            .frame(height: 48)
+            .background(AppColor.brakeOrange)
+            .foregroundColor(AppColor.textMain)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .disabled(!canSubmit || isSubmitting)
+            .opacity(canSubmit ? 1 : 0.5)
 
             Spacer()
         }
@@ -81,8 +77,12 @@ struct SignUpView: View {
         }
     }
 
+    private var normalizedEmail: String {
+        email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
     private var canSubmit: Bool {
-        !password.isEmpty && password == confirmPassword
+        !normalizedEmail.isEmpty && !password.isEmpty && password == confirmPassword
     }
 
     private func signUp() {
@@ -94,12 +94,27 @@ struct SignUpView: View {
                     errorMessage = "Passwords don't match."
                     return
                 }
-                switch try await auth.signUp(email: email, password: password) {
+                switch try await auth.signUp(email: normalizedEmail, password: password) {
                 case .signedIn:
                     // RootView swaps to OnboardingView via the published session.
                     break
                 case .confirmationRequired:
-                    confirmationRequired = true
+                    // Push the OTP screen — the account isn't active until the
+                    // emailed code is verified, so it can't reach Home yet.
+                    path.append(.verifyEmail(normalizedEmail))
+                case .emailInUse:
+                    // No confirmation email was sent for this — Supabase
+                    // silently no-ops signUp for an already-registered
+                    // address instead of erroring, so this is the only
+                    // signal we get. Surface it instead of leaving the user
+                    // waiting on a code that's never coming.
+                    errorMessage = "An account with this email already exists. Please sign in instead."
+                }
+            } catch let error as AuthError {
+                if case .api(_, let errorCode, _, _) = error, errorCode == .emailExists {
+                    errorMessage = "This email is already registered. Please sign in instead."
+                } else {
+                    errorMessage = error.localizedDescription
                 }
             } catch {
                 errorMessage = error.localizedDescription

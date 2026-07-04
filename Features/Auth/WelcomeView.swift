@@ -2,15 +2,18 @@ import SwiftUI
 import GoogleSignIn
 import GoogleSignInSwift
 
-/// Signed-out screen: app name + Sign in with Google. Night Drive themed.
-struct LoginView: View {
+/// Signed-out landing screen: Create Account, Sign In, and Continue with
+/// Google, each a clearly separate path (no shared "smart email" funnel).
+/// Night Drive themed. Hosts the auth flow's single NavigationStack.
+struct WelcomeView: View {
     @EnvironmentObject private var auth: AuthService
 
     @State private var isSigningIn = false
     @State private var errorMessage: String?
+    @State private var path: [AuthRoute] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             VStack(spacing: 32) {
                 Spacer()
 
@@ -37,7 +40,7 @@ struct LoginView: View {
                             GoogleSignInButton(
                                 scheme: .dark,
                                 style: .wide,
-                                action: signIn
+                                action: signInWithGoogle
                             )
                             .frame(height: 48)
 
@@ -49,17 +52,22 @@ struct LoginView: View {
                                 Rectangle().fill(AppColor.border).frame(height: 1)
                             }
 
-                            NavigationLink("Continue with email") {
-                                EmailEntryView()
-                            }
-                            .frame(height: 48)
-                            .background(AppColor.surface)
-                            .foregroundColor(AppColor.textMain)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .stroke(AppColor.border, lineWidth: 1)
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            NavigationLink("Create Account", value: AuthRoute.signUp)
+                                .frame(height: 48)
+                                .background(AppColor.brakeOrange)
+                                .foregroundColor(AppColor.textMain)
+                                .fontWeight(.semibold)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                            NavigationLink("Sign In", value: AuthRoute.signIn)
+                                .frame(height: 48)
+                                .background(AppColor.surface)
+                                .foregroundColor(AppColor.textMain)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .stroke(AppColor.border, lineWidth: 1)
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
                         }
                     }
                 }
@@ -79,11 +87,23 @@ struct LoginView: View {
             } message: {
                 Text(errorMessage ?? "")
             }
+            .navigationDestination(for: AuthRoute.self) { route in
+                switch route {
+                case .signUp:
+                    SignUpView(path: $path)
+                case .signIn:
+                    SignInView(path: $path)
+                case .verifyEmail(let email):
+                    EmailVerificationView(email: email)
+                case .forgotPassword(let email):
+                    ForgotPasswordView(email: email)
+                }
+            }
         }
         .tint(AppColor.brakeOrange)
     }
 
-    private func signIn() {
+    private func signInWithGoogle() {
         Task {
             isSigningIn = true
             defer { isSigningIn = false }
