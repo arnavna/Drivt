@@ -1,61 +1,94 @@
 import SwiftUI
+import Supabase
 
 struct GamesView: View {
     @StateObject private var viewModel = ChallengeViewModel()
+    @StateObject private var gamesViewModel = GamesViewModel()
+
+    @State private var isShowingStartGame = false
+    @State private var navigationPath = NavigationPath()
+    @State private var currentUserID: UUID?
 
     var body: some View {
-        ZStack {
-            GC.bg.ignoresSafeArea()
+        NavigationStack(path: $navigationPath) {
+            ZStack {
+                GC.bg.ignoresSafeArea()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
 
-                    // Header
-                    HStack {
-                        Text("Games")
-                            .font(.title2.bold())
-                            .foregroundColor(GC.textMain)
-                        Spacer()
-                        HStack(spacing: 14) {
-                            Image(systemName: "bell")
-                                .font(.system(size: 17))
-                                .foregroundColor(GC.textMuted)
-                            Circle()
-                                .fill(GC.raised)
-                                .frame(width: 30, height: 30)
-                                .overlay(
-                                    Text("AN")
-                                        .font(.caption2.bold())
-                                        .foregroundColor(GC.textMain)
-                                )
-                                .overlay(
-                                    Circle().stroke(GC.border, lineWidth: 1)
-                                )
+                        // Header
+                        HStack {
+                            Text("Games")
+                                .font(.title2.bold())
+                                .foregroundColor(GC.textMain)
+                            Spacer()
+                            HStack(spacing: 14) {
+                                Image(systemName: "bell")
+                                    .font(.system(size: 17))
+                                    .foregroundColor(GC.textMuted)
+                                Circle()
+                                    .fill(GC.raised)
+                                    .frame(width: 30, height: 30)
+                                    .overlay(
+                                        Text("AN")
+                                            .font(.caption2.bold())
+                                            .foregroundColor(GC.textMain)
+                                    )
+                                    .overlay(
+                                        Circle().stroke(GC.border, lineWidth: 1)
+                                    )
+                            }
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 6)
+
+                        // Real Spot Race games this user is playing.
+                        if !gamesViewModel.activeGames.isEmpty {
+                            yourGamesSection
+                                .padding(.horizontal, 16)
+                        }
+
+                        // Active challenge section (older weekly-challenge system).
+                        nowPlayingSection
+                            .padding(.horizontal, 16)
+
+                        // Leaderboard — real data for the featured Spot Race
+                        // game if one exists, otherwise the placeholder.
+                        LeaderboardCard(
+                            entries: gamesViewModel.featuredGame != nil
+                                ? gamesViewModel.asLeaderboardEntries(currentUserID: currentUserID)
+                                : GamesMockData.leaderboard,
+                            group: gamesViewModel.featuredGame?.title ?? "All Players"
+                        )
+                        .padding(.horizontal, 16)
+
+                        StartGameSection(options: GamesMockData.gameOptions) { option in
+                            guard option.name == "Spot Race" else { return }
+                            isShowingStartGame = true
+                        }
+                        .padding(.horizontal, 16)
+
+                        Spacer(minLength: 40)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 6)
-
-                    // Active challenge section
-                    nowPlayingSection
-                        .padding(.horizontal, 16)
-
-                    // Leaderboard — still static (real-time not in scope yet)
-                    LeaderboardCard(
-                        entries: GamesMockData.leaderboard,
-                        group: "All Players"
-                    )
-                    .padding(.horizontal, 16)
-
-                    StartGameSection(options: GamesMockData.gameOptions)
-                        .padding(.horizontal, 16)
-
-                    Spacer(minLength: 40)
+                    .padding(.vertical, 8)
                 }
-                .padding(.vertical, 8)
+            }
+            .navigationDestination(for: UUID.self) { gameID in
+                ActiveGameView(gameID: gameID)
             }
         }
-        .task { await viewModel.loadActiveChallenge() }
+        .task {
+            currentUserID = try? await supabase.auth.session.user.id
+            await viewModel.loadActiveChallenge()
+            await gamesViewModel.load()
+        }
+        .sheet(isPresented: $isShowingStartGame) {
+            StartGameFlowView { game in
+                Task { await gamesViewModel.load() }
+                navigationPath.append(game.id)
+            }
+        }
         .alert("Error", isPresented: Binding(
             get:  { viewModel.errorMessage != nil },
             set:  { if !$0 { viewModel.errorMessage = nil } }
@@ -63,6 +96,43 @@ struct GamesView: View {
             Button("OK", role: .cancel) { viewModel.errorMessage = nil }
         } message: {
             Text(viewModel.errorMessage ?? "")
+        }
+    }
+
+    private var yourGamesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Your Spot Race games")
+                .font(.subheadline.bold())
+                .foregroundColor(GC.textMain)
+
+            ForEach(gamesViewModel.activeGames) { game in
+                NavigationLink(value: game.id) {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(game.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(GC.textMain)
+                            Text(game.winConditionTargetLabel)
+                                .font(.caption)
+                                .foregroundColor(GC.textMuted)
+                        }
+                        Spacer()
+                        if let timeRemainingLabel = game.timeRemainingLabel {
+                            Text(timeRemainingLabel)
+                                .font(.caption.weight(.medium))
+                                .foregroundColor(GC.amber)
+                        }
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(GC.textFaint)
+                    }
+                    .padding(14)
+                    .background(GC.raised)
+                    .cornerRadius(12)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 

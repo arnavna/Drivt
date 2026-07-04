@@ -60,6 +60,10 @@ struct GameOption {
     let name: String
     let description: String
     let metadata: String
+    /// Only "Spot Race" is real for v1 — the other two stay visible (not
+    /// deleted, to avoid restructuring this section) but disabled, so
+    /// they don't read as broken/tappable-but-does-nothing.
+    var isComingSoon: Bool = false
 }
 
 // MARK: - Mock data
@@ -90,19 +94,21 @@ enum GamesMockData {
 
     static let gameOptions: [GameOption] = [
         .init(
-            name: "Car Spotting",
-            description: "Most cars spotted before the timer runs out.",
-            metadata: "Timed · group game"
+            name: "Spot Race",
+            description: "Race friends to points, a rarity tier, or a specific car.",
+            metadata: "Timed or first-to · private game"
         ),
         .init(
             name: "Territory Capture",
             description: "Claim roads by driving through them.",
-            metadata: "Multi-day · group game"
+            metadata: "Coming soon",
+            isComingSoon: true
         ),
         .init(
             name: "Spot Bingo",
             description: "Fill a board with car types you spot.",
-            metadata: "Casual · open-ended"
+            metadata: "Coming soon",
+            isComingSoon: true
         ),
     ]
 }

@@ -1,0 +1,207 @@
+import Foundation
+
+/// Free-text on the `games` table (not a hardcoded single-value check) so
+/// future game types don't need a migration to add — v1 only ever
+/// creates `.spotRace`.
+enum GameType: String, Codable, Sendable, Equatable {
+    case spotRace = "spot_race"
+}
+
+/// How a `Game` is won. Each case requires its own configuration on the
+/// `games` row (enforced by a check constraint per case in the migration)
+/// — see `Game.targetPoints`/`targetRarityTier`/`targetCarMake`+`targetCarModel`/`endsAt`.
+enum GameWinCondition: String, Codable, Sendable, CaseIterable, Equatable {
+    case mostPointsByEndTime = "most_points_by_end_time"
+    case firstToPoints       = "first_to_points"
+    case firstToRarity       = "first_to_rarity"
+    case firstToSpecificCar  = "first_to_specific_car"
+
+    var displayName: String {
+        switch self {
+        case .mostPointsByEndTime: return "Most points by end time"
+        case .firstToPoints:       return "First to reach a point target"
+        case .firstToRarity:       return "First to spot a rarity tier"
+        case .firstToSpecificCar:  return "First to spot a specific car"
+        }
+    }
+
+    var shortDescription: String {
+        switch self {
+        case .mostPointsByEndTime: return "Highest score when time runs out wins."
+        case .firstToPoints:       return "First player to hit the target score wins."
+        case .firstToRarity:       return "First verified spot at or above the target rarity wins."
+        case .firstToSpecificCar:  return "First verified spot of the target car wins."
+        }
+    }
+}
+
+enum GameStatus: String, Codable, Sendable, Equatable {
+    case active
+    case completed
+    case cancelled
+}
+
+/// Only value for now — private games only, per product decision. The
+/// column exists so a real "public games" mode doesn't need a schema
+/// change later.
+enum GameVisibility: String, Codable, Sendable, Equatable {
+    case `private`
+}
+
+/// A row in `games`. Which of `endsAt`/`targetPoints`/`targetRarityTier`/
+/// (`targetCarMake` + `targetCarModel`) is populated depends on
+/// `winCondition` — see the check constraints in the games migration.
+struct Game: Codable, Identifiable, Sendable, Equatable {
+    let id: UUID
+    let creatorID: UUID
+    var groupID: UUID?
+    var title: String
+    var gameType: GameType
+    var winCondition: GameWinCondition
+    var status: GameStatus
+    var visibility: GameVisibility
+    let startsAt: Date
+    var endsAt: Date?
+    var targetPoints: Int?
+    var targetRarityTier: RarityTier?
+    var targetCarMake: String?
+    var targetCarModel: String?
+    var winnerUserID: UUID?
+    var completedAt: Date?
+    let createdAt: Date
+    var updatedAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case creatorID   = "creator_id"
+        case groupID     = "group_id"
+        case title
+        case gameType    = "game_type"
+        case winCondition = "win_condition"
+        case status
+        case visibility
+        case startsAt    = "starts_at"
+        case endsAt      = "ends_at"
+        case targetPoints = "target_points"
+        case targetRarityTier = "target_rarity_tier"
+        case targetCarMake  = "target_car_make"
+        case targetCarModel = "target_car_model"
+        case winnerUserID = "winner_user_id"
+        case completedAt = "completed_at"
+        case createdAt   = "created_at"
+        case updatedAt   = "updated_at"
+    }
+
+    var isActive: Bool { status == .active }
+
+    /// A short label describing the win condition's specific target, for
+    /// display on the config summary / active game screen.
+    var winConditionTargetLabel: String {
+        switch winCondition {
+        case .mostPointsByEndTime:
+            return "Ends " + (endsAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "—")
+        case .firstToPoints:
+            return "First to \(targetPoints ?? 0) pts"
+        case .firstToRarity:
+            let tierName = targetRarityTier?.rawValue.capitalized ?? "—"
+            return "First to spot \(tierName) or higher"
+        case .firstToSpecificCar:
+            return "First to spot a \(targetCarMake ?? "") \(targetCarModel ?? "")"
+        }
+    }
+
+    /// `nil` for non-timed win conditions. Negative once time is up —
+    /// callers should treat `<= 0` the same as "time's up."
+    var timeRemaining: TimeInterval? {
+        guard let endsAt else { return nil }
+        return endsAt.timeIntervalSinceNow
+    }
+
+    var timeRemainingLabel: String? {
+        guard let timeRemaining else { return nil }
+        if timeRemaining <= 0 { return "Ended" }
+        let totalMinutes = Int(timeRemaining / 60)
+        let days = totalMinutes / (60 * 24)
+        let hours = (totalMinutes % (60 * 24)) / 60
+        let minutes = totalMinutes % 60
+        if days > 0 { return "\(days)d \(hours)h" }
+        if hours > 0 { return "\(hours)h \(minutes)m" }
+        return "\(minutes)m"
+    }
+}
+
+/// A row from the `game_leaderboard` view — every participant, with their
+/// aggregate qualifying points for this game (0 if they haven't scored
+/// yet, since the view is driven off participants, not entries).
+struct GameLeaderboardEntry: Codable, Sendable, Equatable, Identifiable {
+    let gameID: UUID
+    let userID: UUID
+    var displayName: String?
+    var username: String?
+    var participantStatus: GameParticipantStatus
+    var joinedAt: Date?
+    var totalPoints: Int
+    var qualifyingSpotCount: Int
+    var lastQualifyingSpotAt: Date?
+
+    var id: UUID { userID }
+
+    var displayLabel: String { displayName ?? username ?? "Player" }
+
+    enum CodingKeys: String, CodingKey {
+        case gameID = "game_id"
+        case userID = "user_id"
+        case displayName = "display_name"
+        case username
+        case participantStatus = "participant_status"
+        case joinedAt = "joined_at"
+        case totalPoints = "total_points"
+        case qualifyingSpotCount = "qualifying_spot_count"
+        case lastQualifyingSpotAt = "last_qualifying_spot_at"
+    }
+}
+
+/// A row from the `game_qualifying_spots` view — a qualifying spot with
+/// enough detail (make/model/year/image/location/spotter) to render a
+/// feed row. Sorting this list by `pointsCounted` client-side doubles as
+/// "top spots" — no separate query needed.
+struct GameQualifyingSpot: Codable, Sendable, Equatable, Identifiable {
+    let entryID: UUID
+    let gameID: UUID
+    let spotID: UUID
+    let userID: UUID
+    var pointsCounted: Int
+    var qualifiesForWinCondition: Bool
+    let createdAt: Date
+    var make: String
+    var model: String
+    var year: Int?
+    var imageURL: String?
+    var locationLabel: String?
+    var displayName: String?
+    var username: String?
+
+    var id: UUID { entryID }
+
+    var spotterLabel: String { displayName ?? username ?? "Someone" }
+
+    var displayTitle: String {
+        if let year { return "\(year) \(make) \(model)" }
+        return "\(make) \(model)"
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case entryID = "entry_id"
+        case gameID = "game_id"
+        case spotID = "spot_id"
+        case userID = "user_id"
+        case pointsCounted = "points_counted"
+        case qualifiesForWinCondition = "qualifies_for_win_condition"
+        case createdAt = "created_at"
+        case make, model, year
+        case imageURL = "image_url"
+        case locationLabel = "location_label"
+        case displayName = "display_name"
+        case username
+    }
+}
