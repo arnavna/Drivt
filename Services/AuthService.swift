@@ -15,6 +15,13 @@ final class AuthService: ObservableObject {
     /// Kept in sync with Supabase via the `authStateChanges` listener below.
     @Published private(set) var session: Session?
 
+    /// True from the moment a password-reset code is verified until the new
+    /// password is saved (or the attempt fails). `verifyOTP` establishes a real
+    /// session — which would otherwise make RootView treat the user as fully
+    /// signed in and route away mid-reset — so RootView checks this flag to
+    /// stay on the auth flow until the password is actually updated.
+    @Published private(set) var isRecoveringPassword = false
+
     /// The signed-in user's id, convenient for building storage paths / queries.
     var currentUserID: UUID? { session?.user.id }
 
@@ -49,7 +56,7 @@ final class AuthService: ObservableObject {
         let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter)
 
         guard let idToken = result.user.idToken?.tokenString else {
-            throw AuthError.missingIDToken
+            throw AppAuthError.missingIDToken
         }
         let accessToken = result.user.accessToken.tokenString
 
@@ -63,6 +70,79 @@ final class AuthService: ObservableObject {
             )
         )
         // `session` updates via the authStateChanges listener.
+    }
+
+    // MARK: - Email-first entry
+
+    /// Whether an account already exists for this email, via the `email_exists`
+    /// RPC (SECURITY DEFINER over `auth.users`, granted to `anon`) — lets the
+    /// signed-out entry screen branch to sign-in vs sign-up without exposing
+    /// `auth.users` directly.
+    func emailExists(_ email: String) async throws -> Bool {
+        try await supabase
+            .rpc("email_exists", params: ["p_email": email])
+            .execute()
+            .value
+    }
+
+    // MARK: - Email / password
+
+    /// The result of `signUp`: Supabase either returns a session right away,
+    /// or — when the project requires email confirmation — just creates the
+    /// user and returns no session, which callers must show, not ignore.
+    enum SignUpOutcome {
+        case signedIn
+        case confirmationRequired
+    }
+
+    /// Creates a new account with email + password. The DB trigger creates the
+    /// profile row on first sign-in, same as the Google flow, so we never insert
+    /// into `profiles` here.
+    func signUp(email: String, password: String) async throws -> SignUpOutcome {
+        let response = try await supabase.auth.signUp(email: email, password: password)
+        switch response {
+        case .session:
+            return .signedIn
+        case .user:
+            return .confirmationRequired
+        }
+        // `session` updates via the authStateChanges listener when a session comes back.
+    }
+
+    /// Signs in an existing user with email + password.
+    func signIn(email: String, password: String) async throws {
+        try await supabase.auth.signIn(email: email, password: password)
+        // `session` updates via the authStateChanges listener.
+    }
+
+    // MARK: - Password reset (OTP code, not deep link)
+
+    /// Emails a 6-digit recovery code to the given address.
+    func requestPasswordReset(email: String) async throws {
+        try await supabase.auth.resetPasswordForEmail(email)
+    }
+
+    /// Exchanges the emailed code for a session. This does sign the user in
+    /// (that's how Supabase authorizes the follow-up password change), which is
+    /// why `isRecoveringPassword` flips on here — cleared once `updatePassword`
+    /// finishes or this attempt fails.
+    func verifyPasswordResetCode(email: String, code: String) async throws {
+        isRecoveringPassword = true
+        do {
+            let response = try await supabase.auth.verifyOTP(email: email, token: code, type: .recovery)
+            guard case .session = response else {
+                throw AppAuthError.missingSession
+            }
+        } catch {
+            isRecoveringPassword = false
+            throw error
+        }
+    }
+
+    /// Sets a new password for the user authorized by `verifyPasswordResetCode`.
+    func updatePassword(_ newPassword: String) async throws {
+        defer { isRecoveringPassword = false }
+        try await supabase.auth.update(user: UserAttributes(password: newPassword))
     }
 
     // MARK: - Sign out
@@ -81,7 +161,7 @@ final class AuthService: ObservableObject {
                 .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene,
             let root = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController
         else {
-            throw AuthError.noPresenter
+            throw AppAuthError.noPresenter
         }
 
         var top = root
@@ -92,14 +172,16 @@ final class AuthService: ObservableObject {
     }
 }
 
-enum AuthError: LocalizedError {
+enum AppAuthError: LocalizedError {
     case noPresenter
     case missingIDToken
+    case missingSession
 
     var errorDescription: String? {
         switch self {
         case .noPresenter:    return "Couldn't find a window to present sign in."
         case .missingIDToken: return "Google didn't return an ID token."
+        case .missingSession: return "That code didn't check out. Request a new one and try again."
         }
     }
 }

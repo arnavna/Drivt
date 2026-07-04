@@ -49,12 +49,8 @@ during weekly challenges, add friends, and see a live activity feed.
 - RLS gotcha: a table with RLS enabled but no policy rejects everything. Any NEW table
   needs its policies added in the same migration.
 
-## Ownership (stay in your lane)
-- **Person 1 — Backend & Auth:** Supabase setup, `schema.sql`, RLS/storage rules,
-  `SupabaseClient.swift`, `AuthService`, `UserService`.
-- **Person 2 — Garage & Spotting:** garage CRUD, camera, image upload, spot flow,
-  writing `activities` rows when a car is spotted/added.
-- **Person 3 — Social & Games:** friends/requests, the home feed (reads `activities`),
-  weekly challenge, leaderboard, realtime.
-
-When asked to build in one person's area, do not generate files from another's.
+## Working agreement
+- Before editing, read the relevant files, report findings + a short plan, and wait for my OK.
+- Implement ONE step at a time; stop after each for review. No multi-file dumps.
+- Any new table ships with its RLS policies in the same migration.
+- When asked to build in one person's area, do not generate files from another's.

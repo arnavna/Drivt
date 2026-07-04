@@ -1,6 +1,5 @@
 import Foundation
 import Supabase
-import UIKit
 
 /// A row in `profiles`. Column names match the schema exactly (snake_case),
 /// mapped to Swift camelCase via CodingKeys.
@@ -68,20 +67,50 @@ final class UserService {
             .value
     }
 
+    // MARK: - Username
+
+    /// Whether `username` is free to take (case-sensitive exact match), ignoring
+    /// the current user's own row so re-saving the same username doesn't fail.
+    func isUsernameAvailable(_ username: String) async throws -> Bool {
+        let userID = try await requireUserID()
+        let response = try await supabase
+            .from("profiles")
+            .select("id", head: true, count: .exact)
+            .eq("username", value: username)
+            .neq("id", value: userID)
+            .execute()
+        return (response.count ?? 0) == 0
+    }
+
+    /// Sets the current user's username. `profiles.username` is `unique`, so a
+    /// collision (e.g. a race with another signup) surfaces as `.usernameTaken`
+    /// instead of the raw Postgres error.
+    @discardableResult
+    func updateUsername(_ username: String) async throws -> Profile {
+        let userID = try await requireUserID()
+        do {
+            return try await supabase
+                .from("profiles")
+                .update(["username": username])
+                .eq("id", value: userID)
+                .single()
+                .execute()
+                .value
+        } catch let error as PostgrestError where error.code == "23505" {
+            throw UserServiceError.usernameTaken
+        }
+    }
+
     // MARK: - Avatar
 
-    /// Uploads a new avatar to the `avatars` bucket at `<userID>/avatar.jpg`
+    /// Uploads a new avatar to the `avatars` bucket at `<userID>/<filename>`
     /// (the RLS-required path convention), saves the public URL to
     /// `profiles.avatar_url`, and returns that URL string.
     @discardableResult
-    func uploadAvatar(_ image: UIImage) async throws -> String {
+    func uploadAvatar(_ data: Data, filename: String = "avatar.jpg") async throws -> String {
         let userID = try await requireUserID()
 
-        guard let data = image.jpegData(compressionQuality: 0.85) else {
-            throw UserServiceError.imageEncodingFailed
-        }
-
-        let path = "\(userID.uuidString.lowercased())/avatar.jpg"
+        let path = "\(userID.uuidString.lowercased())/\(filename)"
 
         // upsert so re-uploading overwrites the same object instead of erroring.
         try await supabase.storage
@@ -108,11 +137,11 @@ final class UserService {
 }
 
 enum UserServiceError: LocalizedError {
-    case imageEncodingFailed
+    case usernameTaken
 
     var errorDescription: String? {
         switch self {
-        case .imageEncodingFailed: return "Couldn't encode the selected image as JPEG."
+        case .usernameTaken: return "That username is already taken."
         }
     }
 }
