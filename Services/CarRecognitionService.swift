@@ -14,6 +14,16 @@ import Functions
 /// specs, history, fun facts, or any other car info, that's out of scope
 /// by design.
 struct CarRecognitionService {
+    /// Mirrors the edge function's `image_url.detail` — "low" is a flat,
+    /// cheap cost regardless of image resolution; "high" costs several
+    /// times more. Always start with `.low`; see
+    /// `RecognitionConfig.enableSecondPassVerification` for when a `.high`
+    /// second pass is worth paying for.
+    enum DetailLevel: String {
+        case low
+        case high
+    }
+
     enum RecognitionError: LocalizedError {
         case imageEncodingFailed
 
@@ -27,36 +37,86 @@ struct CarRecognitionService {
 
     private struct RecognizeRequest: Encodable {
         let imageUrl: String
+        let detail: String
+        let includeTrim: Bool
     }
 
-    /// Recognition doesn't need full resolution — downscaling keeps the
-    /// request small and fast.
-    private static let maxDimension: CGFloat = 1024
+    /// The extra fields `recognize-car` adds to its response purely for
+    /// client-side cost logging/caching — decoded separately from
+    /// `CarRecognitionResult`, which ignores them.
+    private struct RecognitionMeta: Decodable {
+        let modelUsed: String?
+        let tokenUsage: Int?
+    }
+
+    private let cacheService = RecognitionCacheService()
 
     /// Calls `recognize-car` with `image` inlined as a base64 data URL —
     /// this is the user's cropped selection of just the car (or the full,
     /// plate-blurred photo if they skipped cropping), never uploaded to
-    /// storage first. Sending only the car region, not the whole scene,
-    /// both improves recognition accuracy and keeps the AI from being
-    /// confused by other vehicles in frame. Throws on any failure — the
-    /// caller falls back to a blank, manually-editable form rather than a
-    /// guessed result.
-    func recognize(image: UIImage) async throws -> CarRecognitionResult {
-        guard let dataURL = Self.dataURL(for: image) else {
+    /// storage first. Checks the recognition cache first (see
+    /// `RecognitionCacheService`) so a byte-identical image never pays for
+    /// a second vision API call. Throws on any failure — the caller falls
+    /// back to a blank, manually-editable form rather than a guessed
+    /// result.
+    ///
+    /// `detail`/`includeTrim` default to the cheapest first-pass settings;
+    /// callers only pass `.high`/`includeTrim: true` for an explicit
+    /// second pass (see `RecognitionConfig`).
+    func recognize(
+        image: UIImage,
+        detail: DetailLevel = .low,
+        includeTrim: Bool = false
+    ) async throws -> CarRecognitionResult {
+        guard let jpegData = Self.compressedJPEG(for: image) else {
             throw RecognitionError.imageEncodingFailed
         }
 
+        let hash = RecognitionCacheService.hash(for: jpegData)
+        if let cached = try? await cacheService.cachedResult(forHash: hash) {
+            debugLog("cache HIT hash=\(hash.prefix(12))… size=\(jpegData.count)B")
+            return cached
+        }
+
+        let dataURL = "data:image/jpeg;base64,\(jpegData.base64EncodedString())"
+        let request = RecognizeRequest(imageUrl: dataURL, detail: detail.rawValue, includeTrim: includeTrim)
         let data: Data = try await supabase.functions.invoke(
             "recognize-car",
-            options: .init(body: RecognizeRequest(imageUrl: dataURL))
+            options: .init(body: request)
         )
-        return try JSONDecoder().decode(CarRecognitionResult.self, from: data)
+        let result = try JSONDecoder().decode(CarRecognitionResult.self, from: data)
+        let meta = try? JSONDecoder().decode(RecognitionMeta.self, from: data)
+
+        debugLog(
+            "cache MISS hash=\(hash.prefix(12))… size=\(jpegData.count)B detail=\(detail.rawValue)" +
+            " includeTrim=\(includeTrim) model=\(meta?.modelUsed ?? "?") tokens=\(meta?.tokenUsage.map(String.init) ?? "?")"
+        )
+
+        // Best-effort — a cache-write failure should never fail recognition itself.
+        await cacheService.store(
+            hash: hash,
+            result: result,
+            modelUsed: meta?.modelUsed,
+            detailLevel: detail.rawValue,
+            compressedImageSize: jpegData.count,
+            tokenUsage: meta?.tokenUsage
+        )
+
+        return result
     }
 
-    private static func dataURL(for image: UIImage) -> String? {
-        let scaled = resized(image, maxDimension: maxDimension)
-        guard let jpegData = scaled.jpegData(compressionQuality: 0.7) else { return nil }
-        return "data:image/jpeg;base64,\(jpegData.base64EncodedString())"
+    private func debugLog(_ message: String) {
+        #if DEBUG
+        print("[CarRecognitionService] \(message)")
+        #endif
+    }
+
+    private static func compressedJPEG(for image: UIImage) -> Data? {
+        let scaled = resized(image, maxDimension: RecognitionConfig.imageAnalysisMaxDimension)
+        // Re-drawing into a fresh JPEG (rather than just re-encoding the
+        // original) also strips EXIF/location metadata that UIImage would
+        // otherwise carry through.
+        return scaled.jpegData(compressionQuality: RecognitionConfig.imageAnalysisJPEGQuality)
     }
 
     private static func resized(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
@@ -88,9 +148,10 @@ struct CarRecognitionService {
 
     /// Why (if at all) the current photo + fields can't be posted for
     /// points and need a fresh photo instead. `nil` means postable as-is
-    /// (may still be points-ineligible for other reasons — see
-    /// `CarRecognitionResult.earnsPointsAsIs` — without requiring a
-    /// retake).
+    /// (may still be points-ineligible for other reasons — e.g. confidence
+    /// below the matched car's rarity-tier bar, see
+    /// `CameraSpottingViewModel.effectiveVerificationStatus` — without
+    /// requiring a retake).
     ///
     /// A "verified" AI result with a high-confidence make/model the user
     /// then edited to something clearly different (`conflicts`) is treated

@@ -55,6 +55,44 @@ final class FriendService {
         return all.filter { !excluded.contains($0.id) }
     }
 
+    // MARK: - Accepted friends
+
+    /// Every profile the current user has an `accepted` friendship with,
+    /// in either direction. Centralizes a query pattern that was
+    /// otherwise duplicated ad hoc in `NotificationService` and
+    /// `ActivityService` — those aren't changed to use this (out of scope
+    /// here), but new callers (e.g. the game invite picker) should.
+    func fetchAcceptedFriends() async throws -> [Profile] {
+        let userID = try await requireUserID()
+
+        async let sent: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("requester_id", value: userID)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        async let received: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("addressee_id", value: userID)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        let (sentRows, receivedRows) = try await (sent, received)
+        let friendIDs = sentRows.map(\.addresseeID) + receivedRows.map(\.requesterID)
+        guard !friendIDs.isEmpty else { return [] }
+
+        return try await supabase
+            .from("profiles")
+            .select()
+            .in("id", values: friendIDs)
+            .execute()
+            .value
+    }
+
     // MARK: - Send request
 
     /// Inserts a `pending` friendship row. The unique constraint on

@@ -1,0 +1,194 @@
+import Foundation
+import Supabase
+
+/// Reads the car rarity/points catalog (`rarity_tiers`, `car_definitions`)
+/// and matches an AI recognition result against it. Read-only from the
+/// app's perspective — the catalog itself is seeded/expanded via Supabase
+/// migrations, not written to by the app.
+struct CarDefinitionService {
+    /// How closely a spot matched its `CarDefinition` — most callers only
+    /// care whether it's `nil` or not, but `SpotScoringService` uses this
+    /// to decide the high-confidence-exact-model bonus (see its doc
+    /// comment) without needing to re-run the matching logic itself.
+    enum MatchQuality: Sendable, Equatable {
+        /// make + model + year range + trim all matched.
+        case exactWithTrim
+        /// make + model + year range matched; trim didn't (or wasn't given).
+        case makeModelYear
+        /// make + model matched; the estimated year range didn't overlap
+        /// any candidate's year range (or no range was given).
+        case makeModel
+        /// No make/model match at all — fell back to a generic, always-
+        /// `.daily`-tier placeholder keyed only on body style.
+        case bodyStyleOnly
+    }
+
+    struct Match: Sendable {
+        let definition: CarDefinition
+        let quality: MatchQuality
+    }
+
+    /// Fetches all rarity tiers, in display order.
+    func fetchRarityTiers() async throws -> [RarityTierInfo] {
+        try await supabase
+            .from("rarity_tiers")
+            .select()
+            .order("sort_order")
+            .execute()
+            .value
+    }
+
+    /// Fetches every active catalog entry (including base points, joined
+    /// in from `rarity_tiers` by the `car_definitions_with_points` view).
+    /// The catalog is small today (a few dozen rows) so fetching it whole
+    /// and matching client-side is simplest; once it grows into the
+    /// thousands this should move to a server-side query (e.g. an RPC
+    /// that does the make/model/year filtering in Postgres instead).
+    func fetchActiveCarDefinitions() async throws -> [CarDefinition] {
+        try await supabase
+            .from("car_definitions_with_points")
+            .select()
+            .eq("is_active", value: true)
+            .execute()
+            .value
+    }
+
+    /// Single-row lookup by id — used by `GameProgressService` to resolve
+    /// a spot's matched car (rarity tier, make/model) against a game's
+    /// win condition without re-fetching the whole catalog.
+    func fetchDefinition(id: UUID) async throws -> CarDefinition? {
+        let rows: [CarDefinition] = try await supabase
+            .from("car_definitions_with_points")
+            .select()
+            .eq("id", value: id)
+            .limit(1)
+            .execute()
+            .value
+        return rows.first
+    }
+
+    /// Distinct make/model pairs across the active catalog, deduped so a
+    /// model with multiple year-range/trim rows (e.g. base Civic + Civic
+    /// Type R) only shows once, and excluding the generic body-style
+    /// fallback rows (not real cars a game could target) — what the
+    /// "specific car" game-target picker needs, not the full row-level
+    /// catalog.
+    func fetchDistinctMakeModels() async throws -> [(make: String, model: String)] {
+        let definitions = try await fetchActiveCarDefinitions()
+        var seen = Set<String>()
+        var result: [(make: String, model: String)] = []
+        for definition in definitions.sorted(by: { $0.make == $1.make ? $0.model < $1.model : $0.make < $1.make }) {
+            guard definition.make.lowercased() != "generic" else { continue }
+            let key = "\(definition.make.lowercased())|\(definition.model.lowercased())"
+            guard seen.insert(key).inserted else { continue }
+            result.append((make: definition.make, model: definition.model))
+        }
+        return result
+    }
+
+    /// Finds the best catalog match for an AI recognition result. Never
+    /// throws on "nothing matched" — a `nil` result just means no catalog
+    /// entry applies (generic/unrated spot), which is an expected, normal
+    /// outcome, not an error.
+    func findBestCarDefinitionMatch(for result: CarRecognitionResult) async throws -> Match? {
+        try await findBestCarDefinitionMatch(
+            make: result.make,
+            model: result.model,
+            trim: result.trim,
+            estimatedYearStart: result.estimatedYearStart,
+            estimatedYearEnd: result.estimatedYearEnd,
+            bodyStyle: result.bodyStyle
+        )
+    }
+
+    /// Same as above, but for matching against arbitrary make/model/trim —
+    /// used at submit time to re-match the user-confirmed make/model
+    /// against the catalog. Callers should pass the AI's own `trim`, not a
+    /// user-typed one: a user typing a higher-rarity trim (e.g. "M3" on a
+    /// photo the AI only confirmed as "3 Series") must not silently
+    /// upgrade the match to that trim's catalog entry — see
+    /// `CameraSpottingViewModel.submit`.
+    func findBestCarDefinitionMatch(
+        make: String,
+        model: String,
+        trim: String?,
+        estimatedYearStart: Int?,
+        estimatedYearEnd: Int?,
+        bodyStyle: String?
+    ) async throws -> Match? {
+        let candidates = try await fetchActiveCarDefinitions()
+        return Self.bestMatch(
+            among: candidates,
+            make: make,
+            model: model,
+            trim: trim,
+            estimatedYearStart: estimatedYearStart,
+            estimatedYearEnd: estimatedYearEnd,
+            bodyStyle: bodyStyle
+        )
+    }
+
+    /// The actual matching logic, kept pure/synchronous and separate from
+    /// the network fetch so it's directly testable against a fixed
+    /// candidate list — see `CarDefinitionMatchingExamples`.
+    ///
+    /// Fallback order (safe-by-default — never guesses upward):
+    /// 1. make + model + year-range-overlap + trim
+    /// 2. make + model + year-range-overlap
+    /// 3. make + model only (year range didn't overlap, or wasn't given)
+    /// 4. body style only, against the generic `.daily`-tier placeholder
+    ///    rows seeded for exactly this case — never a specific real car,
+    ///    since guessing a specific model from body style alone would
+    ///    risk awarding a real car's rarity tier to an unidentified one
+    /// 5. `nil` — no basis to match anything
+    static func bestMatch(
+        among candidates: [CarDefinition],
+        make: String,
+        model: String,
+        trim: String?,
+        estimatedYearStart: Int?,
+        estimatedYearEnd: Int?,
+        bodyStyle: String?
+    ) -> Match? {
+        let normalizedMake = normalize(make)
+        let normalizedModel = normalize(model)
+
+        let makeModelMatches = candidates.filter {
+            normalize($0.make) == normalizedMake && normalize($0.model) == normalizedModel
+        }
+
+        if !makeModelMatches.isEmpty {
+            let yearMatches = makeModelMatches.filter {
+                $0.overlaps(estimatedYearStart: estimatedYearStart, estimatedYearEnd: estimatedYearEnd)
+            }
+            let pool = yearMatches.isEmpty ? makeModelMatches : yearMatches
+
+            if let trim, !trim.trimmingCharacters(in: .whitespaces).isEmpty {
+                let normalizedTrim = normalize(trim)
+                if let exact = pool.first(where: { $0.trim.map(normalize) == normalizedTrim }) {
+                    return Match(definition: exact, quality: .exactWithTrim)
+                }
+            }
+
+            if let yearMatch = yearMatches.first {
+                return Match(definition: yearMatch, quality: .makeModelYear)
+            }
+            return Match(definition: makeModelMatches[0], quality: .makeModel)
+        }
+
+        if let bodyStyle, !bodyStyle.trimmingCharacters(in: .whitespaces).isEmpty {
+            let normalizedBodyStyle = normalize(bodyStyle)
+            if let generic = candidates.first(where: {
+                normalize($0.make) == "generic" && $0.bodyStyle.map(normalize) == normalizedBodyStyle
+            }) {
+                return Match(definition: generic, quality: .bodyStyleOnly)
+            }
+        }
+
+        return nil
+    }
+
+    private static func normalize(_ text: String) -> String {
+        text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
