@@ -20,6 +20,13 @@ final class ChallengeViewModel: ObservableObject {
 
     private var spotsChannel: RealtimeChannelV2?
 
+    /// In-flight `loadActiveChallenge()` / `loadLeaderboard()` calls — cancelled
+    /// before a new one starts. `loadLeaderboard()` in particular is triggered
+    /// from three places (initial load, the realtime spots callback, and
+    /// `submitChallengeSpot()`) that can otherwise race and interleave.
+    private var loadTask: Task<Void, Never>?
+    private var leaderboardTask: Task<Void, Never>?
+
     deinit {
         if let channel = spotsChannel {
             Task { await supabase.removeChannel(channel) }
@@ -44,9 +51,19 @@ final class ChallengeViewModel: ObservableObject {
     // MARK: - Load
 
     func loadActiveChallenge() async {
+        loadTask?.cancel()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.performLoadActiveChallenge()
+        }
+        loadTask = task
+        await task.value
+    }
+
+    private func performLoadActiveChallenge() async {
         isLoading = true
-        errorMessage = nil
-        do {
+        defer { isLoading = false }
+        await runCatchingCancellation {
             let challenge = try await challengeService.fetchActiveChallenge()
             activeChallenge = challenge
             if let challenge {
@@ -54,17 +71,27 @@ final class ChallengeViewModel: ObservableObject {
                 userProgress = progress
                 latestSubmission = progress.latestSpot
             }
-        } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = nil
+        } onError: { message in
+            self.errorMessage = message
         }
-        isLoading = false
         await loadLeaderboard()
     }
 
     func loadLeaderboard() async {
+        leaderboardTask?.cancel()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.performLoadLeaderboard()
+        }
+        leaderboardTask = task
+        await task.value
+    }
+
+    private func performLoadLeaderboard() async {
         isLoadingLeaderboard = true
-        leaderboardError = nil
-        do {
+        defer { isLoadingLeaderboard = false }
+        await runCatchingCancellation {
             let myID = try await supabase.auth.session.user.id
 
             let target: Challenge?
@@ -76,7 +103,7 @@ final class ChallengeViewModel: ObservableObject {
 
             guard let challenge = target else {
                 leaderboardEntries = []
-                isLoadingLeaderboard = false
+                leaderboardError = nil
                 return
             }
 
@@ -89,10 +116,10 @@ final class ChallengeViewModel: ObservableObject {
                     isCurrentUser: row.userID == myID
                 )
             }
-        } catch {
-            leaderboardError = error.localizedDescription
+            leaderboardError = nil
+        } onError: { message in
+            self.leaderboardError = message
         }
-        isLoadingLeaderboard = false
     }
 
     // MARK: - Submit

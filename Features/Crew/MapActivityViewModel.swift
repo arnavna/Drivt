@@ -55,8 +55,8 @@ final class MapActivityViewModel: ObservableObject {
 
     private func loadPins() async {
         isLoading = true
-        errorMessage = nil
-        do {
+        defer { isLoading = false }
+        await runCatchingCancellation {
             let entries = try await activityService.fetchMapActivities()
             pins = entries.compactMap { entry in
                 guard
@@ -74,10 +74,10 @@ final class MapActivityViewModel: ObservableObject {
                     timeAgo: entry.createdAt.mapRelativeLabel()
                 )
             }
-        } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = nil
+        } onError: { message in
+            self.errorMessage = message
         }
-        isLoading = false
     }
 }
 

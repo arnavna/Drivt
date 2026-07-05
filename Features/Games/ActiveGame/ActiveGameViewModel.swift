@@ -20,14 +20,14 @@ final class ActiveGameViewModel: ObservableObject {
 
     func load() async {
         isLoading = true
-        errorMessage = nil
-        do {
+        defer { isLoading = false }
+        await runCatchingCancellation {
             currentUserID = try? await supabase.auth.session.user.id
             details = try await gameService.fetchGameDetails(gameID: gameID)
-        } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = nil
+        } onError: { message in
+            self.errorMessage = message
         }
-        isLoading = false
     }
 
     var myParticipant: GameParticipantProfile? {

@@ -16,12 +16,13 @@ final class CarDetailViewModel: ObservableObject {
 
     func load() async {
         isLoading = true
-        do {
+        defer { isLoading = false }
+        await runCatchingCancellation {
             modifications = try await service.fetchModifications(for: car.id)
-        } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = nil
+        } onError: { message in
+            self.errorMessage = message
         }
-        isLoading = false
     }
 
     func add(type: ModificationType, notes: String?) async {

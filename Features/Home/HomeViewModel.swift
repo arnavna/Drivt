@@ -15,6 +15,11 @@ final class HomeViewModel: ObservableObject {
 
     private var activitiesChannel: RealtimeChannelV2?
 
+    /// The in-flight `loadHomeFeed()` call, if any — cancelled before a new one
+    /// starts so `.task` (on appear), pull-to-refresh, and the realtime callback
+    /// racing each other can't interleave and overwrite state out of order.
+    private var loadTask: Task<Void, Never>?
+
     deinit {
         if let channel = activitiesChannel {
             Task { await supabase.removeChannel(channel) }
@@ -37,13 +42,24 @@ final class HomeViewModel: ObservableObject {
     // MARK: - Load
 
     func loadHomeFeed() async {
+        loadTask?.cancel()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.performLoadHomeFeed()
+        }
+        loadTask = task
+        await task.value
+    }
+
+    private func performLoadHomeFeed() async {
         isLoading = true
-        errorMessage = nil
-        do {
+        defer { isLoading = false }
+        await runCatchingCancellation {
             async let feedTask      = activityService.fetchHomeFeed()
             async let challengeTask = challengeService.fetchActiveChallenge()
 
             let (entries, challenge) = try await (feedTask, challengeTask)
+            try Task.checkCancellation()
             friendActivities = entries.compactMap { toItem($0) }
 
             if let challenge {
@@ -57,10 +73,10 @@ final class HomeViewModel: ObservableObject {
             } else {
                 homeChallenge = nil
             }
-        } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = nil
+        } onError: { message in
+            self.errorMessage = message
         }
-        isLoading = false
     }
 
     func refresh() async {

@@ -13,34 +13,61 @@ final class RequestsViewModel: ObservableObject {
 
     private let service = FriendService()
 
+    /// In-flight `load()`/`search()` calls — cancelled before a new one starts.
+    /// `search()` in particular fires on every keystroke, so without this a
+    /// slow earlier query could resolve after a faster later one and clobber
+    /// its results.
+    private var loadTask: Task<Void, Never>?
+    private var searchTask: Task<Void, Never>?
+
     // MARK: - Load
 
     func load() async {
-        isLoading = true
-        errorMessage = nil
-        do {
-            incomingRequests = try await service.fetchIncomingRequests()
-        } catch {
-            errorMessage = error.localizedDescription
+        loadTask?.cancel()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.performLoad()
         }
-        isLoading = false
+        loadTask = task
+        await task.value
+    }
+
+    private func performLoad() async {
+        isLoading = true
+        defer { isLoading = false }
+        await runCatchingCancellation {
+            incomingRequests = try await service.fetchIncomingRequests()
+            errorMessage = nil
+        } onError: { message in
+            self.errorMessage = message
+        }
     }
 
     // MARK: - Search
 
     func search() async {
+        searchTask?.cancel()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.performSearch()
+        }
+        searchTask = task
+        await task.value
+    }
+
+    private func performSearch() async {
         let query = searchQuery.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else {
             searchResults = []
             return
         }
         isSearching = true
-        do {
+        defer { isSearching = false }
+        await runCatchingCancellation {
             searchResults = try await service.searchUsers(byUsername: query)
-        } catch {
-            errorMessage = error.localizedDescription
+        } onError: { message in
+            self.errorMessage = message
         }
-        isSearching = false
     }
 
     // MARK: - Send request

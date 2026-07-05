@@ -132,6 +132,8 @@ final class CameraSpottingViewModel: ObservableObject {
                 fullImage, to: .spotImages, filename: "\(UUID().uuidString).jpg"
             )
             uploadedImageURL = imageURL
+        } catch is CancellationError {
+            return
         } catch {
             errorMessage = error.localizedDescription
             stage = .idle
@@ -307,6 +309,8 @@ final class CameraSpottingViewModel: ObservableObject {
                 try? await gameProgressService.recordSpotAgainstActiveGames(spot: spot)
 
                 stage = .success
+            } catch is CancellationError {
+                stage = .confirming
             } catch {
                 errorMessage = error.localizedDescription
                 stage = .confirming

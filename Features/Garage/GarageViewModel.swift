@@ -18,11 +18,26 @@ final class GarageViewModel: ObservableObject {
     private let garageService = GarageService()
     private let userService = UserService()
 
+    /// The in-flight `load()` call, if any — cancelled before a new one
+    /// starts so `.task` (on appear) and `.refreshable` (pull-to-refresh)
+    /// racing each other can't interleave and overwrite state out of order.
+    private var loadTask: Task<Void, Never>?
+
     var dailyDriverID: UUID? { profile?.dailyDriverCarID }
 
     /// Loads profile, cars, spots, and friend count in parallel, then
     /// fetches modifications for all cars (best-effort — badge display only).
     func load() async {
+        loadTask?.cancel()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.performLoad()
+        }
+        loadTask = task
+        await task.value
+    }
+
+    private func performLoad() async {
         isLoading = true
         defer { isLoading = false }
         do {
@@ -32,6 +47,7 @@ final class GarageViewModel: ObservableObject {
             async let friendsTask = garageService.fetchFriendsCount()
 
             let (profile, cars, spots, friendsCount) = try await (profileTask, carsTask, spotsTask, friendsTask)
+            try Task.checkCancellation()
             self.profile = profile
             self.ownedCars = cars.filter { $0.carType == .owned }
             self.dreamCars = cars.filter { $0.carType == .dream }
@@ -42,6 +58,9 @@ final class GarageViewModel: ObservableObject {
             if let mods = try? await garageService.fetchModifications(carIDs: cars.map(\.id)) {
                 modifications = Dictionary(grouping: mods, by: \.carID)
             }
+        } catch is CancellationError {
+            // Superseded by a newer load() call, or the view disappeared
+            // mid-fetch — expected, not a user-facing failure.
         } catch {
             loadErrorMessage = error.localizedDescription
         }
@@ -93,6 +112,13 @@ final class GarageViewModel: ObservableObject {
         } catch {
             actionErrorMessage = error.localizedDescription
         }
+    }
+
+    /// Keeps the Garage stats row's friend count in sync when a friend is
+    /// removed from the stats modal (which owns its own friends list), so the
+    /// count doesn't stay stale until the next full `load()`.
+    func decrementFriendsCount() {
+        friendsCount = max(0, friendsCount - 1)
     }
 
     func toggleDailyDriver(_ car: GarageCar) async {

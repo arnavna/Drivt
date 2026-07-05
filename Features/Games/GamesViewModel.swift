@@ -14,21 +14,37 @@ final class GamesViewModel: ObservableObject {
 
     private let gameService = GameService()
 
+    /// In-flight `load()` call, if any — cancelled before a new one starts so
+    /// the initial `.task` and the post-game-creation `Task { load() }` call
+    /// site can't race and interleave.
+    private var loadTask: Task<Void, Never>?
+
     var featuredGame: Game? { activeGames.first }
 
     func load() async {
+        loadTask?.cancel()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.performLoad()
+        }
+        loadTask = task
+        await task.value
+    }
+
+    private func performLoad() async {
         isLoading = true
-        do {
+        defer { isLoading = false }
+        await runCatchingCancellation {
             activeGames = try await gameService.fetchActiveGamesForCurrentUser()
             if let featured = featuredGame {
                 featuredLeaderboard = try await gameService.fetchGameLeaderboard(gameID: featured.id)
             } else {
                 featuredLeaderboard = []
             }
-        } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = nil
+        } onError: { message in
+            self.errorMessage = message
         }
-        isLoading = false
     }
 
     /// Maps the featured game's real leaderboard into the plain

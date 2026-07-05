@@ -12,6 +12,7 @@ struct GarageView: View {
     @State private var editorMode: GarageCarEditorView.Mode?
     @State private var detailCar: GarageCar?
     @State private var pendingDeleteCar: GarageCar?
+    @State private var statsModalTab: GarageStatsTab?
 
     var body: some View {
         ZStack {
@@ -43,7 +44,8 @@ struct GarageView: View {
                     GarageStatsRow(
                         spotted: viewModel.spots.count,
                         cars: viewModel.ownedCars.count,
-                        friends: viewModel.friendsCount
+                        friends: viewModel.friendsCount,
+                        onTapStat: { statsModalTab = $0 }
                     )
                     .padding(.horizontal, 16)
 
@@ -94,6 +96,9 @@ struct GarageView: View {
             GarageCarEditorView(mode: mode) { savedCar in
                 viewModel.upsertCar(savedCar)
             }
+        }
+        .sheet(item: $statsModalTab) { tab in
+            GarageStatsModalView(garageViewModel: viewModel, initialTab: tab)
         }
         .sheet(item: $detailCar, onDismiss: {
             Task { await viewModel.loadModifications() }
