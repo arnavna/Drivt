@@ -14,22 +14,37 @@ final class GroupDetailViewModel: ObservableObject {
     let userRole: GroupMemberRole
     private let service = GroupService()
 
+    /// In-flight `load()` call, if any — cancelled before a new one starts so
+    /// the initial `.task` and the invite sheet's `onDismiss { load() }` can't
+    /// race and interleave.
+    private var loadTask: Task<Void, Never>?
+
     init(group: Group, userRole: GroupMemberRole) {
         self.group    = group
         self.userRole = userRole
     }
 
     func load() async {
+        loadTask?.cancel()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.performLoad()
+        }
+        loadTask = task
+        await task.value
+    }
+
+    private func performLoad() async {
         isLoading = true
-        do {
+        defer { isLoading = false }
+        await runCatchingCancellation {
             async let membersTask    = service.fetchGroupMembers(groupID: group.id)
             async let activitiesTask = service.fetchGroupActivities(groupID: group.id)
             async let challengesTask = service.fetchGroupChallenges(groupID: group.id)
             (members, activities, challenges) = try await (membersTask, activitiesTask, challengesTask)
-        } catch {
-            errorMessage = error.localizedDescription
+        } onError: { message in
+            self.errorMessage = message
         }
-        isLoading = false
     }
 
     func loadEligibleFriends() async {

@@ -231,6 +231,77 @@ final class FriendService {
             .value
     }
 
+    /// Like `listFriends`, but pairs each profile with the friendship row id
+    /// (needed to call `removeFriendship`, which deletes by that id rather
+    /// than by the friend's user id).
+    func fetchFriendEntries() async throws -> [FriendEntry] {
+        let userID = try await requireUserID()
+
+        async let sent: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("requester_id", value: userID)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        async let received: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("addressee_id", value: userID)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        let (sentRows, receivedRows) = try await (sent, received)
+        let rows = sentRows + receivedRows
+
+        let friendIDByFriendshipID = Dictionary(uniqueKeysWithValues: rows.map {
+            ($0.id, $0.requesterID == userID ? $0.addresseeID : $0.requesterID)
+        })
+        let friendIDs = Array(Set(friendIDByFriendshipID.values))
+        guard !friendIDs.isEmpty else { return [] }
+
+        let profiles: [Profile] = try await supabase
+            .from("profiles")
+            .select()
+            .in("id", values: friendIDs)
+            .execute()
+            .value
+        let profileByID = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0) })
+
+        return friendIDByFriendshipID.compactMap { friendshipID, friendID in
+            guard let profile = profileByID[friendID] else { return nil }
+            return FriendEntry(friendshipID: friendshipID, profile: profile)
+        }
+    }
+
+    // MARK: - Remove
+
+    /// Deletes an accepted friendship row outright (as opposed to
+    /// `declineRequest`, which only applies to a still-`pending` row).
+    /// One row covers both directions, so this unfriends both users.
+    ///
+    /// A plain `.delete().execute()` returns success even when RLS silently
+    /// filters the delete down to zero matched rows (e.g. a policy scoped to
+    /// only the requester side) — Postgrest has nothing to compare against,
+    /// so it can't tell "deleted" from "matched nothing" without asking for
+    /// the row back. Requesting the deleted row via `.select()` lets us
+    /// detect that case and throw instead of reporting a false success.
+    func removeFriendship(friendshipID: UUID) async throws {
+        struct DeletedRow: Decodable { let id: UUID }
+        let deleted: [DeletedRow] = try await supabase
+            .from("friendships")
+            .delete()
+            .eq("id", value: friendshipID)
+            .select("id")
+            .execute()
+            .value
+        guard !deleted.isEmpty else {
+            throw FriendServiceError.friendshipNotRemoved
+        }
+    }
+
     // MARK: - Search
 
     /// Case-insensitive prefix search on `username`, excluding the current user.
@@ -258,5 +329,21 @@ final class FriendService {
             .single()
             .execute()
             .value
+    }
+}
+
+enum FriendServiceError: LocalizedError {
+    /// The delete request completed without error but matched zero rows.
+    /// With the `friendships` DELETE policy in place (see the
+    /// `20260705000000_friendships_delete_policy` migration) this normally
+    /// means the row was already gone — e.g. the other party unfriended
+    /// concurrently — rather than a permissions failure.
+    case friendshipNotRemoved
+
+    var errorDescription: String? {
+        switch self {
+        case .friendshipNotRemoved:
+            return "Couldn't remove this friend. Please try again."
+        }
     }
 }

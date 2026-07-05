@@ -43,6 +43,12 @@ final class CrewViewModel: ObservableObject {
     // Holds the active realtime channel. Nil when not subscribed.
     private var requestsChannel: RealtimeChannelV2?
 
+    /// The in-flight `load()` call, if any — cancelled before a new one starts
+    /// so `.task` (on appear), the Requests sheet's `.onDisappear` refresh, and
+    /// the realtime callback racing each other can't interleave and overwrite
+    /// state out of order.
+    private var loadTask: Task<Void, Never>?
+
     deinit {
         // Safety net: if stop() was never called, clean up the channel.
         if let channel = requestsChannel {
@@ -70,9 +76,19 @@ final class CrewViewModel: ObservableObject {
     // MARK: - Load
 
     func load() async {
+        loadTask?.cancel()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.performLoad()
+        }
+        loadTask = task
+        await task.value
+    }
+
+    private func performLoad() async {
         isLoading = true
-        errorMessage = nil
-        do {
+        defer { isLoading = false }
+        await runCatchingCancellation {
             async let friends   = service.fetchSuggestedFriends()
             async let requests  = service.fetchIncomingRequests()
             async let rawGroups = groupService.fetchMyGroups()
@@ -80,16 +96,18 @@ final class CrewViewModel: ObservableObject {
             async let myFriends = groupService.fetchMyFriends()
 
             let (f, r, g, i, mf) = try await (friends, requests, rawGroups, invites, myFriends)
+            try Task.checkCancellation()
             suggestedFriends = f
             incomingRequests = r
             groups           = g.map { GroupDisplayItem(group: $0.group, memberCount: $0.memberCount, role: $0.role) }
             groupInvites     = i
             acceptedFriends  = mf
-        } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = nil
+        } onError: { message in
+            self.errorMessage = message
         }
-        isLoading = false
 
+        guard !Task.isCancelled else { return }
         if suggestedFriends.isEmpty {
             await loadContactsIfPermitted()
         }

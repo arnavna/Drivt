@@ -34,3 +34,11 @@ struct IncomingRequest: Identifiable {
     let requester: Profile
     var id: UUID { friendship.id }
 }
+
+/// View-layer composition: an accepted friend's profile paired with the
+/// friendship row id (needed to remove it — see `FriendService.removeFriendship`).
+struct FriendEntry: Identifiable {
+    let friendshipID: UUID
+    let profile: Profile
+    var id: UUID { friendshipID }
+}
