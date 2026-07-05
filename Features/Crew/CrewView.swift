@@ -1,6 +1,5 @@
 import SwiftUI
 import Contacts
-import MapKit
 
 // MARK: - Local helpers for Profile display
 
@@ -14,6 +13,13 @@ private extension Profile {
     }
 }
 
+// MARK: - Tab
+
+private enum CrewTab: String, CaseIterable {
+    case friends = "Friends"
+    case map     = "Map"
+}
+
 // MARK: - Root View
 
 struct CrewView: View {
@@ -24,48 +30,32 @@ struct CrewView: View {
     @State private var selectedGroup:   GroupDisplayItem?
     @State private var showCreateGroup  = false
     @State private var showingRequests  = false
+    @State private var selectedTab: CrewTab = .friends
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-
-                if !viewModel.incomingRequests.isEmpty {
-                    RequestsBadgeButton(
-                        count:  viewModel.incomingRequests.count,
-                        action: { showingRequests = true }
-                    )
+        VStack(spacing: 0) {
+            Picker("", selection: $selectedTab) {
+                ForEach(CrewTab.allCases, id: \.self) { tab in
+                    Text(tab.rawValue).tag(tab)
                 }
-
-                if !viewModel.groupInvites.isEmpty {
-                    GroupInviteSection(
-                        invites:   viewModel.groupInvites,
-                        onAccept:  { i in Task { await viewModel.acceptGroupInvite(i) } },
-                        onDecline: { i in Task { await viewModel.declineGroupInvite(i) } }
-                    )
-                }
-
-                InviteFriendsSection(
-                    friends:        viewModel.suggestedFriends,
-                    pendingIDs:     viewModel.pendingIDs,
-                    isLoading:      viewModel.isLoading,
-                    contacts:       viewModel.contactSuggestions,
-                    contactsStatus: viewModel.contactsStatus,
-                    referrerID:     auth.currentUserID,
-                    onInvite:       { p in Task { await viewModel.sendFriendRequest(to: p) } },
-                    onRequestContacts: { Task { await viewModel.requestContactsAccess() } }
-                )
-
-                NearbyActivitySection(viewModel: mapViewModel)
-
-                GroupsSection(
-                    items:    viewModel.groups,
-                    onTap:    { selectedGroup = $0 },
-                    onCreate: { showCreateGroup = true }
-                )
             }
+            .pickerStyle(.segmented)
             .padding(.horizontal, 16)
             .padding(.top, 12)
-            .padding(.bottom, 40)
+            .padding(.bottom, 8)
+
+            switch selectedTab {
+            case .friends:
+                CrewFriendsTab(
+                    viewModel:      viewModel,
+                    referrerID:     auth.currentUserID,
+                    onShowRequests: { showingRequests = true },
+                    onSelectGroup:  { selectedGroup = $0 },
+                    onCreateGroup:  { showCreateGroup = true }
+                )
+            case .map:
+                CrewMapView(viewModel: mapViewModel)
+            }
         }
         .background(AppColor.background)
         .navigationTitle("Crew")
@@ -111,6 +101,58 @@ private struct SectionHeader: View {
         Text(title)
             .font(.system(.headline, weight: .semibold))
             .foregroundColor(AppColor.textMain)
+    }
+}
+
+// MARK: - Friends Tab
+
+private struct CrewFriendsTab: View {
+    @ObservedObject var viewModel: CrewViewModel
+    let referrerID:     UUID?
+    let onShowRequests: () -> Void
+    let onSelectGroup:  (GroupDisplayItem) -> Void
+    let onCreateGroup:  () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+
+                if !viewModel.incomingRequests.isEmpty {
+                    RequestsBadgeButton(
+                        count:  viewModel.incomingRequests.count,
+                        action: onShowRequests
+                    )
+                }
+
+                if !viewModel.groupInvites.isEmpty {
+                    GroupInviteSection(
+                        invites:   viewModel.groupInvites,
+                        onAccept:  { i in Task { await viewModel.acceptGroupInvite(i) } },
+                        onDecline: { i in Task { await viewModel.declineGroupInvite(i) } }
+                    )
+                }
+
+                InviteFriendsSection(
+                    friends:        viewModel.suggestedFriends,
+                    pendingIDs:     viewModel.pendingIDs,
+                    isLoading:      viewModel.isLoading,
+                    contacts:       viewModel.contactSuggestions,
+                    contactsStatus: viewModel.contactsStatus,
+                    referrerID:     referrerID,
+                    onInvite:       { p in Task { await viewModel.sendFriendRequest(to: p) } },
+                    onRequestContacts: { Task { await viewModel.requestContactsAccess() } }
+                )
+
+                GroupsSection(
+                    items:    viewModel.groups,
+                    onTap:    onSelectGroup,
+                    onCreate: onCreateGroup
+                )
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 40)
+        }
     }
 }
 
@@ -332,156 +374,6 @@ private struct ContactCard: View {
         .background(AppColor.surface)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
-    }
-}
-
-// MARK: - Nearby Activity
-
-private struct NearbyActivitySection: View {
-    @ObservedObject var viewModel: MapActivityViewModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                SectionHeader(title: "Nearby Activity")
-                Spacer()
-                Text("Share mine")
-                    .font(.caption)
-                    .foregroundColor(AppColor.textMuted)
-                Toggle(
-                    "",
-                    isOn: Binding(
-                        get: { viewModel.locationSharingEnabled },
-                        set: { on in Task { await viewModel.toggleLocationSharing(on) } }
-                    )
-                )
-                .labelsHidden()
-                .tint(AppColor.teal)
-                .frame(width: 44)
-            }
-
-            if viewModel.locationPermissionDenied {
-                Text("Location access denied. Enable it in Settings → Privacy → Location Services so your spots can appear on friends' maps.")
-                    .font(.caption)
-                    .foregroundColor(AppColor.textFaint)
-            }
-
-            FriendMapView(viewModel: viewModel)
-            FriendActivityFeed(viewModel: viewModel)
-        }
-    }
-}
-
-private struct FriendMapView: View {
-    @ObservedObject var viewModel: MapActivityViewModel
-
-    private var region: MKCoordinateRegion {
-        if let first = viewModel.pins.first {
-            return MKCoordinateRegion(
-                center: first.coordinate,
-                latitudinalMeters: 30_000,
-                longitudinalMeters: 30_000
-            )
-        }
-        return MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: 39.15, longitude: -77.2),
-            span: MKCoordinateSpan(latitudeDelta: 0.5, longitudeDelta: 0.5)
-        )
-    }
-
-    var body: some View {
-        Map(coordinateRegion: .constant(region), annotationItems: viewModel.pins) { pin in
-            MapAnnotation(coordinate: pin.coordinate) {
-                FriendPin(pin: pin)
-            }
-        }
-        .frame(height: 164)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.teal.opacity(0.2), lineWidth: 1))
-    }
-}
-
-private struct FriendPin: View {
-    let pin: MapActivityPin
-
-    var body: some View {
-        VStack(spacing: 3) {
-            ZStack {
-                Circle().fill(AppColor.teal.opacity(0.18)).frame(width: 22, height: 22)
-                Circle().fill(AppColor.teal).frame(width: 8, height: 8)
-            }
-            Text(pin.friendName)
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundColor(AppColor.teal)
-                .lineLimit(1)
-        }
-    }
-}
-
-private struct FriendActivityFeed: View {
-    @ObservedObject var viewModel: MapActivityViewModel
-
-    var body: some View {
-        if viewModel.isLoading && viewModel.pins.isEmpty {
-            HStack(spacing: 8) {
-                ProgressView().tint(AppColor.textFaint)
-                Text("Loading nearby activity…")
-                    .font(.subheadline)
-                    .foregroundColor(AppColor.textFaint)
-            }
-            .padding(.vertical, 12)
-        } else if viewModel.pins.isEmpty {
-            Text("No nearby spots yet. Friends need to enable \"Share mine\" to appear here.")
-                .font(.caption)
-                .foregroundColor(AppColor.textFaint)
-                .padding(.vertical, 8)
-        } else {
-            VStack(spacing: 0) {
-                ForEach(Array(viewModel.pins.enumerated()), id: \.element.id) { index, pin in
-                    NearbyRow(pin: pin)
-                    if index < viewModel.pins.count - 1 {
-                        Divider().background(AppColor.border).padding(.leading, 54)
-                    }
-                }
-            }
-            .background(AppColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
-        }
-    }
-}
-
-private struct NearbyRow: View {
-    let pin: MapActivityPin
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                Circle().fill(AppColor.raised).frame(width: 34, height: 34)
-                Text(String(pin.friendName.prefix(1)))
-                    .font(.system(.caption, weight: .semibold))
-                    .foregroundColor(AppColor.textMuted)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Text(pin.friendName)
-                        .font(.system(.subheadline, weight: .semibold))
-                        .foregroundColor(AppColor.textMain)
-                    Text("spotted a \(pin.carLabel)")
-                        .font(.system(.subheadline))
-                        .foregroundColor(AppColor.textMuted)
-                }
-                .lineLimit(1)
-                Text(pin.locationLabel ?? "nearby")
-                    .font(.system(.caption))
-                    .foregroundColor(AppColor.textFaint)
-            }
-            Spacer()
-            Text(pin.timeAgo)
-                .font(.system(.caption))
-                .foregroundColor(AppColor.textFaint)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 10)
     }
 }
 
