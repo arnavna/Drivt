@@ -117,12 +117,19 @@ final class HomeViewModel: ObservableObject {
             )
         case .carAdded:
             guard let car = entry.car else { return nil }
+            let toGarage = car.carType == .dream ? "added a \(car.display) to their dream garage"
+                                                  : "added a \(car.display) to their garage"
             return ActivityItem(
                 person: name,
                 kind: .garage,
-                action: "added a \(car.display) to their garage",
+                action: toGarage,
                 place: "",
-                timeAgo: time
+                timeAgo: time,
+                carRef: ActivityCarRef(
+                    id: car.id, make: car.make, model: car.model, year: car.year,
+                    color: car.color, nickname: car.nickname, imageURL: car.imageURL,
+                    carType: car.carType
+                )
             )
         case .driveLogged:
             let miles: String
@@ -144,6 +151,20 @@ final class HomeViewModel: ObservableObject {
         case .gameProgress:
             return ActivityItem(person: name, kind: .game,
                                 action: "is leading the challenge", place: "", timeAgo: time)
+        case .modificationAdded:
+            guard let mod = entry.modification, let car = mod.car else { return nil }
+            return ActivityItem(
+                person: name,
+                kind: .garage,
+                action: "added \(mod.type.displayName.lowercased()) to their \(car.display)",
+                place: "",
+                timeAgo: time,
+                carRef: ActivityCarRef(
+                    id: car.id, make: car.make, model: car.model, year: car.year,
+                    color: car.color, nickname: car.nickname, imageURL: car.imageURL,
+                    carType: car.carType
+                )
+            )
         }
     }
 }

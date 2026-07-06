@@ -15,9 +15,10 @@ struct ActivityFeedEntry: Codable, Identifiable, Sendable {
     let car: CarSummary?
     let spot: SpotSummary?
     let drive: DriveSummary?
+    let modification: ModificationSummary?
 
     enum CodingKeys: String, CodingKey {
-        case id, type, actor, car, spot, drive
+        case id, type, actor, car, spot, drive, modification
         case actorID   = "actor_id"
         case createdAt = "created_at"
     }
@@ -33,9 +34,19 @@ struct ActivityFeedEntry: Codable, Identifiable, Sendable {
     }
 
     struct CarSummary: Codable, Sendable {
+        let id: UUID
         let make: String
         let model: String
         let year: Int?
+        let color: String?
+        let nickname: String?
+        let imageURL: String?
+        let carType: CarCategory
+        enum CodingKeys: String, CodingKey {
+            case id, make, model, year, color, nickname
+            case imageURL = "image_url"
+            case carType  = "car_type"
+        }
         var display: String {
             if let year { return "\(year) \(make) \(model)" }
             return "\(make) \(model)"
@@ -57,6 +68,11 @@ struct ActivityFeedEntry: Codable, Identifiable, Sendable {
         enum CodingKeys: String, CodingKey {
             case distanceMiles = "distance_miles"
         }
+    }
+
+    struct ModificationSummary: Codable, Sendable {
+        let type: ModificationType
+        let car: CarSummary?
     }
 }
 
@@ -135,6 +151,15 @@ struct ActivityService {
         try await insert(type: .gameProgress)
     }
 
+    func logModificationAdded(modificationID: UUID) async throws {
+        try await insert(type: .modificationAdded, modificationID: modificationID)
+    }
+
+    // TODO: no drive-logging feature exists yet — wire this up once one does.
+    func logDriveLogged(driveID: UUID) async throws {
+        try await insert(type: .driveLogged, driveID: driveID)
+    }
+
     // MARK: - Read (called by HomeViewModel)
 
     /// Fetches the signed-in user's home feed: their own activities plus
@@ -173,9 +198,10 @@ struct ActivityService {
             .select("""
                 id, actor_id, type, created_at,
                 actor:profiles(display_name, username),
-                car:cars(make, model, year),
+                car:cars(id, make, model, year, color, nickname, image_url, car_type),
                 spot:car_spots(make, model, location_label),
-                drive:drives(distance_miles)
+                drive:drives(distance_miles),
+                modification:car_modifications(type, car:cars(id, make, model, year, color, nickname, image_url, car_type))
             """)
             .in("actor_id", values: actorIDs)
             .order("created_at", ascending: false)
@@ -267,7 +293,8 @@ struct ActivityService {
         type: ActivityType,
         carID: UUID? = nil,
         carSpotID: UUID? = nil,
-        driveID: UUID? = nil
+        driveID: UUID? = nil,
+        modificationID: UUID? = nil
     ) async throws {
         let userID = try await requireUserID()
         struct NewActivity: Encodable {
@@ -276,13 +303,15 @@ struct ActivityService {
             let car_id: UUID?
             let car_spot_id: UUID?
             let drive_id: UUID?
+            let car_modification_id: UUID?
         }
         let payload = NewActivity(
             actor_id: userID,
             type: type.rawValue,
             car_id: carID,
             car_spot_id: carSpotID,
-            drive_id: driveID
+            drive_id: driveID,
+            car_modification_id: modificationID
         )
         try await supabase.from("activities").insert(payload).execute()
     }

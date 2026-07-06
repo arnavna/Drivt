@@ -48,6 +48,38 @@ struct ActivityItem: Identifiable {
     let action: String
     let place: String
     let timeAgo: String
+    /// Set only for garage/dream-car (and modification) activities — lets
+    /// the row show a tappable photo that navigates to the car's detail page.
+    let carRef: ActivityCarRef?
+
+    init(person: String, kind: ActivityKind, action: String, place: String,
+         timeAgo: String, carRef: ActivityCarRef? = nil) {
+        self.person = person
+        self.kind = kind
+        self.action = action
+        self.place = place
+        self.timeAgo = timeAgo
+        self.carRef = carRef
+    }
+}
+
+/// Lightweight, navigable reference to a car shown in the activity feed —
+/// carries just enough to render a read-only detail screen without a
+/// second network round-trip.
+struct ActivityCarRef: Identifiable, Hashable {
+    let id: UUID
+    let make: String
+    let model: String
+    let year: Int?
+    let color: String?
+    let nickname: String?
+    let imageURL: String?
+    let carType: CarCategory
+
+    var displayTitle: String {
+        if let year { return "\(year) \(make) \(model)" }
+        return "\(make) \(model)"
+    }
 }
 
 /// Static sample data so Home renders without a backend.

@@ -12,7 +12,14 @@ struct ActivityFeedRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            avatar
+            if let carRef = item.carRef {
+                NavigationLink(value: carRef) {
+                    carPhoto(carRef)
+                }
+                .buttonStyle(.plain)
+            } else {
+                avatar
+            }
 
             VStack(alignment: .leading, spacing: 3) {
                 (
@@ -55,6 +62,25 @@ struct ActivityFeedRow: View {
 
     private var initials: String {
         String(item.person.prefix(1))
+    }
+
+    private func carPhoto(_ carRef: ActivityCarRef) -> some View {
+        ZStack {
+            AppColor.raised
+            if let urlString = carRef.imageURL, let url = URL(string: urlString) {
+                AsyncImage(url: url) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    Car2DSilhouette(type: .infer(make: carRef.make, model: carRef.model), tint: AppColor.textFaint)
+                        .padding(6)
+                }
+            } else {
+                Car2DSilhouette(type: .infer(make: carRef.make, model: carRef.model), tint: AppColor.textFaint)
+                    .padding(6)
+            }
+        }
+        .frame(width: 36, height: 36)
+        .clipShape(Circle())
     }
 
     /// Accent color reflects the kind of activity (Night Drive color rules).
