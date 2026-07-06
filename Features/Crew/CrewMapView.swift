@@ -15,7 +15,7 @@ struct CrewMapView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Share mine")
+                Text("Activity Location")
                     .font(.caption)
                     .foregroundColor(AppColor.textMuted)
                 Toggle(
