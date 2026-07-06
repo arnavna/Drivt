@@ -54,16 +54,17 @@ struct GamesView: View {
                         nowPlayingSection
                             .padding(.horizontal, 16)
 
-                        // Leaderboard — real data for the featured Spot Race
-                        // game if one exists, otherwise the placeholder.
-                        LeaderboardCard(
-                            entries: gamesViewModel.featuredGame != nil
-                                ? gamesViewModel.asLeaderboardEntries(currentUserID: currentUserID)
-                                : GamesMockData.leaderboard,
-                            group: gamesViewModel.featuredGame?.title ?? "All Players",
-                            onTapAvatar: { previewedUserID = $0 }
-                        )
-                        .padding(.horizontal, 16)
+                        // Leaderboard — only shown when there's a real
+                        // featured Spot Race game to rank; no placeholder.
+                        if let featured = gamesViewModel.featuredGame {
+                            LeaderboardCard(
+                                entries: gamesViewModel.asLeaderboardEntries(currentUserID: currentUserID),
+                                group: featured.title,
+                                onTapAvatar: { previewedUserID = $0 },
+                                onSeeFullLeaderboard: { navigationPath.append(featured.id) }
+                            )
+                            .padding(.horizontal, 16)
+                        }
 
                         StartGameSection(options: GamesMockData.gameOptions) { option in
                             guard option.name == "Spot Race" else { return }
@@ -173,14 +174,23 @@ struct GamesView: View {
 
     @ViewBuilder
     private var nowPlayingSection: some View {
-        if viewModel.isLoading {
+        if viewModel.isLoading || gamesViewModel.isLoading {
             HStack(spacing: 10) {
                 ProgressView().tint(GC.textFaint)
-                Text("Loading challenge…")
+                Text("Loading…")
                     .font(.subheadline)
                     .foregroundColor(GC.textFaint)
             }
             .padding(.vertical, 20)
+
+        } else if let featured = gamesViewModel.featuredGame {
+            // A real Spot Race game takes priority over the older
+            // weekly-challenge card when one is active.
+            SpotRaceNowPlayingCard(
+                game: featured,
+                myEntry: gamesViewModel.myFeaturedEntry(currentUserID: currentUserID),
+                latestSpot: gamesViewModel.featuredRecentSpots.first
+            )
 
         } else if let game = viewModel.asActiveGame {
             NowPlayingCard(game: game)
@@ -195,8 +205,8 @@ struct GamesView: View {
         } else {
             ChallengeStatusCard(
                 icon: "clock",
-                title: "No active challenge",
-                subtitle: "Check back soon for the next weekly challenge."
+                title: "No active game",
+                subtitle: "Start a car spotting game to begin."
             )
         }
     }

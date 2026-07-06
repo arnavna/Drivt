@@ -99,7 +99,7 @@ enum GamesMockData {
     static let gameOptions: [GameOption] = [
         .init(
             name: "Spot Race",
-            description: "Race friends to points, a rarity tier, or a specific car.",
+            description: "Race friends to points or a specific car.",
             metadata: "Timed or first-to · private game"
         ),
         .init(

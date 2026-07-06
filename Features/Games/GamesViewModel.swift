@@ -1,14 +1,18 @@
 import Foundation
 import Combine
 
-/// Backs the real "Spot Race" games section of the Games page — separate
-/// from `ChallengeViewModel`, which still owns the older weekly-challenge
-/// "Now Playing" card. `featuredGame` (the most recently created active
-/// game) also supplies the Leaderboard card's data when one exists.
+/// Backs the real "Spot Race" games section of the Games page.
+/// `featuredGame` (the most recently created active game) drives the Now
+/// Playing card and the Leaderboard card whenever one exists — the older
+/// `ChallengeViewModel`-driven weekly-challenge card only shows as a
+/// fallback when the signed-in user has no active Spot Race game.
 @MainActor
 final class GamesViewModel: ObservableObject {
     @Published private(set) var activeGames: [Game] = []
     @Published private(set) var featuredLeaderboard: [GameLeaderboardEntry] = []
+    /// Real recent qualifying spots for the featured game, newest first —
+    /// what the Now Playing card's "latest spot" section shows.
+    @Published private(set) var featuredRecentSpots: [GameQualifyingSpot] = []
     @Published private(set) var isLoading = false
     @Published var errorMessage: String?
 
@@ -37,9 +41,12 @@ final class GamesViewModel: ObservableObject {
         await runCatchingCancellation {
             activeGames = try await gameService.fetchActiveGamesForCurrentUser()
             if let featured = featuredGame {
-                featuredLeaderboard = try await gameService.fetchGameLeaderboard(gameID: featured.id)
+                let details = try await gameService.fetchGameDetails(gameID: featured.id)
+                featuredLeaderboard = details.leaderboard
+                featuredRecentSpots = details.recentSpots
             } else {
                 featuredLeaderboard = []
+                featuredRecentSpots = []
             }
             errorMessage = nil
         } onError: { message in
@@ -64,5 +71,13 @@ final class GamesViewModel: ObservableObject {
                 userID: entry.userID
             )
         }
+    }
+
+    /// The signed-in user's own row in the featured game's leaderboard —
+    /// "progress" on the Now Playing card. `nil` before the user has
+    /// joined/scored, or before `currentUserID` is known yet.
+    func myFeaturedEntry(currentUserID: UUID?) -> GameLeaderboardEntry? {
+        guard let currentUserID else { return nil }
+        return featuredLeaderboard.first { $0.userID == currentUserID }
     }
 }

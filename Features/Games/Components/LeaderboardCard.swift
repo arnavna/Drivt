@@ -4,6 +4,9 @@ struct LeaderboardCard: View {
     let entries: [LeaderboardEntry]
     let group: String
     var onTapAvatar: ((UUID) -> Void)? = nil
+    /// When provided, "See full leaderboard" navigates via this closure
+    /// (e.g. to the full per-game screen) instead of expanding inline.
+    var onSeeFullLeaderboard: (() -> Void)? = nil
 
     @State private var expanded = false
 
@@ -17,6 +20,14 @@ struct LeaderboardCard: View {
 
     private var youVisibleInTop: Bool {
         topEntries.contains(where: { $0.isCurrentUser })
+    }
+
+    private var footerLabel: String {
+        onSeeFullLeaderboard != nil ? "See full leaderboard" : (expanded ? "Show less" : "See full leaderboard")
+    }
+
+    private var footerIcon: String {
+        onSeeFullLeaderboard != nil ? "chevron.right" : (expanded ? "chevron.up" : "chevron.down")
     }
 
     var body: some View {
@@ -52,14 +63,18 @@ struct LeaderboardCard: View {
             Divider().background(GC.border).padding(.top, 2)
 
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() }
+                if let onSeeFullLeaderboard {
+                    onSeeFullLeaderboard()
+                } else {
+                    withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() }
+                }
             } label: {
                 HStack {
-                    Text(expanded ? "Show less" : "See full leaderboard")
+                    Text(footerLabel)
                         .font(.caption.weight(.medium))
                         .foregroundColor(GC.textMuted)
                     Spacer()
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    Image(systemName: footerIcon)
                         .font(.caption)
                         .foregroundColor(GC.textFaint)
                 }
