@@ -322,14 +322,20 @@ final class CameraSpottingViewModel: ObservableObject {
     /// everything out when the spot doesn't count for points — "do not
     /// over-award uncertain recognition" is enforced at the data layer,
     /// not just via the separate `countsForPoints` flag, so nothing
-    /// downstream can accidentally sum an unverified spot's points.
+    /// downstream can accidentally sum an unverified spot's points. A
+    /// verified spot that didn't match any catalog entry still earns a
+    /// flat 1 point rather than 0 — it's a confirmed real car, just not
+    /// one we have rarity data for yet.
     private func pointBreakdown(
         countsForPoints: Bool,
         match: CarDefinitionService.Match?,
         aiResult: CarRecognitionResult?
     ) async -> SpotPointBreakdown {
-        guard countsForPoints, let match else {
+        guard countsForPoints else {
             return SpotPointBreakdown(basePoints: 0, bonusPoints: 0, totalPoints: 0)
+        }
+        guard let match else {
+            return SpotPointBreakdown(basePoints: 1, bonusPoints: 0, totalPoints: 1)
         }
 
         let isFirstTime = (try? await scoringService.isFirstTimeSpot(carDefinitionID: match.definition.id)) ?? false
