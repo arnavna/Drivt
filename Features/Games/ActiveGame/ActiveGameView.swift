@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ActiveGameView: View {
     @StateObject private var viewModel: ActiveGameViewModel
+    @State private var previewedUserID: UUID?
 
     init(gameID: UUID) {
         _viewModel = StateObject(wrappedValue: ActiveGameViewModel(gameID: gameID))
@@ -53,6 +54,9 @@ struct ActiveGameView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
         .refreshable { await viewModel.load() }
+        .sheet(item: $previewedUserID) { userID in
+            ProfilePreviewView(userID: userID)
+        }
     }
 
     // MARK: - Header
@@ -202,6 +206,13 @@ struct ActiveGameView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundColor(rank == 1 ? GC.amber : GC.textFaint)
                 .frame(width: 18, alignment: .center)
+            AvatarView(
+                displayName: entry.displayName,
+                username: entry.username,
+                avatarURL: nil,
+                size: 30,
+                onTap: { previewedUserID = entry.userID }
+            )
             Text(entry.displayLabel)
                 .font(.subheadline.weight(isMe ? .semibold : .regular))
                 .foregroundColor(isMe ? GC.textMain : GC.textMuted)

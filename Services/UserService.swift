@@ -47,6 +47,19 @@ final class UserService {
             .value
     }
 
+    /// Fetches an arbitrary user's profile row by id — for viewing someone
+    /// else's profile (e.g. the profile preview sheet), as opposed to
+    /// `fetchProfile()` which is always the signed-in user.
+    func fetchProfile(id: UUID) async throws -> Profile {
+        try await supabase
+            .from("profiles")
+            .select()
+            .eq("id", value: id)
+            .single()
+            .execute()
+            .value
+    }
+
     // MARK: - Update
 
     /// Updates the display name and/or username on the current user's profile.

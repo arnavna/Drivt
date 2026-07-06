@@ -25,9 +25,11 @@ struct ActivityFeedEntry: Codable, Identifiable, Sendable {
     struct ActorSummary: Codable, Sendable {
         let displayName: String?
         let username: String?
+        let avatarURL: String?
         enum CodingKeys: String, CodingKey {
             case displayName = "display_name"
             case username
+            case avatarURL = "avatar_url"
         }
         var label: String { displayName ?? username ?? "Someone" }
     }
@@ -172,7 +174,7 @@ struct ActivityService {
             .from("activities")
             .select("""
                 id, actor_id, type, created_at,
-                actor:profiles(display_name, username),
+                actor:profiles(display_name, username, avatar_url),
                 car:cars(make, model, year),
                 spot:car_spots(make, model, location_label),
                 drive:drives(distance_miles)

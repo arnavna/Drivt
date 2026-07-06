@@ -43,11 +43,33 @@ enum ActivityKind {
 /// A single entry in the friend activity feed.
 struct ActivityItem: Identifiable {
     let id = UUID()
+    /// `nil` for static sample rows — real feed rows always have one, and
+    /// it's what a tapped avatar opens a profile preview for.
+    let actorID: UUID?
     let person: String
+    let avatarURL: String?
     let kind: ActivityKind
     let action: String
     let place: String
     let timeAgo: String
+
+    init(
+        actorID: UUID? = nil,
+        person: String,
+        avatarURL: String? = nil,
+        kind: ActivityKind,
+        action: String,
+        place: String,
+        timeAgo: String
+    ) {
+        self.actorID = actorID
+        self.person = person
+        self.avatarURL = avatarURL
+        self.kind = kind
+        self.action = action
+        self.place = place
+        self.timeAgo = timeAgo
+    }
 }
 
 /// Static sample data so Home renders without a backend.

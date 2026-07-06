@@ -9,6 +9,7 @@ struct FriendsListView: View {
     let onRefresh: () async -> Void
 
     @State private var pendingRemoval: FriendEntry?
+    @State private var previewedUserID: UUID?
 
     var body: some View {
         SwiftUI.Group {
@@ -45,11 +46,14 @@ struct FriendsListView: View {
             }
             Button("Cancel", role: .cancel) { pendingRemoval = nil }
         }
+        .sheet(item: $previewedUserID) { userID in
+            ProfilePreviewView(userID: userID)
+        }
     }
 
     private func row(for entry: FriendEntry) -> some View {
         HStack(spacing: 12) {
-            avatar(for: entry.profile)
+            AvatarView(profile: entry.profile, size: 44, onTap: { previewedUserID = entry.profile.id })
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(displayName(for: entry.profile))
@@ -78,26 +82,6 @@ struct FriendsListView: View {
             }
         }
         .padding(.vertical, 10)
-    }
-
-    private func avatar(for profile: Profile) -> some View {
-        ZStack {
-            Circle().fill(GAC.surface)
-            if let urlString = profile.avatarURL, let url = URL(string: urlString) {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Image(systemName: "person.fill")
-                        .foregroundColor(GAC.textFaint)
-                }
-                .clipShape(Circle())
-            } else {
-                Image(systemName: "person.fill")
-                    .foregroundColor(GAC.textFaint)
-            }
-        }
-        .frame(width: 44, height: 44)
-        .overlay(Circle().stroke(GAC.border, lineWidth: 1))
     }
 
     private func displayName(for profile: Profile) -> String {

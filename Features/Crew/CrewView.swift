@@ -31,6 +31,7 @@ struct CrewView: View {
     @State private var showCreateGroup  = false
     @State private var showingRequests  = false
     @State private var selectedTab: CrewTab = .friends
+    @State private var previewedUserID: UUID?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -51,7 +52,8 @@ struct CrewView: View {
                     referrerID:     auth.currentUserID,
                     onShowRequests: { showingRequests = true },
                     onSelectGroup:  { selectedGroup = $0 },
-                    onCreateGroup:  { showCreateGroup = true }
+                    onCreateGroup:  { showCreateGroup = true },
+                    onSelectProfile: { previewedUserID = $0 }
                 )
             case .map:
                 CrewMapView(viewModel: mapViewModel)
@@ -81,6 +83,9 @@ struct CrewView: View {
         .sheet(isPresented: $showingRequests) {
             RequestsView()
                 .onDisappear { Task { await viewModel.load() } }
+        }
+        .sheet(item: $previewedUserID) { userID in
+            ProfilePreviewView(userID: userID)
         }
         .alert("Error", isPresented: Binding(
             get:  { viewModel.errorMessage != nil },
@@ -112,6 +117,7 @@ private struct CrewFriendsTab: View {
     let onShowRequests: () -> Void
     let onSelectGroup:  (GroupDisplayItem) -> Void
     let onCreateGroup:  () -> Void
+    let onSelectProfile: (UUID) -> Void
 
     var body: some View {
         ScrollView {
@@ -140,7 +146,8 @@ private struct CrewFriendsTab: View {
                     contactsStatus: viewModel.contactsStatus,
                     referrerID:     referrerID,
                     onInvite:       { p in Task { await viewModel.sendFriendRequest(to: p) } },
-                    onRequestContacts: { Task { await viewModel.requestContactsAccess() } }
+                    onRequestContacts: { Task { await viewModel.requestContactsAccess() } },
+                    onSelectProfile: onSelectProfile
                 )
 
                 GroupsSection(
@@ -208,6 +215,7 @@ private struct InviteFriendsSection: View {
     let referrerID:        UUID?
     let onInvite:          (Profile) -> Void
     let onRequestContacts: () -> Void
+    let onSelectProfile:   (UUID) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -244,6 +252,7 @@ private struct InviteFriendsSection: View {
                             FriendCard(
                                 profile:   profile,
                                 isPending: pendingIDs.contains(profile.id),
+                                onTapAvatar: { onSelectProfile(profile.id) },
                                 onInvite:  { onInvite(profile) }
                             )
                         }
@@ -292,18 +301,14 @@ private struct InviteFriendsSection: View {
 // MARK: - Friend Card (in-app user)
 
 private struct FriendCard: View {
-    let profile:   Profile
-    let isPending: Bool
-    let onInvite:  () -> Void
+    let profile:     Profile
+    let isPending:   Bool
+    let onTapAvatar: () -> Void
+    let onInvite:    () -> Void
 
     var body: some View {
         VStack(spacing: 10) {
-            ZStack {
-                Circle().fill(AppColor.raised).frame(width: 52, height: 52)
-                Text(profile.initials)
-                    .font(.system(.title3, weight: .semibold))
-                    .foregroundColor(AppColor.textMuted)
-            }
+            AvatarView(profile: profile, size: 52, onTap: onTapAvatar)
 
             Text(profile.label)
                 .font(.system(.subheadline, weight: .medium))

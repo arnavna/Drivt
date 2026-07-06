@@ -113,7 +113,8 @@ final class ChallengeViewModel: ObservableObject {
                     rank: row.rank,
                     name: row.userID == myID ? "You" : row.displayName,
                     spots: row.spotCount,
-                    isCurrentUser: row.userID == myID
+                    isCurrentUser: row.userID == myID,
+                    userID: row.userID
                 )
             }
             leaderboardError = nil

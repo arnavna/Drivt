@@ -4,6 +4,7 @@ import Combine
 struct GroupDetailView: View {
     @StateObject private var viewModel: GroupDetailViewModel
     @State private var showInvite = false
+    @State private var previewedUserID: UUID?
 
     init(group: Group, userRole: GroupMemberRole) {
         _viewModel = StateObject(wrappedValue: GroupDetailViewModel(group: group, userRole: userRole))
@@ -38,6 +39,9 @@ struct GroupDetailView: View {
             Task { await viewModel.load() }
         }) {
             InviteToGroupSheet(viewModel: viewModel)
+        }
+        .sheet(item: $previewedUserID) { userID in
+            ProfilePreviewView(userID: userID)
         }
         .alert("Error",
                isPresented: Binding(
@@ -78,7 +82,7 @@ struct GroupDetailView: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(viewModel.members.enumerated()), id: \.element.id) { index, member in
-                        MemberRow(member: member)
+                        MemberRow(member: member, onTapAvatar: { previewedUserID = member.userID })
                         if index < viewModel.members.count - 1 {
                             Divider().background(AppColor.border).padding(.leading, 52)
                         }
@@ -112,7 +116,7 @@ struct GroupDetailView: View {
                 let visible = Array(viewModel.activities.prefix(15))
                 VStack(spacing: 0) {
                     ForEach(Array(visible.enumerated()), id: \.element.id) { index, entry in
-                        GroupActivityRow(entry: entry)
+                        GroupActivityRow(entry: entry, onTapAvatar: { previewedUserID = entry.actorID })
                         if index < visible.count - 1 {
                             Divider().background(AppColor.border).padding(.leading, 52)
                         }
@@ -152,15 +156,17 @@ struct GroupDetailView: View {
 
 private struct MemberRow: View {
     let member: GroupMember
+    let onTapAvatar: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(AppColor.raised).frame(width: 36, height: 36)
-                Text(member.profile?.initials ?? "?")
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(AppColor.textMuted)
-            }
+            AvatarView(
+                displayName: member.profile?.displayName,
+                username: member.profile?.username,
+                avatarURL: member.profile?.avatarURL,
+                size: 36,
+                onTap: onTapAvatar
+            )
             Text(member.profile?.label ?? "Member")
                 .font(.subheadline)
                 .foregroundColor(AppColor.textMain)
@@ -183,15 +189,17 @@ private struct MemberRow: View {
 
 private struct GroupActivityRow: View {
     let entry: ActivityFeedEntry
+    let onTapAvatar: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(AppColor.raised).frame(width: 36, height: 36)
-                Text(String((entry.actor?.label ?? "?").prefix(1)).uppercased())
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(AppColor.textMuted)
-            }
+            AvatarView(
+                displayName: entry.actor?.displayName,
+                username: entry.actor?.username,
+                avatarURL: entry.actor?.avatarURL,
+                size: 36,
+                onTap: onTapAvatar
+            )
             VStack(alignment: .leading, spacing: 2) {
                 Text(activityText)
                     .font(.subheadline)
@@ -262,6 +270,7 @@ private struct GroupChallengeRow: View {
 private struct InviteToGroupSheet: View {
     @ObservedObject var viewModel: GroupDetailViewModel
     @Environment(\.dismiss) private var dismiss
+    @State private var previewedUserID: UUID?
 
     var body: some View {
         NavigationStack {
@@ -277,9 +286,11 @@ private struct InviteToGroupSheet: View {
                 } else {
                     List {
                         ForEach(viewModel.eligibleFriends) { friend in
-                            InvitableFriendRow(friend: friend) {
-                                Task { await viewModel.inviteFriend(userID: friend.id) }
-                            }
+                            InvitableFriendRow(
+                                friend: friend,
+                                onTapAvatar: { previewedUserID = friend.id },
+                                onInvite: { Task { await viewModel.inviteFriend(userID: friend.id) } }
+                            )
                             .listRowBackground(AppColor.surface)
                         }
                     }
@@ -298,22 +309,21 @@ private struct InviteToGroupSheet: View {
             }
         }
         .preferredColorScheme(.dark)
+        .sheet(item: $previewedUserID) { userID in
+            ProfilePreviewView(userID: userID)
+        }
     }
 }
 
 private struct InvitableFriendRow: View {
     let friend: Profile
+    let onTapAvatar: () -> Void
     let onInvite: () -> Void
     @State private var invited = false
 
     var body: some View {
         HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(AppColor.raised).frame(width: 36, height: 36)
-                Text(String((friend.displayName ?? friend.username ?? "?").prefix(1)).uppercased())
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(AppColor.textMuted)
-            }
+            AvatarView(profile: friend, size: 36, onTap: onTapAvatar)
             Text(friend.displayName ?? friend.username ?? "Unknown")
                 .font(.subheadline)
                 .foregroundColor(AppColor.textMain)

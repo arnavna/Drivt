@@ -103,13 +103,16 @@ final class HomeViewModel: ObservableObject {
 
     private func toItem(_ entry: ActivityFeedEntry) -> ActivityItem? {
         let name = entry.actor?.label ?? "Someone"
+        let avatarURL = entry.actor?.avatarURL
         let time = entry.createdAt.relativeLabel()
 
         switch entry.type {
         case .carSpotted:
             guard let spot = entry.spot else { return nil }
             return ActivityItem(
+                actorID: entry.actorID,
                 person: name,
+                avatarURL: avatarURL,
                 kind: .spot,
                 action: "spotted a \(spot.make) \(spot.model)",
                 place: spot.locationLabel ?? "nearby",
@@ -118,7 +121,9 @@ final class HomeViewModel: ObservableObject {
         case .carAdded:
             guard let car = entry.car else { return nil }
             return ActivityItem(
+                actorID: entry.actorID,
                 person: name,
+                avatarURL: avatarURL,
                 kind: .garage,
                 action: "added a \(car.display) to their garage",
                 place: "",
@@ -129,20 +134,22 @@ final class HomeViewModel: ObservableObject {
             if let d = entry.drive?.distanceMiles { miles = "\(Int(d))-mi" }
             else { miles = "a" }
             return ActivityItem(
+                actorID: entry.actorID,
                 person: name,
+                avatarURL: avatarURL,
                 kind: .drive,
                 action: "logged a \(miles) drive",
                 place: "",
                 timeAgo: time
             )
         case .friendAccepted:
-            return ActivityItem(person: name, kind: .social,
+            return ActivityItem(actorID: entry.actorID, person: name, avatarURL: avatarURL, kind: .social,
                                 action: "joined Apex", place: "", timeAgo: time)
         case .gameWon:
-            return ActivityItem(person: name, kind: .game,
+            return ActivityItem(actorID: entry.actorID, person: name, avatarURL: avatarURL, kind: .game,
                                 action: "won a car spotting game", place: "", timeAgo: time)
         case .gameProgress:
-            return ActivityItem(person: name, kind: .game,
+            return ActivityItem(actorID: entry.actorID, person: name, avatarURL: avatarURL, kind: .game,
                                 action: "is leading the challenge", place: "", timeAgo: time)
         }
     }

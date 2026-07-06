@@ -60,7 +60,8 @@ final class GamesViewModel: ObservableObject {
                 rank: index + 1,
                 name: entry.userID == currentUserID ? "You" : entry.displayLabel,
                 spots: entry.qualifyingSpotCount,
-                isCurrentUser: entry.userID == currentUserID
+                isCurrentUser: entry.userID == currentUserID,
+                userID: entry.userID
             )
         }
     }

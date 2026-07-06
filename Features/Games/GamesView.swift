@@ -8,6 +8,7 @@ struct GamesView: View {
     @State private var isShowingStartGame = false
     @State private var navigationPath = NavigationPath()
     @State private var currentUserID: UUID?
+    @State private var previewedUserID: UUID?
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
@@ -59,7 +60,8 @@ struct GamesView: View {
                             entries: gamesViewModel.featuredGame != nil
                                 ? gamesViewModel.asLeaderboardEntries(currentUserID: currentUserID)
                                 : GamesMockData.leaderboard,
-                            group: gamesViewModel.featuredGame?.title ?? "All Players"
+                            group: gamesViewModel.featuredGame?.title ?? "All Players",
+                            onTapAvatar: { previewedUserID = $0 }
                         )
                         .padding(.horizontal, 16)
 
@@ -89,7 +91,9 @@ struct GamesView: View {
                 navigationPath.append(game.id)
             }
         }
-
+        .sheet(item: $previewedUserID) { userID in
+            ProfilePreviewView(userID: userID)
+        }
         .alert("Error", isPresented: Binding(
             get:  { viewModel.errorMessage != nil },
             set:  { if !$0 { viewModel.errorMessage = nil } }

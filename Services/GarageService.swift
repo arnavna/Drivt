@@ -219,4 +219,53 @@ final class GarageService {
             .value
         return rows.count
     }
+
+    // MARK: - Other users (profile preview)
+
+    /// Fetches an arbitrary user's owned cars (not the signed-in user's) —
+    /// for the "View Garage" screen reached from a profile preview.
+    func fetchCars(ownerID: UUID) async throws -> [GarageCar] {
+        try await supabase
+            .from("cars")
+            .select()
+            .eq("owner_id", value: ownerID)
+            .eq("car_type", value: CarCategory.owned.rawValue)
+            .order("created_at", ascending: false)
+            .execute()
+            .value
+    }
+
+    /// Count of `ownerID`'s owned cars, for the profile preview's stats row.
+    func fetchCarsCount(ownerID: UUID) async throws -> Int {
+        let response = try await supabase
+            .from("cars")
+            .select("id", head: true, count: .exact)
+            .eq("owner_id", value: ownerID)
+            .eq("car_type", value: CarCategory.owned.rawValue)
+            .execute()
+        return response.count ?? 0
+    }
+
+    /// Count of `spotterID`'s total spots, for the profile preview's stats row.
+    func fetchSpotsCount(spotterID: UUID) async throws -> Int {
+        let response = try await supabase
+            .from("car_spots")
+            .select("id", head: true, count: .exact)
+            .eq("spotter_id", value: spotterID)
+            .execute()
+        return response.count ?? 0
+    }
+
+    /// `spotterID`'s most recent spots, most recent first — for the profile
+    /// preview's "recent activity" section.
+    func fetchRecentSpots(spotterID: UUID, limit: Int) async throws -> [Spot] {
+        try await supabase
+            .from("car_spots")
+            .select()
+            .eq("spotter_id", value: spotterID)
+            .order("spotted_at", ascending: false)
+            .limit(limit)
+            .execute()
+            .value
+    }
 }

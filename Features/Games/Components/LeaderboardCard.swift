@@ -3,6 +3,7 @@ import SwiftUI
 struct LeaderboardCard: View {
     let entries: [LeaderboardEntry]
     let group: String
+    var onTapAvatar: ((UUID) -> Void)? = nil
 
     @State private var expanded = false
 
@@ -36,7 +37,7 @@ struct LeaderboardCard: View {
 
             // Top rows
             ForEach(topEntries.indices, id: \.self) { i in
-                LeaderboardRow(entry: topEntries[i])
+                LeaderboardRow(entry: topEntries[i], onTapAvatar: onTapAvatar)
                 if i < topEntries.count - 1 {
                     Divider().background(GC.border)
                 }
@@ -45,7 +46,7 @@ struct LeaderboardCard: View {
             // Always show "You" below a separator when collapsed and not in top 3
             if !expanded, let you = youEntry, !youVisibleInTop {
                 Divider().background(GC.border)
-                LeaderboardRow(entry: you)
+                LeaderboardRow(entry: you, onTapAvatar: onTapAvatar)
             }
 
             Divider().background(GC.border).padding(.top, 2)

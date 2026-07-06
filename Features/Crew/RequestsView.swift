@@ -13,6 +13,7 @@ private extension Profile {
 struct RequestsView: View {
     @StateObject private var viewModel = RequestsViewModel()
     @Environment(\.dismiss) private var dismiss
+    @State private var previewedUserID: UUID?
 
     var body: some View {
         NavigationStack {
@@ -24,14 +25,16 @@ struct RequestsView: View {
                         sentIDs:      viewModel.sentRequestIDs,
                         isSearching:  viewModel.isSearching,
                         onSearch:     { Task { await viewModel.search() } },
-                        onSend:       { p in Task { await viewModel.sendRequest(to: p) } }
+                        onSend:       { p in Task { await viewModel.sendRequest(to: p) } },
+                        onSelectProfile: { previewedUserID = $0 }
                     )
 
                     IncomingSection(
                         requests:  viewModel.incomingRequests,
                         isLoading: viewModel.isLoading,
                         onAccept:  { r in Task { await viewModel.acceptRequest(r) } },
-                        onDecline: { r in Task { await viewModel.declineRequest(r) } }
+                        onDecline: { r in Task { await viewModel.declineRequest(r) } },
+                        onSelectProfile: { previewedUserID = $0 }
                     )
                 }
                 .padding(.horizontal, 16)
@@ -55,6 +58,9 @@ struct RequestsView: View {
             } message: {
                 Text(viewModel.errorMessage ?? "")
             }
+            .sheet(item: $previewedUserID) { userID in
+                ProfilePreviewView(userID: userID)
+            }
         }
     }
 }
@@ -68,6 +74,7 @@ private struct SearchSection: View {
     let isSearching: Bool
     let onSearch:    () -> Void
     let onSend:      (Profile) -> Void
+    let onSelectProfile: (UUID) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -105,6 +112,7 @@ private struct SearchSection: View {
                         SearchResultRow(
                             profile:   profile,
                             isPending: sentIDs.contains(profile.id),
+                            onTapAvatar: { onSelectProfile(profile.id) },
                             onSend:    { onSend(profile) }
                         )
                         if index < results.count - 1 {
@@ -128,16 +136,12 @@ private struct SearchSection: View {
 private struct SearchResultRow: View {
     let profile:   Profile
     let isPending: Bool
+    let onTapAvatar: () -> Void
     let onSend:    () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(AppColor.raised).frame(width: 38, height: 38)
-                Text(profile.initials)
-                    .font(.system(.subheadline, weight: .semibold))
-                    .foregroundColor(AppColor.textMuted)
-            }
+            AvatarView(profile: profile, size: 38, onTap: onTapAvatar)
 
             Text(profile.label)
                 .font(.system(.subheadline, weight: .semibold))
@@ -168,6 +172,7 @@ private struct IncomingSection: View {
     let isLoading: Bool
     let onAccept:  (IncomingRequest) -> Void
     let onDecline: (IncomingRequest) -> Void
+    let onSelectProfile: (UUID) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -193,6 +198,7 @@ private struct IncomingSection: View {
                     ForEach(Array(requests.enumerated()), id: \.element.id) { index, req in
                         IncomingRow(
                             request:   req,
+                            onTapAvatar: { onSelectProfile(req.requester.id) },
                             onAccept:  { onAccept(req) },
                             onDecline: { onDecline(req) }
                         )
@@ -211,17 +217,13 @@ private struct IncomingSection: View {
 
 private struct IncomingRow: View {
     let request:   IncomingRequest
+    let onTapAvatar: () -> Void
     let onAccept:  () -> Void
     let onDecline: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(AppColor.raised).frame(width: 38, height: 38)
-                Text(request.requester.initials)
-                    .font(.system(.subheadline, weight: .semibold))
-                    .foregroundColor(AppColor.textMuted)
-            }
+            AvatarView(profile: request.requester, size: 38, onTap: onTapAvatar)
 
             Text(request.requester.label)
                 .font(.system(.subheadline, weight: .semibold))

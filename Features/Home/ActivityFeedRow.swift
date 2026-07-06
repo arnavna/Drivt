@@ -9,10 +9,17 @@ import SwiftUI
 
 struct ActivityFeedRow: View {
     let item: ActivityItem
+    var onTapAvatar: ((UUID) -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            avatar
+            AvatarView(
+                displayName: item.person,
+                username: nil,
+                avatarURL: item.avatarURL,
+                size: 36,
+                onTap: item.actorID.map { id in { onTapAvatar?(id) } }
+            )
 
             VStack(alignment: .leading, spacing: 3) {
                 (
@@ -40,21 +47,6 @@ struct ActivityFeedRow: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical, 10)
-    }
-
-    private var avatar: some View {
-        Circle()
-            .fill(AppColor.raised)
-            .frame(width: 36, height: 36)
-            .overlay(
-                Text(initials)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppColor.textMain)
-            )
-    }
-
-    private var initials: String {
-        String(item.person.prefix(1))
     }
 
     /// Accent color reflects the kind of activity (Night Drive color rules).

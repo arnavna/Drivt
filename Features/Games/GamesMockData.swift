@@ -54,6 +54,10 @@ struct LeaderboardEntry {
     let name: String
     let spots: Int
     let isCurrentUser: Bool
+    /// `nil` for static mock rows (no real person to preview); real
+    /// leaderboards (Games, Challenge) always set this, and it's what a
+    /// tapped avatar opens a profile preview for.
+    let userID: UUID? = nil
 }
 
 struct GameOption {

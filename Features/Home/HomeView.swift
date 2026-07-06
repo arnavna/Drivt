@@ -12,6 +12,7 @@ import SwiftUI
 
 struct HomeView: View {
     @StateObject private var viewModel = HomeViewModel()
+    @State private var previewedUserID: UUID?
 
     // Car strip remains static (Person 2's domain).
     private let car = HomeSampleData.currentCar
@@ -50,6 +51,9 @@ struct HomeView: View {
             Button("OK", role: .cancel) { viewModel.errorMessage = nil }
         } message: {
             Text(viewModel.errorMessage ?? "")
+        }
+        .sheet(item: $previewedUserID) { userID in
+            ProfilePreviewView(userID: userID)
         }
     }
 
@@ -106,7 +110,7 @@ struct HomeView: View {
             VStack(spacing: 0) {
                 let items = viewModel.friendActivities
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    ActivityFeedRow(item: item)
+                    ActivityFeedRow(item: item, onTapAvatar: { previewedUserID = $0 })
                     if index < items.count - 1 {
                         Divider().overlay(AppColor.border)
                     }

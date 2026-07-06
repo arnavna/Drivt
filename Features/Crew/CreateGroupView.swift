@@ -81,12 +81,7 @@ private struct FriendSelectionRow: View {
     var body: some View {
         Button(action: onToggle) {
             HStack(spacing: 12) {
-                ZStack {
-                    Circle().fill(AppColor.raised).frame(width: 36, height: 36)
-                    Text(String((friend.displayName ?? friend.username ?? "?").prefix(1)).uppercased())
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(AppColor.textMuted)
-                }
+                AvatarView(profile: friend, size: 36)
                 Text(friend.displayName ?? friend.username ?? "Unknown")
                     .font(.subheadline)
                     .foregroundColor(AppColor.textMain)
