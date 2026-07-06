@@ -6,11 +6,16 @@ import Combine
 
 struct MapActivityPin: Identifiable {
     let id: UUID
+    let actorID: UUID
     let coordinate: CLLocationCoordinate2D
-    let friendName: String
-    let carLabel: String
+    let actorName: String
+    let avatarURL: String?
+    let activityType: ActivityType
+    let activityDescription: String
     let locationLabel: String?
     let timeAgo: String
+    let imageURL: String?
+    let isCurrentUser: Bool
 }
 
 // MARK: - ViewModel
@@ -26,8 +31,10 @@ final class MapActivityViewModel: ObservableObject {
     private let activityService = ActivityService()
     private let userService = UserService()
     private let locationService = LocationService()
+    private var currentUserID: UUID?
 
     func load() async {
+        currentUserID = try? await supabase.auth.session.user.id
         if let enabled = try? await userService.fetchLocationSharing() {
             locationSharingEnabled = enabled
         }
@@ -58,6 +65,7 @@ final class MapActivityViewModel: ObservableObject {
         defer { isLoading = false }
         await runCatchingCancellation {
             let entries = try await activityService.fetchMapActivities()
+            let meID = self.currentUserID
             pins = entries.compactMap { entry in
                 guard
                     let spot = entry.spot,
@@ -65,13 +73,21 @@ final class MapActivityViewModel: ObservableObject {
                     let lng  = spot.longitude
                 else { return nil }
 
+                let isOwn = meID != nil && entry.actorID == meID
+                let name  = isOwn ? "You" : (entry.actor?.name ?? "Friend")
+
                 return MapActivityPin(
                     id: entry.id,
+                    actorID: entry.actorID,
                     coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng),
-                    friendName: entry.actor?.name ?? "Friend",
-                    carLabel: "\(spot.make) \(spot.model)",
+                    actorName: name,
+                    avatarURL: entry.actor?.avatarURL,
+                    activityType: entry.type,
+                    activityDescription: "\(spot.make) \(spot.model)",
                     locationLabel: spot.locationLabel,
-                    timeAgo: entry.createdAt.mapRelativeLabel()
+                    timeAgo: entry.createdAt.mapRelativeLabel(),
+                    imageURL: spot.imageURL,
+                    isCurrentUser: isOwn
                 )
             }
             errorMessage = nil
