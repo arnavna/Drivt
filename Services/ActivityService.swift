@@ -84,10 +84,12 @@ struct MapActivityEntry: Codable, Identifiable, Sendable {
     struct ActorSummary: Codable, Sendable {
         let displayName: String?
         let username: String?
+        let avatarURL: String?
         let locationSharingEnabled: Bool
         enum CodingKeys: String, CodingKey {
             case displayName = "display_name"
             case username
+            case avatarURL   = "avatar_url"
             case locationSharingEnabled = "location_sharing_enabled"
         }
         var name: String { displayName ?? username ?? "Friend" }
@@ -99,9 +101,11 @@ struct MapActivityEntry: Codable, Identifiable, Sendable {
         let latitude: Double?
         let longitude: Double?
         let locationLabel: String?
+        let imageURL: String?
         enum CodingKeys: String, CodingKey {
             case make, model, latitude, longitude
             case locationLabel = "location_label"
+            case imageURL      = "image_url"
         }
     }
 }
@@ -190,10 +194,10 @@ struct ActivityService {
 
     // MARK: - Map (called by MapActivityViewModel)
 
-    /// Fetches recent car-spotted activities from accepted friends who have
-    /// location sharing enabled. Returns at most 50 entries from the last 7 days.
-    /// Client-side filters out entries with no coordinates or sharing disabled,
-    /// so the caller receives only pinnable results.
+    /// Fetches recent car-spotted activities from accepted friends (who have location
+    /// sharing enabled) plus the current user's own spots. Returns at most 50 entries
+    /// from the last 7 days. Client-side filters out entries missing coordinates.
+    /// The user's own activities bypass the locationSharingEnabled check.
     func fetchMapActivities() async throws -> [MapActivityEntry] {
         let me = try await requireUserID()
 
@@ -215,7 +219,7 @@ struct ActivityService {
 
         let (sent, received) = try await (sentRows, receivedRows)
         let friendIDs = sent.map(\.addresseeID) + received.map(\.requesterID)
-        guard !friendIDs.isEmpty else { return [] }
+        let actorIDs  = (friendIDs + [me]).map { $0.uuidString.lowercased() }
 
         let formatter = ISO8601DateFormatter()
         let cutoff = formatter.string(from: Date().addingTimeInterval(-7 * 86400))
@@ -224,11 +228,11 @@ struct ActivityService {
             .from("activities")
             .select("""
                 id, actor_id, type, created_at,
-                actor:profiles(display_name, username, location_sharing_enabled),
-                spot:car_spots(make, model, latitude, longitude, location_label)
+                actor:profiles(display_name, username, avatar_url, location_sharing_enabled),
+                spot:car_spots(make, model, latitude, longitude, location_label, image_url)
             """)
             .eq("type", value: ActivityType.carSpotted.rawValue)
-            .in("actor_id", values: friendIDs.map { $0.uuidString.lowercased() })
+            .in("actor_id", values: actorIDs)
             .gte("created_at", value: cutoff)
             .order("created_at", ascending: false)
             .limit(50)
@@ -236,9 +240,9 @@ struct ActivityService {
             .value
 
         return entries.filter {
-            $0.actor?.locationSharingEnabled == true &&
-            $0.spot?.latitude != nil &&
-            $0.spot?.longitude != nil
+            let isOwn = $0.actorID == me
+            let sharingOK = isOwn || ($0.actor?.locationSharingEnabled == true)
+            return sharingOK && $0.spot?.latitude != nil && $0.spot?.longitude != nil
         }
     }
 
