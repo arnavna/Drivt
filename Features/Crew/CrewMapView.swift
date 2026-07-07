@@ -122,7 +122,7 @@ private struct ActivityMapRepresentable: UIViewRepresentable {
             if !context.coordinator.hasSetInitialRegion, let first = toAdd.first {
                 context.coordinator.hasSetInitialRegion = true
                 mapView.setRegion(
-                    MKCoordinateRegion(center: first.pin.coordinate,
+                    MKCoordinateRegion(center: first.coordinate,
                                       latitudinalMeters: 30_000,
                                       longitudinalMeters: 30_000),
                     animated: false
@@ -283,8 +283,8 @@ private struct ActivityMapPin: View {
                     .fill(AppColor.surface)
                     .frame(width: circleSize, height: circleSize)
                     .overlay(Circle().stroke(strokeColor, lineWidth: isSelected ? 2.5 : 2))
-                    .overlay(
-                        Group {
+                    .overlay {
+                        SwiftUI.Group {
                             if let urlStr = pin.avatarURL, let url = URL(string: urlStr) {
                                 AsyncImage(url: url) { phase in
                                     if let img = phase.image {
@@ -299,7 +299,7 @@ private struct ActivityMapPin: View {
                                 initialsView
                             }
                         }
-                    )
+                    }
                 ZStack {
                     Circle()
                         .fill(pin.activityType.mapBadgeColor)

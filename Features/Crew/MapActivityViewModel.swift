@@ -1,6 +1,8 @@
 import Foundation
 import MapKit
 import Combine
+import Auth
+import Supabase
 
 // MARK: - Pin model
 

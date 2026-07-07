@@ -1,5 +1,7 @@
 import Foundation
 import Combine
+import Auth
+import Supabase
 
 /// Backs `ProfilePreviewView`. Friends/groups counts are only meaningful
 /// (and only cheap/RLS-safe) for the signed-in user's own profile — see

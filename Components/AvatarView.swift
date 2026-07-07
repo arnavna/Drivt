@@ -21,7 +21,7 @@ struct AvatarView: View {
     }
 
     var body: some View {
-        Group {
+        SwiftUI.Group {
             if let onTap {
                 shape.contentShape(Circle()).onTapGesture(perform: onTap)
             } else {
