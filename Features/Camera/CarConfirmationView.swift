@@ -28,7 +28,9 @@ struct CarConfirmationView: View {
                     color: $viewModel.color,
                     trim: $viewModel.trim,
                     caption: $viewModel.caption,
-                    locationLabel: $viewModel.locationLabel
+                    locationLabel: $viewModel.locationLabel,
+                    makeOptions: viewModel.makeOptions,
+                    colorOptions: viewModel.colorOptions
                 )
                 .padding(.horizontal, 16)
 

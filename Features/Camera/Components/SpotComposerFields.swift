@@ -9,19 +9,21 @@ struct SpotComposerFields: View {
     @Binding var trim: String
     @Binding var caption: String
     @Binding var locationLabel: String
+    let makeOptions: [String]
+    let colorOptions: [String]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             fieldGroup {
                 labeledField("Year", text: $year, placeholder: "e.g. 2021", keyboard: .numberPad)
                 Divider().background(AppColor.border)
-                labeledField("Make", text: $make, placeholder: "e.g. Subaru")
+                SearchableSelectField(label: "Make", placeholder: "Select make", selection: $make, options: makeOptions)
                 Divider().background(AppColor.border)
                 labeledField("Model", text: $model, placeholder: "e.g. WRX")
                 Divider().background(AppColor.border)
                 labeledField("Trim", text: $trim, placeholder: "e.g. Premium")
                 Divider().background(AppColor.border)
-                labeledField("Color", text: $color, placeholder: "e.g. WR Blue")
+                SearchableSelectField(label: "Color", placeholder: "Select color", selection: $color, options: colorOptions)
             }
 
             fieldGroup {
@@ -74,7 +76,8 @@ struct SpotComposerFields: View {
     SpotComposerFields(
         year: .constant("2020"), make: .constant("Subaru"), model: .constant("WRX"),
         color: .constant("WR Blue"), trim: .constant("Premium"),
-        caption: .constant(""), locationLabel: .constant("Philadelphia, PA")
+        caption: .constant(""), locationLabel: .constant("Philadelphia, PA"),
+        makeOptions: CarCatalog.mergedMakes(catalogMakes: []), colorOptions: CarCatalog.colors
     )
     .padding(16)
     .background(AppColor.background)

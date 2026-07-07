@@ -11,6 +11,7 @@ struct GarageProfileHeader: View {
     let onLogout: () -> Void
 
     @State private var remindersEnabled = ReminderService.isEnabled
+    @State private var showSettings = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -31,7 +32,7 @@ struct GarageProfileHeader: View {
                 Spacer()
 
                 Button {
-                    // Profile editing lives with the account/avatar flow, not Garage.
+                    showSettings = true
                 } label: {
                     Text("Edit")
                         .font(.caption.weight(.medium))
@@ -62,6 +63,9 @@ struct GarageProfileHeader: View {
                 .font(.caption.weight(.medium))
                 .foregroundColor(GAC.textMuted)
             }
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView()
         }
     }
 
