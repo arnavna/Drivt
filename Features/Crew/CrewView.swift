@@ -144,9 +144,10 @@ private struct CrewFriendsTab: View {
                 )
 
                 GroupsSection(
-                    items:    viewModel.groups,
-                    onTap:    onSelectGroup,
-                    onCreate: onCreateGroup
+                    items:       viewModel.groups,
+                    friendCount: viewModel.acceptedFriends.count,
+                    onTap:       onSelectGroup,
+                    onCreate:    onCreateGroup
                 )
             }
             .padding(.horizontal, 16)
@@ -467,15 +468,20 @@ private struct GroupInviteRow: View {
 // MARK: - Groups section (real data)
 
 private struct GroupsSection: View {
-    let items:    [GroupDisplayItem]
-    let onTap:    (GroupDisplayItem) -> Void
-    let onCreate: () -> Void
+    let items:       [GroupDisplayItem]
+    let friendCount: Int
+    let onTap:       (GroupDisplayItem) -> Void
+    let onCreate:    () -> Void
+
+    private var hasFriends: Bool { friendCount > 0 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "Your Groups")
 
-            if !items.isEmpty {
+            if items.isEmpty {
+                groupsEmptyState
+            } else {
                 VStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         GroupRow(item: item)
@@ -504,6 +510,39 @@ private struct GroupsSection: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.brakeOrange.opacity(0.3), lineWidth: 1))
             }
         }
+    }
+
+    private var groupsEmptyState: some View {
+        VStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(hasFriends ? AppColor.teal.opacity(0.12) : AppColor.raised)
+                    .frame(width: 52, height: 52)
+                Image(systemName: "person.3.fill")
+                    .font(.system(.headline))
+                    .foregroundColor(hasFriends ? AppColor.teal : AppColor.textFaint)
+            }
+            VStack(spacing: 4) {
+                Text(hasFriends ? "Start a Group" : "Groups")
+                    .font(.system(.subheadline, weight: .semibold))
+                    .foregroundColor(AppColor.textMain)
+                Text(hasFriends
+                    ? "You have \(friendCount) friend\(friendCount == 1 ? "" : "s") on Apex. Create a group to run challenges and share activity together."
+                    : "Add some friends first, then create a group to run challenges and track activity together.")
+                    .font(.caption)
+                    .foregroundColor(AppColor.textFaint)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 20)
+        .padding(.horizontal, 16)
+        .background(AppColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(hasFriends ? AppColor.teal.opacity(0.25) : AppColor.border, lineWidth: 1)
+        )
     }
 }
 
