@@ -276,6 +276,45 @@ final class FriendService {
         }
     }
 
+    /// Read-only: `userID`'s accepted friends, for browsing someone else's
+    /// public friends list (profile preview). Relies on the
+    /// "friendships: read if either party has public stats" policy (see the
+    /// `20260707000000_stats_privacy` migration) — callers are expected to
+    /// have already checked `userID`'s `stats_private` flag before showing
+    /// this, since RLS only makes the rows readable, it doesn't hide the
+    /// entry point.
+    func fetchFriends(userID: UUID) async throws -> [Profile] {
+        async let sent: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("requester_id", value: userID)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        async let received: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("addressee_id", value: userID)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        let (sentRows, receivedRows) = try await (sent, received)
+        let friendIDs = Set(
+            sentRows.map(\.addresseeID) +
+            receivedRows.map(\.requesterID)
+        )
+        guard !friendIDs.isEmpty else { return [] }
+
+        return try await supabase
+            .from("profiles")
+            .select()
+            .in("id", values: Array(friendIDs))
+            .execute()
+            .value
+    }
+
     // MARK: - Remove
 
     /// Deletes an accepted friendship row outright (as opposed to

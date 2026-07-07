@@ -86,6 +86,23 @@ struct CarDefinitionService {
         return result
     }
 
+    /// Distinct makes across the active catalog (case-insensitive dedupe,
+    /// excluding the generic body-style-only placeholder rows) — the DB
+    /// half of the make picker's option list. Callers merge this with
+    /// `CarCatalog.supplementalMakes` so brands without catalog entries yet
+    /// still show up.
+    func fetchDistinctMakes() async throws -> [String] {
+        let definitions = try await fetchActiveCarDefinitions()
+        var seen = Set<String>()
+        var result: [String] = []
+        for definition in definitions.sorted(by: { $0.make < $1.make }) {
+            guard definition.make.lowercased() != "generic" else { continue }
+            guard seen.insert(definition.make.lowercased()).inserted else { continue }
+            result.append(definition.make)
+        }
+        return result
+    }
+
     /// Finds the best catalog match for an AI recognition result. Never
     /// throws on "nothing matched" — a `nil` result just means no catalog
     /// entry applies (generic/unrated spot), which is an expected, normal

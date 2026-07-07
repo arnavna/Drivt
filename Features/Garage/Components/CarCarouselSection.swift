@@ -42,7 +42,7 @@ struct CarCarouselSection: View {
                         .tag(index)
                     }
                 }
-                .frame(height: 260)
+                .frame(height: 210)
                 .tabViewStyle(.page(indexDisplayMode: .never))
 
                 if cars.count > 1 {

@@ -41,6 +41,7 @@ struct CameraSpottingView: View {
             Text(viewModel.errorMessage ?? "")
         }
         .task { await viewModel.fetchActiveChallenge() }
+        .task { await viewModel.loadMakeOptions() }
     }
 
     private var successState: some View {

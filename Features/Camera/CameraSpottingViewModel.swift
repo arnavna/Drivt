@@ -31,6 +31,14 @@ final class CameraSpottingViewModel: ObservableObject {
     @Published var caption = ""
     @Published var locationLabel = ""
 
+    /// Options for the make searchable picker — starts as just the static
+    /// supplemental list so the field is usable immediately, then gets the
+    /// live `car_definitions` makes merged in once `loadMakeOptions()`
+    /// resolves (see `CameraSpottingView`'s `.task`).
+    @Published private(set) var makeOptions: [String] = CarCatalog.mergedMakes(catalogMakes: [])
+    /// No DB source for color — always this static list.
+    let colorOptions: [String] = CarCatalog.colors
+
     @Published var errorMessage: String?
     /// One-shot trigger for the blocking "That entry doesn't match…" alert —
     /// fires when `requiresRetake` transitions to true (see
@@ -100,6 +108,13 @@ final class CameraSpottingViewModel: ObservableObject {
     /// ready by the time the user hits Submit.
     func fetchActiveChallenge() async {
         activeChallengeID = (try? await challengeService.fetchActiveChallenge())?.id
+    }
+
+    /// Merges the live catalog's makes into `makeOptions`. Best-effort —
+    /// on failure the static supplemental list (already set) still works.
+    func loadMakeOptions() async {
+        guard let catalogMakes = try? await carDefinitionService.fetchDistinctMakes() else { return }
+        makeOptions = CarCatalog.mergedMakes(catalogMakes: catalogMakes)
     }
 
     /// Kicks off blur → crop → upload → recognize → confirm once the user takes a photo.
@@ -204,15 +219,26 @@ final class CameraSpottingViewModel: ObservableObject {
     /// user types the exact year themselves.
     private func applyRecognition(_ result: CarRecognitionResult) {
         aiResult = result
-        make = result.make
+        // The server sanitizes a missing guess to the literal string
+        // "Unknown" (see recognize-car/index.ts's sanitizeIdentification) —
+        // treat that as no guess at all rather than prefilling the word
+        // "Unknown" into the field.
+        make = Self.isRealGuess(result.make) ? result.make : ""
         model = result.model
-        color = result.color
+        color = Self.isRealGuess(result.color) ? result.color : ""
 
         if let trim = result.trim,
            let trimConfidence = result.trimConfidence,
            trimConfidence >= CarRecognitionResult.optionalFieldConfidenceThreshold {
             self.trim = trim
         }
+    }
+
+    /// Whether an AI-returned make/color string is an actual guess, as
+    /// opposed to the server's "Unknown" placeholder for "no guess".
+    private static func isRealGuess(_ value: String) -> Bool {
+        let trimmed = value.trimmingCharacters(in: .whitespaces)
+        return !trimmed.isEmpty && trimmed.caseInsensitiveCompare("unknown") != .orderedSame
     }
 
     /// Back to the capture state — used by both the explicit "Retake"

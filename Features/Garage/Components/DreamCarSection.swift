@@ -38,7 +38,7 @@ struct DreamCarSection: View {
                         .tag(index)
                     }
                 }
-                .frame(height: 180)
+                .frame(height: 165)
                 .tabViewStyle(.page(indexDisplayMode: .never))
 
                 if dreamCars.count > 1 {

@@ -111,6 +111,38 @@ final class UserService {
             .execute()
     }
 
+    // MARK: - Stats privacy
+
+    /// Whether `id`'s Spotted/Cars/Friends stats and garage are visible to
+    /// other users. Takes an arbitrary id (unlike `fetchLocationSharing`,
+    /// which is always the signed-in user) since this is read for whoever's
+    /// profile preview is being shown, not just the caller's own.
+    func fetchStatsPrivacy(id: UUID) async throws -> Bool {
+        struct Row: Decodable {
+            let statsPrivate: Bool
+            enum CodingKeys: String, CodingKey {
+                case statsPrivate = "stats_private"
+            }
+        }
+        let row: Row = try await supabase
+            .from("profiles")
+            .select("stats_private")
+            .eq("id", value: id)
+            .single()
+            .execute()
+            .value
+        return row.statsPrivate
+    }
+
+    func updateStatsPrivacy(enabled: Bool) async throws {
+        let userID = try await requireUserID()
+        try await supabase
+            .from("profiles")
+            .update(["stats_private": enabled])
+            .eq("id", value: userID)
+            .execute()
+    }
+
     // MARK: - Username
 
     /// Whether `username` is free to take (case-sensitive exact match), ignoring
