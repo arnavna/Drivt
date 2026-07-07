@@ -1,4 +1,6 @@
 import SwiftUI
+import Auth
+import Supabase
 
 /// Minimal settings screen, reached from Garage's "Edit" affordance.
 /// Currently just stats privacy; a natural home for future account-level
