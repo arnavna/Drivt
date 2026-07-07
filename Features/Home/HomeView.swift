@@ -42,6 +42,9 @@ struct HomeView: View {
             }
             .refreshable { await viewModel.refresh() }
         }
+        .navigationDestination(for: ActivityCarRef.self) { carRef in
+            ActivityCarDetailView(carRef: carRef)
+        }
         .task { await viewModel.start() }
         .onDisappear { Task { await viewModel.stop() } }
         .alert("Error", isPresented: Binding(

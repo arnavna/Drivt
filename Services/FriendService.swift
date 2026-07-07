@@ -9,6 +9,8 @@ import Supabase
 /// the status column is the source of truth.
 final class FriendService {
 
+    private let activityService = ActivityService()
+
     // MARK: - Auth helper
 
     private func requireUserID() async throws -> UUID {
@@ -152,6 +154,8 @@ final class FriendService {
             .update(StatusUpdate(status: FriendshipStatus.accepted.rawValue))
             .eq("id", value: friendship.id)
             .execute()
+
+        try? await activityService.logFriendAccepted()
     }
 
     // MARK: - Decline

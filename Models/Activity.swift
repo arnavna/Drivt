@@ -2,14 +2,16 @@ import Foundation
 
 /// Matches the `activity_type` enum in `activities`.
 /// New values (friend_accepted, game_won, game_progress) require
-/// social_activity_migration.sql to be applied first.
+/// social_activity_migration.sql to be applied first. `modification_added`
+/// requires car_modification_activity_migration.sql.
 enum ActivityType: String, Codable, Sendable {
-    case carSpotted     = "car_spotted"
-    case carAdded       = "car_added"
-    case driveLogged    = "drive_logged"
-    case friendAccepted = "friend_accepted"
-    case gameWon        = "game_won"
-    case gameProgress   = "game_progress"
+    case carSpotted       = "car_spotted"
+    case carAdded         = "car_added"
+    case driveLogged      = "drive_logged"
+    case friendAccepted   = "friend_accepted"
+    case gameWon          = "game_won"
+    case gameProgress     = "game_progress"
+    case modificationAdded = "modification_added"
 }
 
 /// A row in `activities` — a normalized pointer, not stored copy. Exactly
@@ -27,15 +29,17 @@ struct Activity: Codable, Identifiable, Sendable {
     var carID: UUID?
     var carSpotID: UUID?
     var driveID: UUID?
+    var carModificationID: UUID?
     let createdAt: Date
 
     enum CodingKeys: String, CodingKey {
         case id
-        case actorID   = "actor_id"
+        case actorID           = "actor_id"
         case type
-        case carID     = "car_id"
-        case carSpotID = "car_spot_id"
-        case driveID   = "drive_id"
-        case createdAt = "created_at"
+        case carID             = "car_id"
+        case carSpotID         = "car_spot_id"
+        case driveID           = "drive_id"
+        case carModificationID = "car_modification_id"
+        case createdAt         = "created_at"
     }
 }
