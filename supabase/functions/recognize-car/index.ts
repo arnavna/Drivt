@@ -432,7 +432,13 @@ export default {
       const { identification, tokenUsage } = await identifyCar(imageUrl, apiKey, detail, includeTrim);
       console.log(
         `recognize-car: detail=${detail} includeTrim=${includeTrim} model=${OPENAI_MODEL}` +
-          ` tokenUsage=${tokenUsage ?? "unknown"} verificationStatus=${identification.verificationStatus}`,
+          ` tokenUsage=${tokenUsage ?? "unknown"} verificationStatus=${identification.verificationStatus}` +
+          ` make=${identification.make} model=${identification.model} confidence=${identification.confidence}` +
+          ` imageQualityScore=${identification.imageQualityScore ?? "null"}` +
+          ` isRealFullSizeCar=${identification.isRealFullSizeCar}` +
+          ` vehicleScaleConfidence=${identification.vehicleScaleConfidence}` +
+          ` imageUrlKind=${imageUrl.startsWith("data:") ? "inline-base64" : "remote-url"}` +
+          ` imageUrlBytesApprox=${imageUrl.startsWith("data:") ? Math.round(imageUrl.length * 0.75) : "n/a"}`,
       );
       return Response.json({
         ...identification,

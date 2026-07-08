@@ -5,6 +5,25 @@ import Combine
 /// place so they're easy to find and adjust without hunting through
 /// `CarRecognitionService`/`CameraSpottingViewModel`.
 enum RecognitionConfig {
+    // MARK: - Detail level
+
+    /// The OpenAI `image_url.detail` level for the first recognition pass.
+    ///
+    /// Was `.low` (a flat, cheap cost regardless of resolution — OpenAI
+    /// internally downsamples to a fixed 512×512/~85 tokens) from the
+    /// "low-detail-first" cost optimization. That saved money but was a
+    /// real recognition-quality regression: a `.low` image loses exactly
+    /// the fine detail needed to tell similar makes/models apart, and
+    /// worse, it's self-reinforcing — `imageQualityScore` (the signal that
+    /// gates escalating to a `.high` second pass, see
+    /// `firstPassConfidenceThreshold`/`minimumImageQualityForSecondPass`
+    /// below) is itself reported by the same low-detail-degraded first
+    /// pass, so a genuinely sharp photo could get marked low-quality
+    /// (because it's only ever shown a blurry-by-design 512×512 version)
+    /// and never escalate to the fix. Back to `.high` restores the
+    /// pre-regression behavior at several-times-higher per-scan cost.
+    static let firstPassDetail: CarRecognitionService.DetailLevel = .high
+
     // MARK: - Image preprocessing
 
     /// Longest side (in points) the analysis image is downscaled to
