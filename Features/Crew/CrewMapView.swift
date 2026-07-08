@@ -83,13 +83,14 @@ private final class ClusterAnnotationView: MKAnnotationView {
 private struct ActivityMapRepresentable: UIViewRepresentable {
     let pins: [MapActivityPin]
     @Binding var selectedPinID: UUID?
+    @Binding var selectedClusterPins: [MapActivityPin]
 
     private static let fallbackRegion = MKCoordinateRegion(
         center: CLLocationCoordinate2D(latitude: 39.15, longitude: -77.2),
         span: MKCoordinateSpan(latitudeDelta: 0.5, longitudeDelta: 0.5)
     )
 
-    func makeCoordinator() -> Coordinator { Coordinator(selectedPinID: $selectedPinID) }
+    func makeCoordinator() -> Coordinator { Coordinator(selectedPinID: $selectedPinID, selectedClusterPins: $selectedClusterPins) }
 
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
@@ -143,10 +144,14 @@ private struct ActivityMapRepresentable: UIViewRepresentable {
 
     final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         @Binding var selectedPinID: UUID?
+        @Binding var selectedClusterPins: [MapActivityPin]
         var currentSelectedID: UUID?
         var hasSetInitialRegion = false
 
-        init(selectedPinID: Binding<UUID?>) { _selectedPinID = selectedPinID }
+        init(selectedPinID: Binding<UUID?>, selectedClusterPins: Binding<[MapActivityPin]>) {
+            _selectedPinID = selectedPinID
+            _selectedClusterPins = selectedClusterPins
+        }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
             if annotation is MKUserLocation { return nil }
@@ -171,6 +176,7 @@ private struct ActivityMapRepresentable: UIViewRepresentable {
             mapView.deselectAnnotation(annotation, animated: false)
 
             if let act = annotation as? ActivityAnnotation {
+                withAnimation { selectedClusterPins = [] }
                 let newID: UUID? = selectedPinID == act.pin.id ? nil : act.pin.id
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
                     selectedPinID = newID
@@ -182,6 +188,11 @@ private struct ActivityMapRepresentable: UIViewRepresentable {
                 }
             } else if let cluster = annotation as? MKClusterAnnotation {
                 withAnimation { selectedPinID = nil }
+                let clusterPins = cluster.memberAnnotations
+                    .compactMap { ($0 as? ActivityAnnotation)?.pin }
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                    selectedClusterPins = clusterPins
+                }
                 let span = MKCoordinateSpan(
                     latitudeDelta: mapView.region.span.latitudeDelta / 3,
                     longitudeDelta: mapView.region.span.longitudeDelta / 3
@@ -192,7 +203,10 @@ private struct ActivityMapRepresentable: UIViewRepresentable {
 
         // Dismiss callout when tapping empty map space
         @objc func handleMapTap(_ gesture: UITapGestureRecognizer) {
-            withAnimation(.easeOut(duration: 0.2)) { selectedPinID = nil }
+            withAnimation(.easeOut(duration: 0.2)) {
+                selectedPinID = nil
+                selectedClusterPins = []
+            }
         }
 
         // Only fire for taps that don't land on an annotation view
@@ -215,6 +229,7 @@ private struct ActivityMapRepresentable: UIViewRepresentable {
 struct CrewMapView: View {
     @ObservedObject var viewModel: MapActivityViewModel
     @State private var selectedPinID: UUID?
+    @State private var selectedClusterPins: [MapActivityPin] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -242,11 +257,23 @@ struct CrewMapView: View {
             }
 
             ZStack(alignment: .topLeading) {
-                ActivityMapRepresentable(pins: viewModel.pins, selectedPinID: $selectedPinID)
+                ActivityMapRepresentable(pins: viewModel.pins, selectedPinID: $selectedPinID, selectedClusterPins: $selectedClusterPins)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.teal.opacity(0.2), lineWidth: 1))
 
-                if let selected = viewModel.pins.first(where: { $0.id == selectedPinID }) {
+                if !selectedClusterPins.isEmpty {
+                    ClusterListCard(pins: selectedClusterPins) { pinID in
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                            selectedPinID = pinID
+                            selectedClusterPins = []
+                        }
+                    }
+                    .padding(12)
+                    .transition(.asymmetric(
+                        insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .topLeading)),
+                        removal: .opacity
+                    ))
+                } else if let selected = viewModel.pins.first(where: { $0.id == selectedPinID }) {
                     ActivityCalloutCard(pin: selected)
                         .padding(12)
                         .transition(.asymmetric(
@@ -388,6 +415,105 @@ private struct ActivityCalloutCard: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
         .shadow(color: .black.opacity(0.4), radius: 10, x: 0, y: 4)
         .frame(maxWidth: 270)
+    }
+}
+
+// MARK: - Cluster list card
+
+private struct ClusterListCard: View {
+    let pins: [MapActivityPin]
+    let onSelect: (UUID) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(pins.count) activities here")
+                .font(.caption.weight(.semibold))
+                .foregroundColor(AppColor.textMuted)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(pins) { pin in
+                        Button { onSelect(pin.id) } label: {
+                            ClusterListItem(pin: pin)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(AppColor.surface.opacity(0.97)))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
+        .shadow(color: .black.opacity(0.4), radius: 10, x: 0, y: 4)
+        .frame(maxWidth: 270)
+    }
+}
+
+private struct ClusterListItem: View {
+    let pin: MapActivityPin
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ZStack(alignment: .bottomTrailing) {
+                Group {
+                    if let urlStr = pin.avatarURL, let url = URL(string: urlStr) {
+                        AsyncImage(url: url) { phase in
+                            if let img = phase.image {
+                                img.resizable().scaledToFill()
+                            } else {
+                                initialsCircle
+                            }
+                        }
+                        .frame(width: 36, height: 36)
+                        .clipShape(Circle())
+                    } else {
+                        initialsCircle
+                    }
+                }
+                ZStack {
+                    Circle()
+                        .fill(pin.activityType.mapBadgeColor)
+                        .frame(width: 14, height: 14)
+                        .overlay(Circle().stroke(AppColor.surface, lineWidth: 1))
+                    Image(systemName: pin.activityType.mapBadgeIcon)
+                        .font(.system(size: 6, weight: .bold))
+                        .foregroundColor(.white)
+                }
+                .offset(x: 3, y: 3)
+            }
+            .frame(width: 36, height: 36)
+
+            Text(pin.actorName)
+                .font(.caption2.weight(.semibold))
+                .foregroundColor(AppColor.textMain)
+                .lineLimit(1)
+                .frame(width: 68, alignment: .leading)
+
+            Text(pin.activityDescription)
+                .font(.caption2)
+                .foregroundColor(AppColor.textMuted)
+                .lineLimit(1)
+                .frame(width: 68, alignment: .leading)
+
+            Text(pin.timeAgo)
+                .font(.caption2)
+                .foregroundColor(AppColor.textFaint)
+                .frame(width: 68, alignment: .leading)
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8).fill(AppColor.raised))
+        .frame(width: 84)
+    }
+
+    private var initialsCircle: some View {
+        Circle()
+            .fill(AppColor.raised)
+            .frame(width: 36, height: 36)
+            .overlay(
+                Text(String(pin.actorName.prefix(1)).uppercased())
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(AppColor.textMuted)
+            )
     }
 }
 
