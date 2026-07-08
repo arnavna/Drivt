@@ -15,10 +15,10 @@ import Functions
 /// by design.
 struct CarRecognitionService {
     /// Mirrors the edge function's `image_url.detail` — "low" is a flat,
-    /// cheap cost regardless of image resolution; "high" costs several
-    /// times more. Always start with `.low`; see
-    /// `RecognitionConfig.enableSecondPassVerification` for when a `.high`
-    /// second pass is worth paying for.
+    /// cheap cost regardless of image resolution (OpenAI downsamples to a
+    /// fixed 512×512/~85 tokens internally); "high" costs several times
+    /// more but actually gives the model enough detail to distinguish
+    /// similar makes/models. See `RecognitionConfig.firstPassDetail`.
     enum DetailLevel: String {
         case low
         case high
@@ -60,17 +60,22 @@ struct CarRecognitionService {
     /// back to a blank, manually-editable form rather than a guessed
     /// result.
     ///
-    /// `detail`/`includeTrim` default to the cheapest first-pass settings;
-    /// callers only pass `.high`/`includeTrim: true` for an explicit
-    /// second pass (see `RecognitionConfig`).
+    /// `detail`/`includeTrim` default to `RecognitionConfig.firstPassDetail`
+    /// (first-pass settings); callers only pass `.high`/`includeTrim: true`
+    /// explicitly for a second pass (see `RecognitionConfig`).
     func recognize(
         image: UIImage,
-        detail: DetailLevel = .low,
+        detail: DetailLevel = RecognitionConfig.firstPassDetail,
         includeTrim: Bool = false
     ) async throws -> CarRecognitionResult {
         guard let jpegData = Self.compressedJPEG(for: image) else {
             throw RecognitionError.imageEncodingFailed
         }
+
+        debugLog(
+            "sending image size=\(Int(image.size.width))x\(Int(image.size.height))" +
+            " compressedBytes=\(jpegData.count) detail=\(detail.rawValue) includeTrim=\(includeTrim)"
+        )
 
         let hash = RecognitionCacheService.hash(for: jpegData)
         if let cached = try? await cacheService.cachedResult(forHash: hash) {
@@ -84,12 +89,25 @@ struct CarRecognitionService {
             "recognize-car",
             options: .init(body: request)
         )
+
+        #if DEBUG
+        if let rawJSON = String(data: data, encoding: .utf8) {
+            print("[CarRecognitionService] raw response: \(rawJSON)")
+        }
+        #endif
+
         let result = try JSONDecoder().decode(CarRecognitionResult.self, from: data)
         let meta = try? JSONDecoder().decode(RecognitionMeta.self, from: data)
 
         debugLog(
             "cache MISS hash=\(hash.prefix(12))… size=\(jpegData.count)B detail=\(detail.rawValue)" +
             " includeTrim=\(includeTrim) model=\(meta?.modelUsed ?? "?") tokens=\(meta?.tokenUsage.map(String.init) ?? "?")"
+        )
+        debugLog(
+            "parsed result: make=\(result.make) model=\(result.model) color=\(result.color)" +
+            " confidence=\(result.confidence) status=\(result.verificationStatus.rawValue)" +
+            " imageQualityScore=\(result.imageQualityScore.map(String.init) ?? "nil")" +
+            " isRealFullSizeCar=\(result.isRealFullSizeCar) vehicleScaleConfidence=\(result.vehicleScaleConfidence)"
         )
 
         // Best-effort — a cache-write failure should never fail recognition itself.

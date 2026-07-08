@@ -123,8 +123,10 @@ final class CameraSpottingViewModel: ObservableObject {
     }
 
     private func processCapturedImage(_ image: UIImage) async {
+        debugLog("captured image size=\(Int(image.size.width))x\(Int(image.size.height)) orientation=\(image.imageOrientation.rawValue)")
         stage = .processing("Blurring plate…")
         let processed = await LicensePlateBlurService.blurLicensePlateIfPossible(image)
+        debugLog("post-blur image size=\(Int(processed.size.width))x\(Int(processed.size.height))")
         processedImage = processed
         stage = .cropping
     }
@@ -140,6 +142,12 @@ final class CameraSpottingViewModel: ObservableObject {
     }
 
     private func uploadAndRecognize(fullImage: UIImage, recognitionImage: UIImage) async {
+        debugLog(
+            "fullImage size=\(Int(fullImage.size.width))x\(Int(fullImage.size.height))" +
+            " recognitionImage size=\(Int(recognitionImage.size.width))x\(Int(recognitionImage.size.height))" +
+            " (cropped=\(recognitionImage !== fullImage))"
+        )
+
         stage = .processing("Uploading photo…")
         let imageURL: String
         do {
@@ -147,9 +155,11 @@ final class CameraSpottingViewModel: ObservableObject {
                 fullImage, to: .spotImages, filename: "\(UUID().uuidString).jpg"
             )
             uploadedImageURL = imageURL
+            debugLog("upload succeeded, url=\(imageURL)")
         } catch is CancellationError {
             return
         } catch {
+            debugLog("upload FAILED: \(error.localizedDescription)")
             errorMessage = error.localizedDescription
             stage = .idle
             return
@@ -160,11 +170,13 @@ final class CameraSpottingViewModel: ObservableObject {
             let result = try await recognitionService.recognize(image: recognitionImage)
             applyRecognition(result)
             matchedDefinition = try? await carDefinitionService.findBestCarDefinitionMatch(for: result)
+            logVerificationReasoning(for: result)
             await runSecondPassIfWarranted(recognitionImage: recognitionImage, firstPass: result)
         } catch {
             // Recognition is best-effort — the user can always fill the form
             // in manually, so a failure here shouldn't block the flow. With
             // no AI result, the spot is treated as manual (no points).
+            debugLog("recognition FAILED: \(error.localizedDescription)")
             aiResult = nil
             matchedDefinition = nil
         }
@@ -196,7 +208,11 @@ final class CameraSpottingViewModel: ObservableObject {
         let isLowConfidenceButUsablePhoto = firstPass.confidence < RecognitionConfig.firstPassConfidenceThreshold
             && (firstPass.imageQualityScore ?? 0) >= RecognitionConfig.minimumImageQualityForSecondPass
 
-        guard isHighRarityMatch || isLowConfidenceButUsablePhoto else { return }
+        guard isHighRarityMatch || isLowConfidenceButUsablePhoto else {
+            debugLog("second pass skipped: isHighRarityMatch=\(isHighRarityMatch) isLowConfidenceButUsablePhoto=\(isLowConfidenceButUsablePhoto)")
+            return
+        }
+        debugLog("second pass triggered: isHighRarityMatch=\(isHighRarityMatch) isLowConfidenceButUsablePhoto=\(isLowConfidenceButUsablePhoto)")
 
         guard let secondPass = try? await recognitionService.recognize(
             image: recognitionImage, detail: .high, includeTrim: true
@@ -205,10 +221,14 @@ final class CameraSpottingViewModel: ObservableObject {
         // A second pass isn't assumed better just because it cost more —
         // only adopt it if it actually improved on (or matches) the first.
         guard secondPass.confidence >= RecognitionConfig.secondPassConfidenceThreshold
-            || secondPass.confidence >= firstPass.confidence else { return }
+            || secondPass.confidence >= firstPass.confidence else {
+            debugLog("second pass result discarded (confidence=\(secondPass.confidence) didn't clear bar or beat first pass=\(firstPass.confidence))")
+            return
+        }
 
         applyRecognition(secondPass)
         matchedDefinition = try? await carDefinitionService.findBestCarDefinitionMatch(for: secondPass)
+        logVerificationReasoning(for: secondPass)
     }
 
     /// Prefills the form from the AI guess. Make/model/color always
@@ -239,6 +259,30 @@ final class CameraSpottingViewModel: ObservableObject {
     private static func isRealGuess(_ value: String) -> Bool {
         let trimmed = value.trimmingCharacters(in: .whitespaces)
         return !trimmed.isEmpty && trimmed.caseInsensitiveCompare("unknown") != .orderedSame
+    }
+
+    private func debugLog(_ message: String) {
+        #if DEBUG
+        print("[CameraSpottingViewModel] \(message)")
+        #endif
+    }
+
+    /// Debug-only: explains why a spot did/didn't verify, so a "recognition
+    /// isn't working" report can be diagnosed as OpenAI's guess itself,
+    /// Swift-side confidence gating against the matched rarity tier, or a
+    /// retake-blocking conflict — rather than guessed at blind.
+    private func logVerificationReasoning(for result: CarRecognitionResult) {
+        #if DEBUG
+        let tier = matchedDefinition?.definition.rarityTier ?? .daily
+        debugLog(
+            "verification: aiStatus=\(result.verificationStatus.rawValue) confidence=\(result.confidence)" +
+            " matchedTier=\(tier.rawValue) requiredConfidence=\(tier.requiredConfidence)" +
+            " effectiveStatus=\(effectiveVerificationStatus.rawValue) earnsPoints=\(earnsPoints)"
+        )
+        if let reason = mismatchReason {
+            debugLog("retake required: \(reason)")
+        }
+        #endif
     }
 
     /// Back to the capture state — used by both the explicit "Retake"
