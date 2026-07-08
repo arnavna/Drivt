@@ -7,6 +7,9 @@ struct CarCarouselSection: View {
     let cars: [GarageCar]
     let dailyDriverID: UUID?
     var modifications: [UUID: [CarModification]] = [:]
+    /// Resolves a car to its matched `car_definitions.silhouette_type` —
+    /// see `GarageViewModel.silhouetteType(for:)`.
+    var silhouetteType: (GarageCar) -> String? = { _ in nil }
     let onAdd: () -> Void
     let onTap: (GarageCar) -> Void
     let onEdit: (GarageCar) -> Void
@@ -33,6 +36,7 @@ struct CarCarouselSection: View {
                             car: car,
                             modifications: modifications[car.id, default: []],
                             isDailyDriver: car.id == dailyDriverID,
+                            silhouetteType: silhouetteType(car),
                             onTap: { onTap(car) },
                             onEdit: { onEdit(car) },
                             onDelete: { onDelete(car) },

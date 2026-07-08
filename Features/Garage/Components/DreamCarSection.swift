@@ -6,6 +6,9 @@ import SwiftUI
 struct DreamCarSection: View {
     let dreamCars: [GarageCar]
     var modifications: [UUID: [CarModification]] = [:]
+    /// Resolves a car to its matched `car_definitions.silhouette_type` —
+    /// see `GarageViewModel.silhouetteType(for:)`.
+    var silhouetteType: (GarageCar) -> String? = { _ in nil }
     let onAdd: () -> Void
     let onTap: (GarageCar) -> Void
     let onEdit: (GarageCar) -> Void
@@ -30,6 +33,7 @@ struct DreamCarSection: View {
                         DreamCarCard(
                             car: car,
                             modifications: modifications[car.id, default: []],
+                            silhouetteType: silhouetteType(car),
                             onTap: { onTap(car) },
                             onEdit: { onEdit(car) },
                             onDelete: { onDelete(car) }
@@ -79,6 +83,9 @@ struct DreamCarSection: View {
 private struct DreamCarCard: View {
     let car: GarageCar
     var modifications: [CarModification] = []
+    /// Matched `car_definitions.silhouette_type` for this car — `nil`
+    /// renders the neutral "fallback_car" asset.
+    var silhouetteType: String? = nil
     var onTap: (() -> Void)? = nil
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
@@ -86,7 +93,7 @@ private struct DreamCarCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomTrailing) {
-                Car2DSilhouette(type: .infer(make: car.make, model: car.model), tint: GAC.amber)
+                GarageCarSilhouetteView(silhouetteType: silhouetteType)
                     .frame(height: 70)
                     .padding(.vertical, 10)
 

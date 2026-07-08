@@ -67,6 +67,34 @@ struct CarDefinitionService {
         return rows.first
     }
 
+    /// A single row's worth of data needed to resolve a garage car's
+    /// silhouette — just the columns that matter, not the full
+    /// `CarDefinition` (rarity/tags/etc. aren't needed for this and
+    /// shouldn't be fetched just to render a card).
+    struct SilhouetteLookupRow: Decodable, Sendable {
+        let make: String
+        let model: String
+        let silhouetteType: String?
+
+        enum CodingKeys: String, CodingKey {
+            case make, model
+            case silhouetteType = "silhouette_type"
+        }
+    }
+
+    /// Fetches (make, model, silhouette_type) for the whole active catalog
+    /// — what `GarageViewModel` needs to match an owned/dream `GarageCar`
+    /// (which has no direct link to `car_definitions`) to a silhouette
+    /// image by make/model, without fetching every other column.
+    func fetchSilhouetteLookup() async throws -> [SilhouetteLookupRow] {
+        try await supabase
+            .from("car_definitions")
+            .select("make, model, silhouette_type")
+            .eq("is_active", value: true)
+            .execute()
+            .value
+    }
+
     /// Distinct make/model pairs across the active catalog, deduped so a
     /// model with multiple year-range/trim rows (e.g. base Civic + Civic
     /// Type R) only shows once, and excluding the generic body-style

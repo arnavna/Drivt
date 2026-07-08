@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "minivan.png",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}
