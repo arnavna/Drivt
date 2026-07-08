@@ -456,7 +456,7 @@ private struct ClusterListItem: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             ZStack(alignment: .bottomTrailing) {
-                Group {
+                SwiftUI.Group {
                     if let urlStr = pin.avatarURL, let url = URL(string: urlStr) {
                         AsyncImage(url: url) { phase in
                             if let img = phase.image {
