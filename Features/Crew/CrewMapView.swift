@@ -95,6 +95,7 @@ private struct ActivityMapRepresentable: UIViewRepresentable {
         let map = MKMapView()
         map.delegate = context.coordinator
         map.overrideUserInterfaceStyle = .dark
+        map.preferredConfiguration = MKStandardMapConfiguration(emphasisStyle: .muted)
         map.region = Self.fallbackRegion
         map.showsUserLocation = false
         map.register(ActivityAnnotationView.self,

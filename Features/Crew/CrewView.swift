@@ -139,6 +139,7 @@ private struct CrewFriendsTab: View {
                 }
 
                 InviteFriendsSection(
+                    viewModel:      viewModel,
                     friends:        viewModel.suggestedFriends,
                     pendingIDs:     viewModel.pendingIDs,
                     isLoading:      viewModel.isLoading,
@@ -208,6 +209,7 @@ private struct RequestsBadgeButton: View {
 // MARK: - Invite Friends
 
 private struct InviteFriendsSection: View {
+    @ObservedObject var viewModel: CrewViewModel
     let friends:           [Profile]
     let pendingIDs:        Set<UUID>
     let isLoading:         Bool
@@ -228,7 +230,9 @@ private struct InviteFriendsSection: View {
                     // etc. render as tappable; apex:// alone wouldn't be.
                     // Once Associated Domains + AASA are set up for real, this
                     // same link opens the app directly as a universal link.
-                    ShareLink(item: ReferralService.inviteLinkHTTPSFallback(referrerID: referrerID)) {
+                    // Routed through the ViewModel so this is byte-for-byte
+                    // the same link each ContactCard's iMessage invite uses.
+                    ShareLink(item: viewModel.inviteLink(referrerID: referrerID)) {
                         Label("Invite", systemImage: "square.and.arrow.up")
                             .font(.system(.subheadline, weight: .medium))
                             .foregroundColor(AppColor.brakeOrange)
@@ -266,7 +270,7 @@ private struct InviteFriendsSection: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         ForEach(contacts) { contact in
-                            ContactCard(contact: contact)
+                            ContactCard(contact: contact, viewModel: viewModel, referrerID: referrerID)
                         }
                     }
                     .padding(.vertical, 2)
@@ -339,22 +343,15 @@ private struct FriendCard: View {
 // MARK: - Contact Card (device contact — share-sheet invite)
 
 private struct ContactCard: View {
-    let contact: ContactSuggestion
-
-    private var initials: String {
-        String(contact.name.prefix(1)).uppercased()
-    }
-
-    // Requires iOS 16+
-    private var inviteText: String {
-        "Hey! Join me on Apex — the car social app for local drives and car meets."
-    }
+    let contact:    ContactSuggestion
+    let viewModel:  CrewViewModel
+    let referrerID: UUID?
 
     var body: some View {
         VStack(spacing: 10) {
             ZStack {
                 Circle().fill(AppColor.raised).frame(width: 52, height: 52)
-                Text(initials)
+                Text(contact.initials)
                     .font(.system(.title3, weight: .semibold))
                     .foregroundColor(AppColor.textMuted)
             }
@@ -364,14 +361,16 @@ private struct ContactCard: View {
                 .foregroundColor(AppColor.textMain)
                 .lineLimit(1)
 
-            ShareLink(item: inviteText) {
-                Text("Invite")
-                    .font(.system(.caption, weight: .semibold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
-                    .background(AppColor.brakeOrange)
-                    .clipShape(Capsule())
+            if let referrerID {
+                ShareLink(item: viewModel.inviteMessage(referrerID: referrerID)) {
+                    Text("Invite")
+                        .font(.system(.caption, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 6)
+                        .background(AppColor.brakeOrange)
+                        .clipShape(Capsule())
+                }
             }
         }
         .padding(.vertical, 14)

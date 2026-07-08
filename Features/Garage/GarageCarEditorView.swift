@@ -43,9 +43,11 @@ struct GarageCarEditorView: View {
 
     @State private var isSaving = false
     @State private var errorMessage: String?
+    @State private var makeOptions: [String] = CarCatalog.mergedMakes(catalogMakes: [])
 
     private let garageService = GarageService()
     private let storageService = StorageService()
+    private let carDefinitionService = CarDefinitionService()
 
     init(mode: Mode, onSave: @escaping (GarageCar) -> Void) {
         self.mode = mode
@@ -98,9 +100,11 @@ struct GarageCarEditorView: View {
                     Section("Details") {
                         TextField(isDreamCar ? "Year (optional)" : "Year", text: $year)
                             .keyboardType(.numberPad)
-                        TextField("Make", text: $make)
+                        SearchableSelectField(label: "Make", placeholder: "Select make", selection: $make, options: makeOptions)
+                            .listRowInsets(EdgeInsets())
                         TextField("Model", text: $model)
-                        TextField("Color (optional)", text: $color)
+                        SearchableSelectField(label: "Color", placeholder: "Select color", selection: $color, options: CarCatalog.colors)
+                            .listRowInsets(EdgeInsets())
                         TextField("Nickname (optional)", text: $nickname)
                     }
                     .listRowBackground(GAC.raised)
@@ -139,6 +143,9 @@ struct GarageCarEditorView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .task {
+            await loadMakeOptions()
+        }
         .onChange(of: selectedPhotoItem) { _, newItem in
             Task {
                 if let data = try? await newItem?.loadTransferable(type: Data.self),
@@ -179,6 +186,13 @@ struct GarageCarEditorView: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
+    }
+
+    /// Merges the live catalog's makes into `makeOptions`. Best-effort —
+    /// on failure the static supplemental list (already set) still works.
+    private func loadMakeOptions() async {
+        guard let catalogMakes = try? await carDefinitionService.fetchDistinctMakes() else { return }
+        makeOptions = CarCatalog.mergedMakes(catalogMakes: catalogMakes)
     }
 
     private func save() {
