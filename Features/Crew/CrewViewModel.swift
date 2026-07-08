@@ -9,8 +9,21 @@ import Supabase
 
 struct ContactSuggestion: Identifiable {
     let id = UUID()
-    let name: String
+    let givenName: String
+    let familyName: String
     let phone: String?
+
+    var name: String {
+        [givenName, familyName].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// First letter of first + last name (e.g. "AG" for "Aadi Gupta"),
+    /// falling back to just the given-name initial if there's no last name.
+    var initials: String {
+        let first = givenName.prefix(1)
+        let last  = familyName.prefix(1)
+        return last.isEmpty ? first.uppercased() : "\(first)\(last)".uppercased()
+    }
 }
 
 // MARK: - Group display item (ViewModel-layer aggregate for GroupsSection)
@@ -39,6 +52,19 @@ final class CrewViewModel: ObservableObject {
 
     private let service      = FriendService()
     private let groupService = GroupService()
+
+    // MARK: - Invite link
+
+    /// Single source of truth for the invite link — both the top "Invite"
+    /// ShareLink and each contact's iMessage invite call this so the two
+    /// sharing paths always produce the exact same link/message.
+    func inviteLink(referrerID: UUID) -> URL {
+        ReferralService.inviteLinkHTTPSFallback(referrerID: referrerID)
+    }
+
+    func inviteMessage(referrerID: UUID) -> String {
+        "Hey! Join me on Apex -- the car social app for local drives and car meets.\n\n\(inviteLink(referrerID: referrerID).absoluteString)"
+    }
 
     // Holds the active realtime channel. Nil when not subscribed.
     private var requestsChannel: RealtimeChannelV2?
@@ -240,14 +266,16 @@ final class CrewViewModel: ObservableObject {
 
             var results: [ContactSuggestion] = []
             try? store.enumerateContacts(with: request) { contact, _ in
-                let name = [contact.givenName, contact.familyName]
-                    .filter { !$0.isEmpty }
-                    .joined(separator: " ")
-                guard !name.isEmpty else { return }
+                guard !contact.givenName.isEmpty || !contact.familyName.isEmpty else { return }
                 let phone = contact.phoneNumbers.first?.value.stringValue
-                results.append(ContactSuggestion(name: name, phone: phone))
+                results.append(ContactSuggestion(givenName: contact.givenName, familyName: contact.familyName, phone: phone))
             }
-            return results.sorted { $0.name < $1.name }
+            // Contacts with a phone number can be invited via SMS right away,
+            // so surface them first; alphabetical within each group.
+            return results.sorted {
+                if ($0.phone != nil) != ($1.phone != nil) { return $0.phone != nil }
+                return $0.name < $1.name
+            }
         }.value
 
         contactSuggestions = suggestions
