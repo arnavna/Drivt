@@ -5,6 +5,10 @@ import SwiftUI
 struct GarageCarDetailView: View {
     let car: GarageCar
     let isDailyDriver: Bool
+    /// Matched `car_definitions.silhouette_type` for this car — `nil`
+    /// renders the neutral "fallback_car" asset when there's no uploaded
+    /// photo either (see `photoBlock`).
+    let silhouetteType: String?
     let onEdit: () -> Void
     let onDelete: () -> Void
     /// `nil` for dream cars — daily driver only applies to owned cars.
@@ -18,12 +22,14 @@ struct GarageCarDetailView: View {
     init(
         car: GarageCar,
         isDailyDriver: Bool,
+        silhouetteType: String? = nil,
         onEdit: @escaping () -> Void,
         onDelete: @escaping () -> Void,
         onToggleDailyDriver: (() -> Void)?
     ) {
         self.car = car
         self.isDailyDriver = isDailyDriver
+        self.silhouetteType = silhouetteType
         self.onEdit = onEdit
         self.onDelete = onDelete
         self.onToggleDailyDriver = onToggleDailyDriver
@@ -165,11 +171,8 @@ struct GarageCarDetailView: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             } else {
-                Car2DSilhouette(
-                    type: .infer(make: car.make, model: car.model),
-                    tint: car.carType == .dream ? GAC.amber : GAC.blue
-                )
-                .frame(width: 200, height: 90)
+                GarageCarSilhouetteView(silhouetteType: silhouetteType)
+                    .frame(width: 200, height: 90)
             }
         }
         .frame(height: 190)

@@ -10,6 +10,12 @@ final class GarageViewModel: ObservableObject {
     @Published private(set) var friendsCount = 0
     /// Keyed by car ID — used for badge display on cards.
     @Published private(set) var modifications: [UUID: [CarModification]] = [:]
+    /// Keyed by "lowercased(make)|lowercased(model)" — resolves an owned/
+    /// dream `GarageCar` (which has no direct link to `car_definitions`)
+    /// to its catalog silhouette. Missing entry means no match, same as a
+    /// blank `silhouette_type` — both fall back to "fallback_car" (see
+    /// `GarageCarSilhouetteView`), never an invented guess.
+    private var silhouetteByMakeModel: [String: String] = [:]
 
     @Published var isLoading = false
     @Published var loadErrorMessage: String?
@@ -17,6 +23,7 @@ final class GarageViewModel: ObservableObject {
 
     private let garageService = GarageService()
     private let userService = UserService()
+    private let carDefinitionService = CarDefinitionService()
 
     /// The in-flight `load()` call, if any — cancelled before a new one
     /// starts so `.task` (on appear) and `.refreshable` (pull-to-refresh)
@@ -24,6 +31,14 @@ final class GarageViewModel: ObservableObject {
     private var loadTask: Task<Void, Never>?
 
     var dailyDriverID: UUID? { profile?.dailyDriverCarID }
+
+    /// The catalog silhouette to render for this car, matched by
+    /// make/model (case-insensitive) against `car_definitions` — `nil`
+    /// when there's no match, which `GarageCarSilhouetteView` renders as
+    /// the neutral "fallback_car" asset.
+    func silhouetteType(for car: GarageCar) -> String? {
+        silhouetteByMakeModel["\(car.make.lowercased())|\(car.model.lowercased())"]
+    }
 
     /// Loads profile, cars, spots, and friend count in parallel, then
     /// fetches modifications for all cars (best-effort — badge display only).
@@ -45,14 +60,26 @@ final class GarageViewModel: ObservableObject {
             async let carsTask = garageService.fetchCars()
             async let spotsTask = garageService.fetchSpots()
             async let friendsTask = garageService.fetchFriendsCount()
+            // Best-effort: a hiccup here should never block loading the
+            // garage itself, just leave cards on the "fallback_car" image.
+            async let silhouettesTask = (try? await carDefinitionService.fetchSilhouetteLookup()) ?? []
 
-            let (profile, cars, spots, friendsCount) = try await (profileTask, carsTask, spotsTask, friendsTask)
+            let (profile, cars, spots, friendsCount, silhouettes) = try await (
+                profileTask, carsTask, spotsTask, friendsTask, silhouettesTask
+            )
             try Task.checkCancellation()
             self.profile = profile
             self.ownedCars = cars.filter { $0.carType == .owned }
             self.dreamCars = cars.filter { $0.carType == .dream }
             self.spots = spots
             self.friendsCount = friendsCount
+            self.silhouetteByMakeModel = Dictionary(
+                silhouettes.compactMap { row -> (String, String)? in
+                    guard let silhouetteType = row.silhouetteType, !silhouetteType.isEmpty else { return nil }
+                    return ("\(row.make.lowercased())|\(row.model.lowercased())", silhouetteType)
+                },
+                uniquingKeysWith: { first, _ in first }
+            )
             loadErrorMessage = nil
 
             if let mods = try? await garageService.fetchModifications(carIDs: cars.map(\.id)) {

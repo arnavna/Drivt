@@ -54,6 +54,7 @@ struct GarageView: View {
                         cars: viewModel.ownedCars,
                         dailyDriverID: viewModel.dailyDriverID,
                         modifications: viewModel.modifications,
+                        silhouetteType: viewModel.silhouetteType(for:),
                         onAdd: { editorMode = .add(category: .owned) },
                         onTap: { detailCar = $0 },
                         onEdit: { editorMode = .edit($0) },
@@ -65,6 +66,7 @@ struct GarageView: View {
                     DreamCarSection(
                         dreamCars: viewModel.dreamCars,
                         modifications: viewModel.modifications,
+                        silhouetteType: viewModel.silhouetteType(for:),
                         onAdd: { editorMode = .add(category: .dream) },
                         onTap: { detailCar = $0 },
                         onEdit: { editorMode = .edit($0) },
@@ -106,6 +108,7 @@ struct GarageView: View {
             GarageCarDetailView(
                 car: car,
                 isDailyDriver: viewModel.dailyDriverID == car.id,
+                silhouetteType: viewModel.silhouetteType(for: car),
                 onEdit: {
                     detailCar = nil
                     editorMode = .edit(car)

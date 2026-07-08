@@ -4,6 +4,10 @@ struct GarageCarCard: View {
     let car: GarageCar
     var modifications: [CarModification] = []
     var isDailyDriver: Bool = false
+    /// Matched `car_definitions.silhouette_type` for this car, resolved by
+    /// `GarageViewModel.silhouetteType(for:)` — `nil` renders the neutral
+    /// "fallback_car" asset (see `GarageCarSilhouetteView`).
+    var silhouetteType: String? = nil
     var onTap: (() -> Void)? = nil
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
@@ -12,12 +16,9 @@ struct GarageCarCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomTrailing) {
-                Car2DSilhouette(
-                    type: .infer(make: car.make, model: car.model),
-                    tint: GAC.blue
-                )
-                .frame(height: 80)
-                .padding(.vertical, 12)
+                GarageCarSilhouetteView(silhouetteType: silhouetteType)
+                    .frame(height: 80)
+                    .padding(.vertical, 12)
 
                 if !modifications.isEmpty {
                     ModificationBadgeRow(modifications: modifications)

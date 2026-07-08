@@ -24,6 +24,13 @@ struct CarDefinition: Codable, Sendable, Equatable, Identifiable {
     var yearStart: Int
     var yearEnd: Int
     var bodyStyle: String?
+    /// Garage silhouette category (e.g. "compact_suv_crossover") — the
+    /// exact name of the Xcode asset to render for an owned/dream car
+    /// matched to this definition. Nullable: not every row has one, and
+    /// the app must never invent a value when it's missing (falls back
+    /// to a neutral "fallback_car" asset instead — see
+    /// `GarageCarSilhouetteView`).
+    var silhouetteType: String?
     var rarityTier: RarityTier
     /// From `rarity_tiers.base_points`, joined in by
     /// `car_definitions_with_points` — not stored on `car_definitions`
@@ -46,6 +53,7 @@ struct CarDefinition: Codable, Sendable, Equatable, Identifiable {
         case yearStart = "year_start"
         case yearEnd = "year_end"
         case bodyStyle = "body_style"
+        case silhouetteType = "silhouette_type"
         case rarityTier = "rarity_tier"
         case basePoints = "base_points"
         case tags, region
