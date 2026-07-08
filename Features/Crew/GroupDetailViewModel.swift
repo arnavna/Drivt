@@ -37,14 +37,20 @@ final class GroupDetailViewModel: ObservableObject {
     private func performLoad() async {
         isLoading = true
         defer { isLoading = false }
-        await runCatchingCancellation {
-            async let membersTask    = service.fetchGroupMembers(groupID: group.id)
-            async let activitiesTask = service.fetchGroupActivities(groupID: group.id)
-            async let challengesTask = service.fetchGroupChallenges(groupID: group.id)
-            (members, activities, challenges) = try await (membersTask, activitiesTask, challengesTask)
-        } onError: { message in
-            self.errorMessage = message
-        }
+        do {
+            members = try await service.fetchGroupMembers(groupID: group.id)
+        } catch is CancellationError { return
+        } catch { errorMessage = "MEMBERS: \(error)"; return }
+
+        do {
+            activities = try await service.fetchGroupActivities(groupID: group.id)
+        } catch is CancellationError { return
+        } catch { errorMessage = "ACTIVITIES: \(error)"; return }
+
+        do {
+            challenges = try await service.fetchGroupChallenges(groupID: group.id)
+        } catch is CancellationError { return
+        } catch { errorMessage = "CHALLENGES: \(error)"; return }
     }
 
     func loadEligibleFriends() async {
