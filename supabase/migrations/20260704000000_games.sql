@@ -6,12 +6,10 @@
 --  a hardcoded single-value enum) so future game types can be added
 --  later without another migration touching this table's shape.
 --
---  Also adds a minimal, real `groups`/`group_members` pair — the app's
---  only prior "group" concept (Crew tab) is 100% static mock data with no
---  table. This is intentionally small: just enough for a game to be
---  created against a group and enumerate its members. TODO: the Crew
---  tab's group UI could eventually read/write these same tables instead
---  of its mock data — not done here, out of scope for this migration.
+--  `groups`/`group_members`/`group_invites` already exist (see
+--  Assets/sql/group_migration.sql, applied separately, earlier) — this
+--  migration only reads them (groups.owner_id, not creator_id) and does
+--  not recreate or re-policy them.
 --
 --  Layout: all tables/indexes/triggers are created first (in FK-dependency
 --  order), then all RLS policies (several policies cross-reference other
@@ -20,24 +18,6 @@
 -- ============================================================
 
 -- ---------- TABLES ----------
-
-create table groups (
-  id         uuid primary key default gen_random_uuid(),
-  name       text not null,
-  creator_id uuid not null references profiles(id) on delete cascade,
-  created_at timestamptz not null default now()
-);
-
-create table group_members (
-  id         uuid primary key default gen_random_uuid(),
-  group_id   uuid not null references groups(id) on delete cascade,
-  user_id    uuid not null references profiles(id) on delete cascade,
-  added_at   timestamptz not null default now(),
-  unique (group_id, user_id)
-);
-
-create index idx_group_members_group on group_members (group_id);
-create index idx_group_members_user  on group_members (user_id);
 
 create table games (
   id                 uuid primary key default gen_random_uuid(),
@@ -133,45 +113,45 @@ create index idx_game_spot_entries_user on game_spot_entries (user_id);
 
 -- ---------- ROW LEVEL SECURITY ----------
 -- (All tables above already exist by this point — several of these
--- policies cross-reference each other.)
+-- policies cross-reference each other. groups/group_members already have
+-- their own RLS + policies from Assets/sql/group_migration.sql — not
+-- touched here.)
 
-alter table groups enable row level security;
-alter table group_members enable row level security;
 alter table games enable row level security;
 alter table game_participants enable row level security;
 alter table game_spot_entries enable row level security;
 
--- A user can see a group if they created it or are a member of it.
-create policy "groups: select own or member"
-  on groups for select to authenticated using (
-    creator_id = auth.uid()
-    or id in (select group_id from group_members where user_id = auth.uid())
+-- SECURITY DEFINER helpers (same pattern as is_group_member in
+-- group_migration.sql) avoid recursive RLS: games and game_participants
+-- policies each reference the other table, so without bypassing RLS
+-- inside these lookups, evaluating one policy re-triggers the other
+-- indefinitely ("infinite recursion detected in policy").
+create function is_game_creator(p_game_id uuid, p_user_id uuid)
+returns boolean language sql security definer stable as $$
+  select exists (
+    select 1 from games where id = p_game_id and creator_id = p_user_id
   );
+$$;
 
-create policy "groups: creator inserts"
-  on groups for insert to authenticated with check (creator_id = auth.uid());
-
--- A user can see membership rows for groups they belong to (lets members
--- see their fellow members), or their own row.
-create policy "group_members: select own or shared group"
-  on group_members for select to authenticated using (
-    user_id = auth.uid()
-    or group_id in (select gm.group_id from group_members gm where gm.user_id = auth.uid())
+create function is_game_participant(p_game_id uuid, p_user_id uuid)
+returns boolean language sql security definer stable as $$
+  select exists (
+    select 1 from game_participants where game_id = p_game_id and user_id = p_user_id
   );
+$$;
 
--- v1: only the group's creator can add members — no invite/accept flow
--- yet. TODO: mirror the friendships-style request/accept pattern here
--- if groups need self-service joining later.
-create policy "group_members: creator inserts"
-  on group_members for insert to authenticated with check (
-    group_id in (select id from groups where creator_id = auth.uid())
+create function is_joined_game_participant(p_game_id uuid, p_user_id uuid)
+returns boolean language sql security definer stable as $$
+  select exists (
+    select 1 from game_participants
+    where game_id = p_game_id and user_id = p_user_id and status = 'joined'
   );
+$$;
 
 -- Private games: visible only to the creator and invited/joined participants.
 create policy "games: select creator or participant"
   on games for select to authenticated using (
-    creator_id = auth.uid()
-    or id in (select game_id from game_participants where user_id = auth.uid())
+    creator_id = auth.uid() or is_game_participant(id, auth.uid())
   );
 
 create policy "games: creator inserts"
@@ -182,46 +162,40 @@ create policy "games: creator inserts"
 -- status/winner_user_id/completed_at in that path — see GameProgressService).
 create policy "games: creator or participant updates"
   on games for update to authenticated using (
-    creator_id = auth.uid()
-    or id in (select game_id from game_participants where user_id = auth.uid())
+    creator_id = auth.uid() or is_game_participant(id, auth.uid())
   );
 
 create policy "game_participants: select own or shared game"
   on game_participants for select to authenticated using (
     user_id = auth.uid()
-    or game_id in (select id from games where creator_id = auth.uid())
-    or game_id in (select gp.game_id from game_participants gp where gp.user_id = auth.uid())
+    or is_game_creator(game_id, auth.uid())
+    or is_game_participant(game_id, auth.uid())
   );
 
 -- Bulk-invited at creation time, from the creator's own client.
 create policy "game_participants: creator inserts invites"
   on game_participants for insert to authenticated with check (
-    game_id in (select id from games where creator_id = auth.uid())
+    is_game_creator(game_id, auth.uid())
   );
 
 -- A participant accepts/joins/declines their own row; the creator can
 -- also manage rows on games they created.
 create policy "game_participants: self or creator updates"
   on game_participants for update to authenticated using (
-    user_id = auth.uid()
-    or game_id in (select id from games where creator_id = auth.uid())
+    user_id = auth.uid() or is_game_creator(game_id, auth.uid())
   );
 
 create policy "game_spot_entries: select own or shared game"
   on game_spot_entries for select to authenticated using (
     user_id = auth.uid()
-    or game_id in (select id from games where creator_id = auth.uid())
-    or game_id in (select game_id from game_participants where user_id = auth.uid())
+    or is_game_creator(game_id, auth.uid())
+    or is_game_participant(game_id, auth.uid())
   );
 
 -- Only a joined participant can record their own entries.
 create policy "game_spot_entries: joined participant inserts own"
   on game_spot_entries for insert to authenticated with check (
-    user_id = auth.uid()
-    and game_id in (
-      select game_id from game_participants
-      where user_id = auth.uid() and status = 'joined'
-    )
+    user_id = auth.uid() and is_joined_game_participant(game_id, auth.uid())
   );
 
 -- ---------- READ HELPERS ----------

@@ -8,9 +8,20 @@ struct GameOptionCard: View {
         Button(action: { onTap?() }) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(option.name)
-                        .font(.subheadline.bold())
-                        .foregroundColor(GC.textMain)
+                    HStack(spacing: 6) {
+                        Text(option.name)
+                            .font(.subheadline.bold())
+                            .foregroundColor(GC.textMain)
+                        if option.isComingSoon {
+                            Text("COMING SOON")
+                                .font(.caption2.weight(.bold))
+                                .foregroundColor(GC.textFaint)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(GC.raised)
+                                .cornerRadius(4)
+                        }
+                    }
                     Text(option.description)
                         .font(.caption)
                         .foregroundColor(GC.textMuted)
