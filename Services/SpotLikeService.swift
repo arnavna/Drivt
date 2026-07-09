@@ -1,0 +1,58 @@
+import Foundation
+import Supabase
+
+/// Reads/writes `spot_likes` — friends-only likes on a Garage "Spotted"
+/// entry. RLS enforces the friends-only rule (self or an accepted friend of
+/// the spotter — see the `spot_likes` migration); this just shapes requests
+/// around it, same division of responsibility as `SpotService`.
+struct SpotLikeService {
+
+    private func requireUserID() async throws -> UUID {
+        try await supabase.auth.session.user.id
+    }
+
+    /// One summary per spot in `spotIDs` — total like count plus whether the
+    /// signed-in user is one of the likers. Two flat queries (all likes for
+    /// these spots, folded client-side) rather than a query per spot, so a
+    /// grid of any size costs one round trip.
+    func fetchLikeSummaries(spotIDs: [UUID]) async throws -> [UUID: SpotLikeSummary] {
+        guard !spotIDs.isEmpty else { return [:] }
+        let userID = try await requireUserID()
+
+        struct LikeRow: Decodable { let spot_id: UUID; let user_id: UUID }
+        let rows: [LikeRow] = try await supabase
+            .from("spot_likes")
+            .select("spot_id, user_id")
+            .in("spot_id", values: spotIDs.map { $0.uuidString.lowercased() })
+            .execute()
+            .value
+
+        var summaries: [UUID: SpotLikeSummary] = [:]
+        for row in rows {
+            var summary = summaries[row.spot_id, default: SpotLikeSummary(count: 0, likedByMe: false)]
+            summary.count += 1
+            if row.user_id == userID { summary.likedByMe = true }
+            summaries[row.spot_id] = summary
+        }
+        return summaries
+    }
+
+    func like(spotID: UUID) async throws {
+        let userID = try await requireUserID()
+        struct NewLike: Encodable { let spot_id: UUID; let user_id: UUID }
+        try await supabase
+            .from("spot_likes")
+            .insert(NewLike(spot_id: spotID, user_id: userID))
+            .execute()
+    }
+
+    func unlike(spotID: UUID) async throws {
+        let userID = try await requireUserID()
+        try await supabase
+            .from("spot_likes")
+            .delete()
+            .eq("spot_id", value: spotID)
+            .eq("user_id", value: userID)
+            .execute()
+    }
+}

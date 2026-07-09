@@ -7,6 +7,9 @@ final class GarageViewModel: ObservableObject {
     @Published private(set) var ownedCars: [GarageCar] = []
     @Published private(set) var dreamCars: [GarageCar] = []
     @Published private(set) var spots: [Spot] = []
+    /// Keyed by spot ID — aggregated like count + "did I like this",
+    /// see `SpotLikeService.fetchLikeSummaries`.
+    @Published private(set) var likeSummaries: [UUID: SpotLikeSummary] = [:]
     @Published private(set) var friendsCount = 0
     /// Keyed by car ID — used for badge display on cards.
     @Published private(set) var modifications: [UUID: [CarModification]] = [:]
@@ -24,6 +27,7 @@ final class GarageViewModel: ObservableObject {
     private let garageService = GarageService()
     private let userService = UserService()
     private let carDefinitionService = CarDefinitionService()
+    private let spotLikeService = SpotLikeService()
 
     /// The in-flight `load()` call, if any — cancelled before a new one
     /// starts so `.task` (on appear) and `.refreshable` (pull-to-refresh)
@@ -84,6 +88,12 @@ final class GarageViewModel: ObservableObject {
 
             if let mods = try? await garageService.fetchModifications(carIDs: cars.map(\.id)) {
                 modifications = Dictionary(grouping: mods, by: \.carID)
+            }
+            // Best-effort, same reasoning as modifications above — a hiccup
+            // here should just leave like badges at "0, not liked" rather
+            // than blocking the rest of the garage from loading.
+            if let summaries = try? await spotLikeService.fetchLikeSummaries(spotIDs: spots.map(\.id)) {
+                likeSummaries = summaries
             }
         } catch is CancellationError {
             // Superseded by a newer load() call, or the view disappeared
@@ -146,6 +156,29 @@ final class GarageViewModel: ObservableObject {
     /// count doesn't stay stale until the next full `load()`.
     func decrementFriendsCount() {
         friendsCount = max(0, friendsCount - 1)
+    }
+
+    /// Optimistically flips like state for `spot`, then confirms against
+    /// Supabase — reverting on failure (e.g. the friendship backing access
+    /// was removed mid-session and RLS now rejects it).
+    func toggleLike(_ spot: Spot) async {
+        let previous = likeSummaries[spot.id] ?? SpotLikeSummary(count: 0, likedByMe: false)
+        let wasLiked = previous.likedByMe
+        likeSummaries[spot.id] = SpotLikeSummary(
+            count: previous.count + (wasLiked ? -1 : 1),
+            likedByMe: !wasLiked
+        )
+        do {
+            if wasLiked {
+                try await spotLikeService.unlike(spotID: spot.id)
+            } else {
+                try await spotLikeService.like(spotID: spot.id)
+            }
+            actionErrorMessage = nil
+        } catch {
+            likeSummaries[spot.id] = previous
+            actionErrorMessage = error.localizedDescription
+        }
     }
 
     func toggleDailyDriver(_ car: GarageCar) async {
