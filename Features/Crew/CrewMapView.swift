@@ -1,273 +1,26 @@
 import SwiftUI
 import MapKit
 
-// MARK: - Annotation model
-
-private final class ActivityAnnotation: NSObject, MKAnnotation {
-    let pin: MapActivityPin
-    var coordinate: CLLocationCoordinate2D { pin.coordinate }
-    var title: String? { nil }
-    init(_ pin: MapActivityPin) { self.pin = pin }
-}
-
-// MARK: - Annotation view (hosts ActivityMapPin via UIHostingController)
-
-private final class ActivityAnnotationView: MKAnnotationView {
-    static let reuseID = "ActivityPin"
-    private var hostingController: UIHostingController<ActivityMapPin>?
-
-    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
-        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        clusteringIdentifier = "activityPin"
-        backgroundColor = .clear
-        isOpaque = false
-        clipsToBounds = false
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    func configure(pin: MapActivityPin, isSelected: Bool) {
-        let rootView = ActivityMapPin(pin: pin, isSelected: isSelected)
-        let pinSize: CGSize = isSelected
-            ? CGSize(width: 68, height: 72)
-            : CGSize(width: 52, height: 56)
-
-        if let hc = hostingController {
-            hc.rootView = rootView
-            hc.view.frame = CGRect(origin: .zero, size: pinSize)
-        } else {
-            let hc = UIHostingController(rootView: rootView)
-            hc.overrideUserInterfaceStyle = .dark
-            hc.view.backgroundColor = .clear
-            hc.view.isOpaque = false
-            hc.view.clipsToBounds = false
-            hc.view.frame = CGRect(origin: .zero, size: pinSize)
-            addSubview(hc.view)
-            hostingController = hc
-        }
-
-        frame.size = pinSize
-        centerOffset = CGPoint(x: 0, y: -(pinSize.height / 2))
-    }
-}
-
-// MARK: - Cluster view
-
-private final class ClusterAnnotationView: MKAnnotationView {
-    private let label = UILabel()
-
-    override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
-        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        let size: CGFloat = 38
-        frame = CGRect(origin: .zero, size: CGSize(width: size, height: size))
-        centerOffset = CGPoint(x: 0, y: -(size / 2))
-        backgroundColor = UIColor(AppColor.surface).withAlphaComponent(0.95)
-        layer.cornerRadius = size / 2
-        layer.borderWidth = 2
-        layer.borderColor = UIColor(AppColor.teal).cgColor
-        clipsToBounds = true
-        label.frame = bounds
-        label.textAlignment = .center
-        label.font = .systemFont(ofSize: 13, weight: .bold)
-        label.textColor = UIColor(AppColor.textMain)
-        addSubview(label)
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    func configure(count: Int) { label.text = "\(count)" }
-}
-
-// MARK: - Focus request (drawer tap → map pan/zoom)
-
-/// A single "zoom to this coordinate" request. Carries its own `token` so two
-/// taps on the *same* pin back-to-back still compare as distinct requests —
-/// comparing by pin ID alone would silently no-op the second tap.
-private struct MapFocusTarget: Equatable {
-    let coordinate: CLLocationCoordinate2D
-    let token: UUID
-
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.token == rhs.token }
-}
-
-// MARK: - UIViewRepresentable bridge
-
-private struct ActivityMapRepresentable: UIViewRepresentable {
-    let pins: [MapActivityPin]
-    /// Bounding region around the pins (or user-location fallback), computed
-    /// by `MapActivityViewModel`. Nil until that computation finishes, at
-    /// which point the coordinator applies it exactly once.
-    let initialRegion: MKCoordinateRegion?
-    /// Set whenever the drawer requests a pan/zoom to a specific pin.
-    let focusTarget: MapFocusTarget?
-    @Binding var selectedPinID: UUID?
-    @Binding var selectedClusterPins: [MapActivityPin]
-
-    func makeCoordinator() -> Coordinator { Coordinator(selectedPinID: $selectedPinID, selectedClusterPins: $selectedClusterPins) }
-
-    func makeUIView(context: Context) -> MKMapView {
-        let map = MKMapView()
-        map.delegate = context.coordinator
-        map.overrideUserInterfaceStyle = .dark
-        map.preferredConfiguration = MKStandardMapConfiguration(emphasisStyle: .muted)
-        map.region = initialRegion ?? MapActivityViewModel.fallbackRegion
-        map.showsUserLocation = false
-        map.register(ActivityAnnotationView.self,
-                     forAnnotationViewWithReuseIdentifier: ActivityAnnotationView.reuseID)
-        map.register(ClusterAnnotationView.self,
-                     forAnnotationViewWithReuseIdentifier: MKMapViewDefaultClusterAnnotationViewReuseIdentifier)
-        let tap = UITapGestureRecognizer(target: context.coordinator,
-                                        action: #selector(Coordinator.handleMapTap(_:)))
-        tap.delegate = context.coordinator
-        map.addGestureRecognizer(tap)
-        if let initialRegion {
-            context.coordinator.hasAppliedInitialRegion = true
-            map.setRegion(initialRegion, animated: false)
-        }
-        return map
-    }
-
-    func updateUIView(_ mapView: MKMapView, context: Context) {
-        let existing = mapView.annotations.compactMap { $0 as? ActivityAnnotation }
-        let existingIDs = Set(existing.map(\.pin.id))
-        let newIDs = Set(pins.map(\.id))
-
-        let toRemove = existing.filter { !newIDs.contains($0.pin.id) }
-        let toAdd = pins.filter { !existingIDs.contains($0.id) }
-
-        if !toRemove.isEmpty { mapView.removeAnnotations(toRemove) }
-        if !toAdd.isEmpty {
-            mapView.addAnnotations(toAdd.map { ActivityAnnotation($0) })
-        }
-
-        // Apply the computed bounding/fallback region exactly once, as soon
-        // as it becomes available (it may still be nil on the first few
-        // updates while `computeInitialRegion()` is awaiting a location fix).
-        if let initialRegion, !context.coordinator.hasAppliedInitialRegion {
-            context.coordinator.hasAppliedInitialRegion = true
-            mapView.setRegion(initialRegion, animated: true)
-        }
-
-        // A fresh focus request from the drawer — smoothly pan/zoom directly
-        // into that pin's coordinate, tight enough to read as "zoomed in on
-        // this post" rather than a generic recenter.
-        if let focusTarget, focusTarget != context.coordinator.lastAppliedFocusTarget {
-            context.coordinator.lastAppliedFocusTarget = focusTarget
-            let region = MKCoordinateRegion(
-                center: focusTarget.coordinate,
-                latitudinalMeters: 900,
-                longitudinalMeters: 900
-            )
-            mapView.setRegion(region, animated: true)
-        }
-
-        // Keep visible annotation views in sync with selection state
-        context.coordinator.currentSelectedID = selectedPinID
-        for annotation in mapView.annotations {
-            guard let act = annotation as? ActivityAnnotation,
-                  let view = mapView.view(for: act) as? ActivityAnnotationView else { continue }
-            view.configure(pin: act.pin, isSelected: act.pin.id == selectedPinID)
-        }
-    }
-
-    // MARK: - Coordinator
-
-    final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
-        @Binding var selectedPinID: UUID?
-        @Binding var selectedClusterPins: [MapActivityPin]
-        var currentSelectedID: UUID?
-        var hasAppliedInitialRegion = false
-        var lastAppliedFocusTarget: MapFocusTarget?
-
-        init(selectedPinID: Binding<UUID?>, selectedClusterPins: Binding<[MapActivityPin]>) {
-            _selectedPinID = selectedPinID
-            _selectedClusterPins = selectedClusterPins
-        }
-
-        func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
-            if annotation is MKUserLocation { return nil }
-
-            if let cluster = annotation as? MKClusterAnnotation {
-                let view = mapView.dequeueReusableAnnotationView(
-                    withIdentifier: MKMapViewDefaultClusterAnnotationViewReuseIdentifier,
-                    for: cluster) as! ClusterAnnotationView
-                view.configure(count: cluster.memberAnnotations.count)
-                return view
-            }
-
-            guard let actAnn = annotation as? ActivityAnnotation else { return nil }
-            let view = mapView.dequeueReusableAnnotationView(
-                withIdentifier: ActivityAnnotationView.reuseID,
-                for: actAnn) as! ActivityAnnotationView
-            view.configure(pin: actAnn.pin, isSelected: actAnn.pin.id == currentSelectedID)
-            return view
-        }
-
-        func mapView(_ mapView: MKMapView, didSelect annotation: MKAnnotation) {
-            mapView.deselectAnnotation(annotation, animated: false)
-
-            if let act = annotation as? ActivityAnnotation {
-                withAnimation { selectedClusterPins = [] }
-                let newID: UUID? = selectedPinID == act.pin.id ? nil : act.pin.id
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                    selectedPinID = newID
-                }
-                for ann in mapView.annotations {
-                    guard let a = ann as? ActivityAnnotation,
-                          let v = mapView.view(for: a) as? ActivityAnnotationView else { continue }
-                    v.configure(pin: a.pin, isSelected: a.pin.id == newID)
-                }
-            } else if let cluster = annotation as? MKClusterAnnotation {
-                withAnimation { selectedPinID = nil }
-                let clusterPins = cluster.memberAnnotations
-                    .compactMap { ($0 as? ActivityAnnotation)?.pin }
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                    selectedClusterPins = clusterPins
-                }
-                let span = MKCoordinateSpan(
-                    latitudeDelta: mapView.region.span.latitudeDelta / 3,
-                    longitudeDelta: mapView.region.span.longitudeDelta / 3
-                )
-                mapView.setRegion(MKCoordinateRegion(center: cluster.coordinate, span: span), animated: true)
-            }
-        }
-
-        // Dismiss callout when tapping empty map space
-        @objc func handleMapTap(_ gesture: UITapGestureRecognizer) {
-            withAnimation(.easeOut(duration: 0.2)) {
-                selectedPinID = nil
-                selectedClusterPins = []
-            }
-        }
-
-        // Only fire for taps that don't land on an annotation view
-        func gestureRecognizer(_ gr: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            var view: UIView? = touch.view
-            while let v = view {
-                if v is MKAnnotationView { return false }
-                view = v.superview
-            }
-            return true
-        }
-
-        func gestureRecognizer(_ gr: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-    }
-}
-
 // MARK: - Host view
 
 struct CrewMapView: View {
     @ObservedObject var viewModel: MapActivityViewModel
+    @State private var cameraPosition: MapCameraPosition = .automatic
+    @State private var hasCenteredOnInitialRegion = false
     @State private var selectedPinID: UUID?
     @State private var selectedClusterPins: [MapActivityPin] = []
     @State private var scrollToPinID: UUID?
-    @State private var focusTarget: MapFocusTarget?
 
     /// The spring every drawer-detent transition snaps with — one constant
-    /// so the drag-release snap, the tap-to-expand shortcut, and any future
-    /// programmatic detent change all feel identical.
+    /// so the tap-to-expand shortcut and any future programmatic detent
+    /// change feel identical.
     private static let drawerSpring = Animation.spring(response: 0.35, dampingFraction: 0.8)
+    /// Specifically for the drag-release snap: `.interactiveSpring` stays
+    /// responsive to the gesture's exit velocity instead of restarting from
+    /// zero velocity like a plain `.spring`, which is what a natural,
+    /// non-jittery release feels like.
+    private static let dragSnapSpring = Animation.interactiveSpring(response: 0.35, dampingFraction: 0.85)
+    private static let cameraMoveAnimation = Animation.easeInOut(duration: 0.5)
 
     // MARK: - Drawer state
     //
@@ -289,14 +42,42 @@ struct CrewMapView: View {
         }
     }
 
+    /// Called once `viewModel.initialRegion` is available (on first load, or
+    /// immediately on appear if it already loaded before this view existed).
+    private func centerOnInitialRegionIfNeeded() {
+        guard let region = viewModel.initialRegion, !hasCenteredOnInitialRegion else { return }
+        hasCenteredOnInitialRegion = true
+        cameraPosition = .region(region)
+        viewModel.updateVisibleItems(region: region)
+    }
+
     /// Called when a drawer row is tapped: highlights the pin, scrolls/
     /// expands the drawer to it (via the existing `selectedPinID` watcher),
-    /// and asks the map to smoothly pan + zoom directly onto its coordinate.
+    /// and pans + zooms the camera directly onto its coordinate.
     private func focusMap(on pin: MapActivityPin) {
         withAnimation(Self.drawerSpring) {
             selectedPinID = pin.id
+            selectedClusterPins = []
         }
-        focusTarget = MapFocusTarget(coordinate: pin.coordinate, token: UUID())
+        let region = MKCoordinateRegion(center: pin.coordinate, latitudinalMeters: 900, longitudinalMeters: 900)
+        withAnimation(Self.cameraMoveAnimation) {
+            cameraPosition = .region(region)
+        }
+    }
+
+    /// Tapping a cluster badge: zoom into its area and surface the
+    /// horizontal "N activities here" list so the user isn't stuck zooming
+    /// repeatedly just to reach one pin inside it.
+    private func focusMap(onCluster item: MapItem) {
+        guard case let .cluster(_, _, coordinate, pins) = item else { return }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+            selectedPinID = nil
+            selectedClusterPins = pins
+        }
+        let region = MKCoordinateRegion(center: coordinate, latitudinalMeters: 1600, longitudinalMeters: 1600)
+        withAnimation(Self.cameraMoveAnimation) {
+            cameraPosition = .region(region)
+        }
     }
 
     var body: some View {
@@ -310,13 +91,39 @@ struct CrewMapView: View {
 
     private var mapLayer: some View {
         ZStack(alignment: .topLeading) {
-            ActivityMapRepresentable(
-                pins: viewModel.pins,
-                initialRegion: viewModel.initialRegion,
-                focusTarget: focusTarget,
-                selectedPinID: $selectedPinID,
-                selectedClusterPins: $selectedClusterPins
-            )
+            Map(position: $cameraPosition) {
+                ForEach(viewModel.visibleItems) { item in
+                    Annotation("", coordinate: item.coordinate) {
+                        mapItemView(for: item)
+                    }
+                }
+            }
+            .mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll))
+            .colorScheme(.dark)
+            // Data-driven clustering (see `MapActivityViewModel.updateVisibleItems`)
+            // replaces MapKit's native `clusteringIdentifier` clustering, which
+            // proved unreliable with our custom annotation content — pins would
+            // fragment on zoom and never reliably recombine. Recomputing
+            // `visibleItems` fresh every time the camera settles guarantees
+            // clustering always matches the current viewport.
+            .onMapCameraChange(frequency: .onEnd) { context in
+                viewModel.updateVisibleItems(region: context.region)
+            }
+            .onTapGesture {
+                // Only reached for taps on empty map space — pin/cluster
+                // content below has its own `.onTapGesture` that consumes
+                // the tap first.
+                withAnimation(.easeOut(duration: 0.2)) {
+                    selectedPinID = nil
+                    selectedClusterPins = []
+                }
+            }
+            .onAppear { centerOnInitialRegionIfNeeded() }
+            // Keyed off a plain Bool rather than `.onChange(of:
+            // viewModel.initialRegion)` — `MKCoordinateRegion` isn't
+            // guaranteed `Equatable` across SDKs, and a Bool flip is all we
+            // actually need to detect "it just became available."
+            .onChange(of: viewModel.initialRegion == nil) { _, _ in centerOnInitialRegionIfNeeded() }
             .ignoresSafeArea()
 
             VStack(alignment: .leading, spacing: 6) {
@@ -391,6 +198,23 @@ struct CrewMapView: View {
     }
 
     @ViewBuilder
+    private func mapItemView(for item: MapItem) -> some View {
+        switch item {
+        case .single(let pin):
+            ActivityMapPin(pin: pin, isSelected: pin.id == selectedPinID)
+                .onTapGesture {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                        selectedClusterPins = []
+                        selectedPinID = selectedPinID == pin.id ? nil : pin.id
+                    }
+                }
+        case .cluster(_, let count, _, _):
+            ClusterBadge(count: count)
+                .onTapGesture { focusMap(onCluster: item) }
+        }
+    }
+
+    @ViewBuilder
     private func drawer(in proxy: GeometryProxy) -> some View {
         let collapsedHeight = drawerHeight(for: .collapsed, in: proxy)
         let mediumHeight = drawerHeight(for: .medium, in: proxy)
@@ -412,21 +236,36 @@ struct CrewMapView: View {
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 1)
+                        // Raw offset tracking only — no threshold/snapping
+                        // decisions here. Snapping mid-drag (even just
+                        // computing "nearest detent" every frame) is what
+                        // caused the jitter: it fought the final `onEnded`
+                        // snap for the same state on every touch update.
                         .onChanged { value in
                             let base = dragBaseHeight ?? restingHeight
                             dragBaseHeight = base
                             liveDragHeight = min(max(base - value.translation.height, collapsedHeight), expandedHeight)
                         }
                         .onEnded { _ in
+                            // All threshold/snapping logic lives here, and
+                            // every state mutation for the release — clearing
+                            // the live-drag offset AND committing the new
+                            // detent — happens inside the SAME `withAnimation`
+                            // transaction. Previously the offset reset was
+                            // applied outside the animation block, so it
+                            // jumped instantly while the detent change
+                            // animated separately: two different rates of
+                            // change to the same rendered height in one
+                            // update, which is what read as jitter.
                             let final = liveDragHeight ?? restingHeight
-                            dragBaseHeight = nil
-                            liveDragHeight = nil
                             let candidates: [(DrawerDetent, CGFloat)] = [
                                 (.collapsed, collapsedHeight), (.medium, mediumHeight), (.expanded, expandedHeight)
                             ]
                             let nearest = candidates.min { abs($0.1 - final) < abs($1.1 - final) }!.0
-                            withAnimation(Self.drawerSpring) {
+                            withAnimation(Self.dragSnapSpring) {
                                 drawerDetent = nearest
+                                liveDragHeight = nil
+                                dragBaseHeight = nil
                             }
                         }
                 )
@@ -447,6 +286,25 @@ struct CrewMapView: View {
                 .stroke(AppColor.border, lineWidth: 1)
         }
         .shadow(color: .black.opacity(0.35), radius: 16, x: 0, y: -4)
+    }
+}
+
+// MARK: - Cluster badge
+
+private struct ClusterBadge: View {
+    let count: Int
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(AppColor.surface.opacity(0.95))
+                .frame(width: 38, height: 38)
+                .overlay(Circle().stroke(AppColor.teal, lineWidth: 2))
+            Text("\(count)")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(AppColor.textMain)
+        }
+        .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 2)
     }
 }
 

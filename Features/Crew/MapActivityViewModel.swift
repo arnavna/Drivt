@@ -20,6 +20,33 @@ struct MapActivityPin: Identifiable {
     let isCurrentUser: Bool
 }
 
+// MARK: - Map item (data-driven clustering)
+
+/// Replaces MapKit's native `clusteringIdentifier`-based clustering, which
+/// proved unreliable with our custom (non-marker) annotation views — pins
+/// would fragment on zoom and never reliably recombine. `visibleItems` is
+/// recomputed from scratch on every camera settle, so grouping always
+/// reflects the current viewport instead of depending on MapKit's internal
+/// cluster-tree state.
+enum MapItem: Identifiable {
+    case single(MapActivityPin)
+    case cluster(id: String, count: Int, coordinate: CLLocationCoordinate2D, pins: [MapActivityPin])
+
+    var id: String {
+        switch self {
+        case .single(let pin): return pin.id.uuidString
+        case .cluster(let id, _, _, _): return id
+        }
+    }
+
+    var coordinate: CLLocationCoordinate2D {
+        switch self {
+        case .single(let pin): return pin.coordinate
+        case .cluster(_, _, let coordinate, _): return coordinate
+        }
+    }
+}
+
 // MARK: - ViewModel
 
 @MainActor
@@ -34,6 +61,9 @@ final class MapActivityViewModel: ObservableObject {
     /// else `fallbackRegion`. Computed once per `load()`; nil until then so
     /// the map bridge knows not to move the camera yet.
     @Published var initialRegion: MKCoordinateRegion?
+    /// Grouped/single items for whatever the map's camera currently frames —
+    /// see `updateVisibleItems(region:)`.
+    @Published var visibleItems: [MapItem] = []
 
     private let activityService = ActivityService()
     private let userService = UserService()
@@ -55,6 +85,45 @@ final class MapActivityViewModel: ObservableObject {
         await loadPins()
         if initialRegion == nil {
             initialRegion = await computeInitialRegion()
+        }
+        if let initialRegion {
+            updateVisibleItems(region: initialRegion)
+        }
+    }
+
+    /// Data-driven clustering: buckets `pins` currently within `region` into
+    /// a coordinate grid sized proportionally to the visible span (so
+    /// grouping naturally gets coarser as the user zooms out), then collapses
+    /// each bucket into a `.single` or `.cluster` item. Call this whenever
+    /// the map's camera settles — see `CrewMapView`'s `.onMapCameraChange`.
+    func updateVisibleItems(region: MKCoordinateRegion) {
+        // Padded past the strict viewport so pins just outside it don't pop
+        // in/out abruptly while panning.
+        let latPad = region.span.latitudeDelta * 0.6
+        let lngPad = region.span.longitudeDelta * 0.6
+        let visible = pins.filter { pin in
+            abs(pin.coordinate.latitude - region.center.latitude) <= latPad &&
+            abs(pin.coordinate.longitude - region.center.longitude) <= lngPad
+        }
+
+        let cellSize = max(region.span.latitudeDelta / 12, 0.001)
+        var buckets: [String: [MapActivityPin]] = [:]
+        for pin in visible {
+            let latBucket = (pin.coordinate.latitude / cellSize).rounded(.down)
+            let lngBucket = (pin.coordinate.longitude / cellSize).rounded(.down)
+            buckets["\(latBucket)_\(lngBucket)", default: []].append(pin)
+        }
+
+        visibleItems = buckets.map { key, groupPins in
+            guard groupPins.count > 1 else { return .single(groupPins[0]) }
+            let avgLat = groupPins.map(\.coordinate.latitude).reduce(0, +) / Double(groupPins.count)
+            let avgLng = groupPins.map(\.coordinate.longitude).reduce(0, +) / Double(groupPins.count)
+            return .cluster(
+                id: "cluster-\(key)",
+                count: groupPins.count,
+                coordinate: CLLocationCoordinate2D(latitude: avgLat, longitude: avgLng),
+                pins: groupPins
+            )
         }
     }
 
