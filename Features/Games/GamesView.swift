@@ -4,11 +4,14 @@ import Supabase
 struct GamesView: View {
     @StateObject private var viewModel = ChallengeViewModel()
     @StateObject private var gamesViewModel = GamesViewModel()
+    @StateObject private var groupsViewModel = GroupsViewModel()
 
     @State private var isShowingStartGame = false
     @State private var navigationPath = NavigationPath()
     @State private var currentUserID: UUID?
     @State private var previewedUserID: UUID?
+    @State private var selectedGroup: GroupDisplayItem?
+    @State private var showCreateGroup = false
     @State private var showInvites = false
 
     var body: some View {
@@ -82,6 +85,23 @@ struct GamesView: View {
                         }
                         .padding(.horizontal, 16)
 
+                        if !groupsViewModel.groupInvites.isEmpty {
+                            GroupInviteSection(
+                                invites:   groupsViewModel.groupInvites,
+                                onAccept:  { i in Task { await groupsViewModel.acceptGroupInvite(i) } },
+                                onDecline: { i in Task { await groupsViewModel.declineGroupInvite(i) } }
+                            )
+                            .padding(.horizontal, 16)
+                        }
+
+                        GroupsSection(
+                            items:       groupsViewModel.groups,
+                            friendCount: groupsViewModel.acceptedFriends.count,
+                            onTap:       { selectedGroup = $0 },
+                            onCreate:    { showCreateGroup = true }
+                        )
+                        .padding(.horizontal, 16)
+
                         Spacer(minLength: 40)
                     }
                     .padding(.vertical, 8)
@@ -93,8 +113,10 @@ struct GamesView: View {
         }
         .task {
             currentUserID = try? await supabase.auth.session.user.id
-            await viewModel.loadActiveChallenge()
-            await gamesViewModel.load()
+            async let challengeTask: () = viewModel.loadActiveChallenge()
+            async let gamesTask: () = gamesViewModel.load()
+            async let groupsTask: () = groupsViewModel.load()
+            _ = await (challengeTask, gamesTask, groupsTask)
         }
         .sheet(isPresented: $isShowingStartGame) {
             StartGameFlowView { game in
@@ -104,6 +126,17 @@ struct GamesView: View {
         }
         .sheet(item: $previewedUserID) { userID in
             ProfilePreviewView(userID: userID)
+        }
+        .sheet(isPresented: $showCreateGroup) {
+            CreateGroupView(
+                friends:  groupsViewModel.acceptedFriends,
+                onCreate: { name, ids in Task { await groupsViewModel.createGroup(name: name, inviteFriendIDs: ids) } }
+            )
+        }
+        .sheet(item: $selectedGroup) { item in
+            NavigationStack {
+                GroupDetailView(group: item.group, userRole: item.role)
+            }
         }
         .sheet(isPresented: $showInvites) {
             GameInvitesSheet(viewModel: gamesViewModel)
@@ -115,6 +148,14 @@ struct GamesView: View {
             Button("OK", role: .cancel) { viewModel.errorMessage = nil }
         } message: {
             Text(viewModel.errorMessage ?? "")
+        }
+        .alert("Error", isPresented: Binding(
+            get:  { groupsViewModel.errorMessage != nil },
+            set:  { if !$0 { groupsViewModel.errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { groupsViewModel.errorMessage = nil }
+        } message: {
+            Text(groupsViewModel.errorMessage ?? "")
         }
     }
 
@@ -251,6 +292,218 @@ private struct ChallengeStatusCard: View {
         .background(GC.raised)
         .cornerRadius(12)
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
+    }
+}
+
+// MARK: - Section Header
+
+private struct SectionHeader: View {
+    let title: String
+    var body: some View {
+        Text(title)
+            .font(.system(.headline, weight: .semibold))
+            .foregroundColor(AppColor.textMain)
+    }
+}
+
+// MARK: - Group invite section
+
+private struct GroupInviteSection: View {
+    let invites:   [GroupInvite]
+    let onAccept:  (GroupInvite) -> Void
+    let onDecline: (GroupInvite) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                SectionHeader(title: "Group Invites")
+                Text("\(invites.count)")
+                    .font(.system(.caption, weight: .semibold))
+                    .foregroundColor(AppColor.teal)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(AppColor.teal.opacity(0.15))
+                    .clipShape(Capsule())
+            }
+
+            VStack(spacing: 0) {
+                ForEach(Array(invites.enumerated()), id: \.element.id) { index, invite in
+                    GroupInviteRow(
+                        invite:    invite,
+                        onAccept:  { onAccept(invite) },
+                        onDecline: { onDecline(invite) }
+                    )
+                    if index < invites.count - 1 {
+                        Divider().background(AppColor.border).padding(.leading, 54)
+                    }
+                }
+            }
+            .background(AppColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
+        }
+    }
+}
+
+private struct GroupInviteRow: View {
+    let invite:    GroupInvite
+    let onAccept:  () -> Void
+    let onDecline: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle().fill(AppColor.raised).frame(width: 36, height: 36)
+                Image(systemName: "person.3.fill")
+                    .font(.system(.caption))
+                    .foregroundColor(AppColor.teal)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(invite.group?.name ?? "Group")
+                    .font(.system(.subheadline, weight: .semibold))
+                    .foregroundColor(AppColor.textMain)
+                Text("Invited by \(invite.inviter?.label ?? "someone")")
+                    .font(.system(.caption))
+                    .foregroundColor(AppColor.textFaint)
+                    .lineLimit(1)
+            }
+            Spacer()
+            HStack(spacing: 8) {
+                Button(action: onDecline) {
+                    Text("Decline")
+                        .font(.system(.caption, weight: .semibold))
+                        .foregroundColor(AppColor.textFaint)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(AppColor.raised)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onAccept) {
+                    Text("Join")
+                        .font(.system(.caption, weight: .semibold))
+                        .foregroundColor(AppColor.background)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(AppColor.teal)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 12)
+    }
+}
+
+// MARK: - Groups section (real data)
+
+private struct GroupsSection: View {
+    let items:       [GroupDisplayItem]
+    let friendCount: Int
+    let onTap:       (GroupDisplayItem) -> Void
+    let onCreate:    () -> Void
+
+    private var hasFriends: Bool { friendCount > 0 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Your Groups")
+
+            if items.isEmpty {
+                groupsEmptyState
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        GroupRow(item: item)
+                            .contentShape(Rectangle())
+                            .onTapGesture { onTap(item) }
+                        if index < items.count - 1 {
+                            Divider().background(AppColor.border).padding(.leading, 54)
+                        }
+                    }
+                }
+                .background(AppColor.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
+            }
+
+            Button(action: onCreate) {
+                HStack(spacing: 8) {
+                    Image(systemName: "plus").font(.system(.subheadline, weight: .semibold))
+                    Text("Create New Group").font(.system(.subheadline, weight: .semibold))
+                }
+                .foregroundColor(AppColor.brakeOrange)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(AppColor.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.brakeOrange.opacity(0.3), lineWidth: 1))
+            }
+        }
+    }
+
+    private var groupsEmptyState: some View {
+        VStack(spacing: 12) {
+            ZStack {
+                Circle()
+                    .fill(hasFriends ? AppColor.teal.opacity(0.12) : AppColor.raised)
+                    .frame(width: 52, height: 52)
+                Image(systemName: "person.3.fill")
+                    .font(.system(.headline))
+                    .foregroundColor(hasFriends ? AppColor.teal : AppColor.textFaint)
+            }
+            VStack(spacing: 4) {
+                Text(hasFriends ? "Start a Group" : "Groups")
+                    .font(.system(.subheadline, weight: .semibold))
+                    .foregroundColor(AppColor.textMain)
+                Text(hasFriends
+                    ? "You have \(friendCount) friend\(friendCount == 1 ? "" : "s") on Apex. Create a group to run challenges and share activity together."
+                    : "Add some friends first, then create a group to run challenges and track activity together.")
+                    .font(.caption)
+                    .foregroundColor(AppColor.textFaint)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 20)
+        .padding(.horizontal, 16)
+        .background(AppColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(hasFriends ? AppColor.teal.opacity(0.25) : AppColor.border, lineWidth: 1)
+        )
+    }
+}
+
+private struct GroupRow: View {
+    let item: GroupDisplayItem
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8).fill(AppColor.raised).frame(width: 36, height: 36)
+                Image(systemName: "person.3.fill").font(.system(.caption)).foregroundColor(AppColor.textMuted)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.group.name)
+                    .font(.system(.subheadline, weight: .semibold))
+                    .foregroundColor(AppColor.textMain)
+                Text("\(item.memberCount) member\(item.memberCount == 1 ? "" : "s")")
+                    .font(.system(.caption))
+                    .foregroundColor(AppColor.textFaint)
+                    .lineLimit(1)
+            }
+            Spacer()
+            if item.role == .owner {
+                Text("Owner")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundColor(AppColor.brakeOrange)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(AppColor.brakeOrange.opacity(0.12))
+                    .cornerRadius(4)
+            }
+            Image(systemName: "chevron.right").font(.system(.caption, weight: .medium)).foregroundColor(AppColor.textFaint)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 12)
     }
 }
 

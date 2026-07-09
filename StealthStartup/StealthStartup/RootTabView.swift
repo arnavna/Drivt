@@ -4,7 +4,7 @@ import Combine
 //  RootTabView.swift
 //  Apex
 //
-//  App shell. Five main tabs: Home, Crew, Camera, Games, Garage.
+//  App shell. Five main tabs: Home, Map, Camera, Games, Garage.
 //
 
 import SwiftUI
@@ -39,7 +39,7 @@ struct RootTabView: View {
                 .tag(Tab.home)
 
             NavigationStack(path: $crewPath) { CrewView() }
-                .tabItem { Label("Crew", systemImage: "person.2.fill") }
+                .tabItem { Label("Map", systemImage: "map.fill") }
                 .tag(Tab.crew)
 
             NavigationStack(path: $cameraPath) { CameraSpottingView() }

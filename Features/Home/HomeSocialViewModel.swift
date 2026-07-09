@@ -5,7 +5,7 @@ import Combine
 import Auth
 import Supabase
 
-// MARK: - Contact suggestion (local to Crew)
+// MARK: - Contact suggestion (local to Home's invite section)
 
 struct ContactSuggestion: Identifiable {
     let id = UUID()
@@ -26,19 +26,14 @@ struct ContactSuggestion: Identifiable {
     }
 }
 
-// MARK: - Group display item (ViewModel-layer aggregate for GroupsSection)
-
-struct GroupDisplayItem: Identifiable {
-    var id: UUID { group.id }
-    let group: Group
-    let memberCount: Int
-    let role: GroupMemberRole
-}
-
 // MARK: - ViewModel
 
+/// Drives the Home page's "Invite Friends" entry and "Friend Requests"
+/// banner. Owns suggested friends, device-contact fallback suggestions, and
+/// the incoming-request count, with a realtime subscription so the banner
+/// updates live when a request arrives.
 @MainActor
-final class CrewViewModel: ObservableObject {
+final class HomeSocialViewModel: ObservableObject {
     @Published var suggestedFriends: [Profile] = []
     @Published var incomingRequests: [IncomingRequest] = []
     @Published var pendingIDs: Set<UUID> = []
@@ -46,12 +41,8 @@ final class CrewViewModel: ObservableObject {
     @Published var contactsStatus: CNAuthorizationStatus = CNContactStore.authorizationStatus(for: .contacts)
     @Published var isLoading = false
     @Published var errorMessage: String?
-    @Published var groups: [GroupDisplayItem] = []
-    @Published var groupInvites: [GroupInvite] = []
-    @Published var acceptedFriends: [Profile] = []
 
-    private let service      = FriendService()
-    private let groupService = GroupService()
+    private let service = FriendService()
 
     // MARK: - Invite link
 
@@ -70,9 +61,8 @@ final class CrewViewModel: ObservableObject {
     private var requestsChannel: RealtimeChannelV2?
 
     /// The in-flight `load()` call, if any — cancelled before a new one starts
-    /// so `.task` (on appear), the Requests sheet's `.onDisappear` refresh, and
-    /// the realtime callback racing each other can't interleave and overwrite
-    /// state out of order.
+    /// so `.task` (on appear) and the realtime callback racing each other
+    /// can't interleave and overwrite state out of order.
     private var loadTask: Task<Void, Never>?
 
     deinit {
@@ -82,7 +72,7 @@ final class CrewViewModel: ObservableObject {
         }
     }
 
-    // MARK: - Lifecycle (called by CrewView)
+    // MARK: - Lifecycle (called by HomeView)
 
     /// Loads initial data then starts the realtime subscription.
     /// Call this from `.task { }` in the view so it is automatically
@@ -115,19 +105,13 @@ final class CrewViewModel: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         await runCatchingCancellation {
-            async let friends   = service.fetchSuggestedFriends()
-            async let requests  = service.fetchIncomingRequests()
-            async let rawGroups = groupService.fetchMyGroups()
-            async let invites   = groupService.fetchIncomingGroupInvites()
-            async let myFriends = groupService.fetchMyFriends()
+            async let friends  = service.fetchSuggestedFriends()
+            async let requests = service.fetchIncomingRequests()
 
-            let (f, r, g, i, mf) = try await (friends, requests, rawGroups, invites, myFriends)
+            let (f, r) = try await (friends, requests)
             try Task.checkCancellation()
             suggestedFriends = f
             incomingRequests = r
-            groups           = g.map { GroupDisplayItem(group: $0.group, memberCount: $0.memberCount, role: $0.role) }
-            groupInvites     = i
-            acceptedFriends  = mf
             errorMessage = nil
         } onError: { message in
             self.errorMessage = message
@@ -150,65 +134,6 @@ final class CrewViewModel: ObservableObject {
             pendingIDs.remove(profile.id)
             errorMessage = error.localizedDescription
         }
-    }
-
-    // MARK: - Accept / Decline
-
-    func acceptRequest(_ incoming: IncomingRequest) async {
-        do {
-            try await service.acceptRequest(incoming.friendship)
-            incomingRequests.removeAll { $0.id == incoming.id }
-            suggestedFriends.removeAll  { $0.id == incoming.requester.id }
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    func declineRequest(_ incoming: IncomingRequest) async {
-        do {
-            try await service.declineRequest(incoming.friendship)
-            incomingRequests.removeAll { $0.id == incoming.id }
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    // MARK: - Groups
-
-    func createGroup(name: String, inviteFriendIDs: [UUID]) async {
-        do {
-            let group = try await groupService.createGroup(name: name)
-            for friendID in inviteFriendIDs {
-                try? await groupService.inviteFriend(groupID: group.id, userID: friendID)
-            }
-            await reloadGroups()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    func acceptGroupInvite(_ invite: GroupInvite) async {
-        do {
-            try await groupService.acceptGroupInvite(invite)
-            groupInvites.removeAll { $0.id == invite.id }
-            await reloadGroups()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    func declineGroupInvite(_ invite: GroupInvite) async {
-        do {
-            try await groupService.declineGroupInvite(invite)
-            groupInvites.removeAll { $0.id == invite.id }
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    private func reloadGroups() async {
-        guard let rawGroups = try? await groupService.fetchMyGroups() else { return }
-        groups = rawGroups.map { GroupDisplayItem(group: $0.group, memberCount: $0.memberCount, role: $0.role) }
     }
 
     // MARK: - Contacts
