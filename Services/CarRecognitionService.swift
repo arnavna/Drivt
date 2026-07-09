@@ -112,10 +112,11 @@ struct CarRecognitionService {
             "cache MISS hash=\(imageHash.prefix(12))… size=\(jpegData.count)B detail=\(detail.rawValue)" +
             " includeTrim=\(includeTrim) model=\(meta?.modelUsed ?? "?") tokens=\(meta?.tokenUsage.map(String.init) ?? "?")"
         )
+        let imageQualityScoreDescription: String = result.imageQualityScore.map { "\($0)" } ?? "nil"
         debugLog(
             "parsed result: make=\(result.make) model=\(result.model) color=\(result.color)" +
             " confidence=\(result.confidence) status=\(result.verificationStatus.rawValue)" +
-            " imageQualityScore=\(result.imageQualityScore.map(String.init) ?? "nil")" +
+            " imageQualityScore=\(imageQualityScoreDescription)" +
             " isRealFullSizeCar=\(result.isRealFullSizeCar) vehicleScaleConfidence=\(result.vehicleScaleConfidence)"
         )
 
