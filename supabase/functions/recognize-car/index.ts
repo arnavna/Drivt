@@ -19,11 +19,18 @@ import { withSupabase } from "@supabase/server";
 // comes back "verified" at high enough confidence for the matched car's
 // rarity tier — see `RarityTier.requiredConfidence` in the Swift app.
 //
-// Request body:  { "imageUrl": "https://...", "detail"?: "low"|"high",
-// "includeTrim"?: boolean }. imageUrl is either a normal https URL or a
-// "data:image/jpeg;base64,..." URL — the app sends the user-cropped car
-// region (falling back to the full photo) as a data URL so recognition
-// sees just the car, not the whole scene.
+// Request body:  { "imageUrl": "https://...", "contextImageUrl"?: "...",
+// "detail"?: "low"|"high", "includeTrim"?: boolean }. Both URL fields are
+// either a normal https URL or a "data:image/jpeg;base64,..." URL.
+// imageUrl is the app's user-cropped car region (falling back to the
+// full photo if they skipped cropping) — used for make/model/color/trim
+// identification. contextImageUrl, when present, is the full uncropped
+// (still plate-blurred) photo the crop came from — used only for the
+// real-vs-screen/toy verification judgment, since a tight crop around
+// just the car strips out exactly the context (monitor bezel, glare,
+// room lighting) that gives away a photographed screen. Omitted when the
+// user didn't crop at all (crop == full photo already, nothing gained by
+// sending it twice).
 //
 // "detail" controls OpenAI's image_url detail level — "low" is a flat,
 // cheap per-image cost regardless of resolution; "high" costs several
@@ -43,6 +50,7 @@ import { withSupabase } from "@supabase/server";
 
 interface RecognizeRequestBody {
   imageUrl?: unknown;
+  contextImageUrl?: unknown;
   detail?: unknown;
   includeTrim?: unknown;
 }
@@ -99,15 +107,32 @@ const OPENAI_MODEL = "gpt-4o-mini";
 // Trim is off by default (cheaper: one less thing for the model to reason
 // about) — only requested on a second pass or explicit user ask. When
 // off, the model is told to skip it outright rather than quietly guess.
-function buildSystemPrompt(includeTrim: boolean): string {
+function buildSystemPrompt(includeTrim: boolean, hasContextImage: boolean): string {
   const trimInstruction = includeTrim
     ? `- trim (only if you are reasonably confident — otherwise null)`
     : `- trim — always return null, and null for trimConfidence. Do not
   attempt to identify trim this pass.`;
 
+  const contextImageInstruction = hasContextImage
+    ? `
+
+You are shown TWO images of the same spot. The FIRST is a close-up crop
+of a single car — use it to identify make, model, color, and (if asked)
+year/trim as precisely as possible. The SECOND is the full, uncropped
+original photo the crop came from — use its wider context (surroundings,
+background, any visible monitor/phone/screen bezel, glare, reflections,
+or room lighting) specifically to judge realness. Base
+verificationStatus/isRealFullSizeCar/isToyOrModel/vehicleScaleConfidence
+primarily on what the SECOND (full-context) image shows, not just the
+crop — a tightly cropped photo of a screen showing a real car can look
+completely convincing on its own, but the surrounding context usually
+gives it away.`
+    : "";
+
   return `You identify the car in a photo for a car-spotting game app. Photos that
 verify as a real car earn the poster game points, so you must be a strict,
 skeptical judge of what's actually in the photo — not just a car identifier.
+${contextImageInstruction}
 
 Only report, compactly, with no reasoning or explanation:
 - make (brand)
@@ -145,6 +170,18 @@ a drawing/render/CG image, or a photo of a photo. Tabletop-scale
 backgrounds, too-shallow depth of field for the apparent size, unnaturally
 glossy/plastic surfaces, or a background that doesn't match a full-size
 vehicle are all signs of this.
+
+A photo of a screen (phone, monitor, TV) showing a real car's photo is
+the hardest case, because the car itself can look completely genuine —
+the giveaway is the screen, not the car. Look specifically for: moiré or
+fine repeating pixel/grid patterns; unnatural color banding; a flat,
+uniform glare or reflection sheen across the image; slightly soft or
+aliased edges up close despite an otherwise sharp-looking photo; a visible
+bezel, rounded phone corners, status bar, or any UI chrome at the frame
+edges; or lighting that's too even and studio-perfect for the claimed
+outdoor/driveway/parking-lot setting. If you see any of these, set
+"isToyOrModel": true and "verificationStatus": "toy_or_model" even though
+the car itself looks real.
 
 Set "verificationStatus": "not_car" if no car — real or toy — is clearly
 identifiable in the photo at all.
@@ -342,10 +379,31 @@ interface IdentifyResult {
 
 async function identifyCar(
   imageUrl: string,
+  contextImageUrl: string | null,
   apiKey: string,
   detail: "low" | "high",
   includeTrim: boolean,
 ): Promise<IdentifyResult> {
+  const userContent: unknown[] = [
+    {
+      type: "text",
+      text: contextImageUrl
+        ? "First image: close-up crop for identification. Second image: full original photo for verification."
+        : "Identify the car in this photo.",
+    },
+    // "detail: low" is a flat, cheap per-image cost regardless of
+    // resolution; "high" costs several times more — only used for the
+    // rare second-pass/high-rarity/user-requested case.
+    { type: "image_url", image_url: { url: imageUrl, detail } },
+  ];
+  if (contextImageUrl) {
+    // Always "low" detail — this image is only for coarse environmental/
+    // screen-artifact context, not fine identification detail, so it
+    // doesn't need the same (several-times-more-expensive) detail level
+    // as the crop.
+    userContent.push({ type: "image_url", image_url: { url: contextImageUrl, detail: "low" } });
+  }
+
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -358,17 +416,8 @@ async function identifyCar(
       // Trim off by default needs slightly less headroom than with it.
       max_tokens: includeTrim ? 750 : 650,
       messages: [
-        { role: "system", content: buildSystemPrompt(includeTrim) },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: "Identify the car in this photo." },
-            // "detail: low" is a flat, cheap per-image cost regardless of
-            // resolution; "high" costs several times more — only used for
-            // the rare second-pass/high-rarity/user-requested case.
-            { type: "image_url", image_url: { url: imageUrl, detail } },
-          ],
-        },
+        { role: "system", content: buildSystemPrompt(includeTrim, contextImageUrl !== null) },
+        { role: "user", content: userContent },
       ],
       response_format: { type: "json_schema", json_schema: RESPONSE_JSON_SCHEMA },
     }),
@@ -414,6 +463,10 @@ export default {
       return Response.json({ error: "imageUrl is required" }, { status: 400 });
     }
 
+    const rawContextImageUrl =
+      typeof body.contextImageUrl === "string" ? body.contextImageUrl.trim() : "";
+    const contextImageUrl = rawContextImageUrl.length > 0 ? rawContextImageUrl : null;
+
     const detail = body.detail === "high" ? "high" : "low";
     const includeTrim = body.includeTrim === true;
 
@@ -429,9 +482,16 @@ export default {
     }
 
     try {
-      const { identification, tokenUsage } = await identifyCar(imageUrl, apiKey, detail, includeTrim);
+      const { identification, tokenUsage } = await identifyCar(
+        imageUrl,
+        contextImageUrl,
+        apiKey,
+        detail,
+        includeTrim,
+      );
       console.log(
         `recognize-car: detail=${detail} includeTrim=${includeTrim} model=${OPENAI_MODEL}` +
+          ` hasContextImage=${contextImageUrl !== null}` +
           ` tokenUsage=${tokenUsage ?? "unknown"} verificationStatus=${identification.verificationStatus}` +
           ` make=${identification.make} model=${identification.model} confidence=${identification.confidence}` +
           ` imageQualityScore=${identification.imageQualityScore ?? "null"}` +

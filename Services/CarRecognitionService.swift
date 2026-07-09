@@ -37,6 +37,7 @@ struct CarRecognitionService {
 
     private struct RecognizeRequest: Encodable {
         let imageUrl: String
+        let contextImageUrl: String?
         let detail: String
         let includeTrim: Bool
     }
@@ -63,37 +64,57 @@ struct CarRecognitionService {
     /// `detail`/`includeTrim` default to `RecognitionConfig.firstPassDetail`
     /// (first-pass settings); callers only pass `.high`/`includeTrim: true`
     /// explicitly for a second pass (see `RecognitionConfig`).
+    ///
+    /// `contextImage`, when provided, is the full uncropped photo `image`
+    /// was cropped from — sent alongside it (always at cheap "low" detail,
+    /// regardless of `detail`) so the edge function's anti-cheat judgment
+    /// can use the wider scene (monitor bezel, glare, room lighting) that
+    /// a tight crop strips out. A photo of a screen showing a real car can
+    /// look completely genuine once cropped down to just the car — the
+    /// giveaway lives in the context around it. Pass `nil` when the user
+    /// didn't crop at all (crop == full photo already; nothing gained by
+    /// sending the same image twice).
     func recognize(
         image: UIImage,
+        contextImage: UIImage? = nil,
         detail: DetailLevel = RecognitionConfig.firstPassDetail,
         includeTrim: Bool = false
     ) async throws -> CarRecognitionResult {
         guard let jpegData = Self.compressedJPEG(for: image) else {
             throw RecognitionError.imageEncodingFailed
         }
+        let contextJpegData = contextImage.flatMap(Self.compressedJPEG(for:))
 
         debugLog(
             "sending image size=\(Int(image.size.width))x\(Int(image.size.height))" +
-            " compressedBytes=\(jpegData.count) detail=\(detail.rawValue) includeTrim=\(includeTrim)"
+            " compressedBytes=\(jpegData.count) detail=\(detail.rawValue) includeTrim=\(includeTrim)" +
+            " hasContextImage=\(contextJpegData != nil)"
         )
 
         let imageHash = RecognitionCacheService.hash(for: jpegData)
-        // Composite with detail/includeTrim, not just the image hash: a
-        // second pass deliberately re-calls recognize() on the *same*
-        // image bytes with different settings (see
+        let contextHash = contextJpegData.map(RecognitionCacheService.hash(for:))
+        // Composite with detail/includeTrim/contextHash, not just the crop's
+        // image hash: a second pass deliberately re-calls recognize() on
+        // the *same* crop bytes with different settings (see
         // CameraSpottingViewModel.runSecondPassIfWarranted) to get a
-        // better-informed result. Keying purely on image bytes made that
-        // second pass a silent no-op — it always cache-hit the first
-        // pass's (cheaper, non-trim-aware) result instead of actually
-        // re-querying OpenAI with the higher detail/trim request.
-        let cacheKey = "\(imageHash):\(detail.rawValue):\(includeTrim)"
+        // better-informed result. Keying purely on the crop's bytes made
+        // that second pass a silent no-op — it always cache-hit the first
+        // pass's (cheaper, non-trim-aware, non-context-aware) result
+        // instead of actually re-querying OpenAI. Folding in the context
+        // image's hash the same way keeps a context-aware and a
+        // context-less call on the same crop from colliding too.
+        let cacheKey = "\(imageHash):\(detail.rawValue):\(includeTrim):\(contextHash ?? "none")"
         if let cached = try? await cacheService.cachedResult(forHash: cacheKey) {
             debugLog("cache HIT hash=\(imageHash.prefix(12))… detail=\(detail.rawValue) includeTrim=\(includeTrim) size=\(jpegData.count)B")
             return cached
         }
 
         let dataURL = "data:image/jpeg;base64,\(jpegData.base64EncodedString())"
-        let request = RecognizeRequest(imageUrl: dataURL, detail: detail.rawValue, includeTrim: includeTrim)
+        let contextDataURL = contextJpegData.map { "data:image/jpeg;base64,\($0.base64EncodedString())" }
+        let request = RecognizeRequest(
+            imageUrl: dataURL, contextImageUrl: contextDataURL,
+            detail: detail.rawValue, includeTrim: includeTrim
+        )
         // Without an explicit `decode:` closure, Swift resolves this to
         // FunctionsClient's generic `invoke<T: Decodable>` overload with
         // T inferred as Data — which JSON-*decodes* the response into

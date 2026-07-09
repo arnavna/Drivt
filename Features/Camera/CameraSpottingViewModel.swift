@@ -166,12 +166,17 @@ final class CameraSpottingViewModel: ObservableObject {
         }
 
         stage = .processing("Recognizing car…")
+        // Only pass the full photo as verification context when cropping
+        // actually happened — if the user kept the whole photo, it's the
+        // same image as recognitionImage already, so sending it twice
+        // would just double the request for no new signal.
+        let contextImage = (recognitionImage !== fullImage) ? fullImage : nil
         do {
-            let result = try await recognitionService.recognize(image: recognitionImage)
+            let result = try await recognitionService.recognize(image: recognitionImage, contextImage: contextImage)
             applyRecognition(result)
             matchedDefinition = try? await carDefinitionService.findBestCarDefinitionMatch(for: result)
             logVerificationReasoning(for: result)
-            await runSecondPassIfWarranted(recognitionImage: recognitionImage, firstPass: result)
+            await runSecondPassIfWarranted(recognitionImage: recognitionImage, contextImage: contextImage, firstPass: result)
         } catch {
             // Recognition is best-effort — the user can always fill the form
             // in manually, so a failure here shouldn't block the flow. With
@@ -201,7 +206,9 @@ final class CameraSpottingViewModel: ObservableObject {
     /// first pass wasn't confident but the photo itself looks usable
     /// (worth a better look, rather than a bad photo we can't improve on).
     /// Never blocks the flow on failure — the first-pass result stands.
-    private func runSecondPassIfWarranted(recognitionImage: UIImage, firstPass: CarRecognitionResult) async {
+    private func runSecondPassIfWarranted(
+        recognitionImage: UIImage, contextImage: UIImage?, firstPass: CarRecognitionResult
+    ) async {
         guard RecognitionConfig.enableSecondPassVerification else { return }
 
         let isHighRarityMatch = matchedDefinition?.definition.rarityTier.isHighRarity ?? false
@@ -215,7 +222,7 @@ final class CameraSpottingViewModel: ObservableObject {
         debugLog("second pass triggered: isHighRarityMatch=\(isHighRarityMatch) isLowConfidenceButUsablePhoto=\(isLowConfidenceButUsablePhoto)")
 
         guard let secondPass = try? await recognitionService.recognize(
-            image: recognitionImage, detail: .high, includeTrim: true
+            image: recognitionImage, contextImage: contextImage, detail: .high, includeTrim: true
         ) else { return }
 
         // A second pass isn't assumed better just because it cost more —
