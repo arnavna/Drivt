@@ -7,7 +7,10 @@ import SwiftUI
 //
 // Mirrors Components/Theme/AppColor.swift's Night Drive palette. Garage was
 // built before AppColor existed; kept as a local alias so existing Garage
-// files don't all need touching, but the values must stay in sync.
+// files don't all need touching, but the values must stay in sync —
+// EXCEPT `textMuted`/`textFaint` below, which Garage intentionally
+// brightened ahead of AppColor (see their own comment) as a first step
+// toward the upcoming app-wide black/white theme.
 
 enum GAC {
     static let bg        = Color(hex: "0D0C0A")
@@ -16,8 +19,14 @@ enum GAC {
     static let border    = Color(hex: "33281E")
     static let orange    = Color(hex: "FF5538")
     static let textMain  = Color(hex: "F7F2EA")
-    static let textMuted = Color(hex: "A69A8D")
-    static let textFaint = Color(hex: "6F665E")
+    // Brightened from AppColor's A69A8D/6F665E — the originals read as
+    // near-invisible against `bg`/`raised` (esp. textFaint, used for
+    // captions/timestamps/section labels throughout Garage). Bumped enough
+    // to be comfortably legible on near-black, and intentionally nudged
+    // more neutral/less brown than AppColor's warm-gray, anticipating the
+    // upcoming black/white theme so Garage doesn't need a second pass.
+    static let textMuted = Color(hex: "BFB6AA")
+    static let textFaint = Color(hex: "938A7E")
     static let amber     = Color(hex: "FFB84D")
     static let blue      = Color(hex: "4A8DFF")
     static let green     = Color(hex: "4CC96F")

@@ -1,8 +1,8 @@
 import SwiftUI
 
-// A single fixed card frame — swiping pages through `cars` so only the
-// silhouette/info inside the frame changes, rather than scrolling a
-// row of separate cards.
+/// "Daily driver" hero card + a 2-col "Garage" grid for the rest of the
+/// owned cars. Capped at `maxCars` total — once reached, the "Add a car"
+/// tile drops out of the grid instead of erroring.
 struct CarCarouselSection: View {
     let cars: [GarageCar]
     let dailyDriverID: UUID?
@@ -16,48 +16,71 @@ struct CarCarouselSection: View {
     let onDelete: (GarageCar) -> Void
     let onToggleDailyDriver: (GarageCar) -> Void
 
-    @State private var selection = 0
+    static let maxCars = 3
+
+    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+
+    /// The daily driver if one's set, else just the first owned car — same
+    /// "pick something to feature" fallback the old carousel's first page used.
+    private var heroCar: GarageCar? {
+        cars.first(where: { $0.id == dailyDriverID }) ?? cars.first
+    }
+
+    private var gridCars: [GarageCar] {
+        guard let heroCar else { return [] }
+        return cars.filter { $0.id != heroCar.id }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            GarageSectionHeader(
-                title: "Your cars",
-                pageLabel: cars.count > 1 ? "\(selection + 1)/\(cars.count)" : nil,
-                addLabel: "Add car",
-                onAdd: onAdd
-            )
+        // No gap between the hero card and the grid below it — they read
+        // as one continuous "Cars" block rather than two separate sections.
+        VStack(alignment: .leading, spacing: 0) {
+            if let heroCar {
+                VStack(alignment: .leading, spacing: 10) {
+                    sectionLabel("Daily driver")
+                    GarageCarCard(
+                        car: heroCar,
+                        modifications: modifications[heroCar.id, default: []],
+                        isDailyDriver: heroCar.id == dailyDriverID,
+                        silhouetteType: silhouetteType(heroCar),
+                        onTap: { onTap(heroCar) },
+                        onEdit: { onEdit(heroCar) },
+                        onDelete: { onDelete(heroCar) },
+                        onToggleDailyDriver: { onToggleDailyDriver(heroCar) }
+                    )
+                    .frame(height: 210)
+                    .padding(.horizontal, 16)
+                }
 
-            if cars.isEmpty {
-                emptyState
-            } else {
-                TabView(selection: $selection) {
-                    ForEach(Array(cars.enumerated()), id: \.offset) { index, car in
-                        GarageCarCard(
-                            car: car,
-                            modifications: modifications[car.id, default: []],
-                            isDailyDriver: car.id == dailyDriverID,
-                            silhouetteType: silhouetteType(car),
-                            onTap: { onTap(car) },
-                            onEdit: { onEdit(car) },
-                            onDelete: { onDelete(car) },
-                            onToggleDailyDriver: { onToggleDailyDriver(car) }
-                        )
-                        .padding(.horizontal, 16)
-                        .tag(index)
+                VStack(alignment: .leading, spacing: 10) {
+                    sectionLabel("Garage")
+                    LazyVGrid(columns: columns, spacing: 10) {
+                        ForEach(gridCars) { car in
+                            GarageCarGridCell(
+                                car: car,
+                                silhouetteType: silhouetteType(car),
+                                subtitle: car.color ?? "",
+                                onTap: { onTap(car) }
+                            )
+                        }
+                        if cars.count < Self.maxCars {
+                            GarageAddTile(label: "Add a car", onAdd: onAdd)
+                        }
                     }
+                    .padding(.horizontal, 16)
                 }
-                .frame(height: 210)
-                .tabViewStyle(.page(indexDisplayMode: .never))
-
-                if cars.count > 1 {
-                    CarouselPageDots(count: cars.count, selection: selection)
-                        .padding(.horizontal, 16)
-                }
+            } else {
+                emptyState
             }
         }
-        .onChange(of: cars.count) { _, newCount in
-            if selection >= newCount { selection = max(0, newCount - 1) }
-        }
+    }
+
+    private func sectionLabel(_ text: String) -> some View {
+        Text(text.uppercased())
+            .font(.system(size: 12, weight: .bold))
+            .foregroundColor(GAC.textFaint)
+            .kerning(0.5)
+            .padding(.horizontal, 16)
     }
 
     private var emptyState: some View {
@@ -85,9 +108,11 @@ struct CarCarouselSection: View {
 }
 
 #Preview {
-    CarCarouselSection(
-        cars: [], dailyDriverID: nil,
-        onAdd: {}, onTap: { _ in }, onEdit: { _ in }, onDelete: { _ in }, onToggleDailyDriver: { _ in }
-    )
+    ScrollView {
+        CarCarouselSection(
+            cars: [], dailyDriverID: nil,
+            onAdd: {}, onTap: { _ in }, onEdit: { _ in }, onDelete: { _ in }, onToggleDailyDriver: { _ in }
+        )
+    }
     .background(GAC.bg)
 }

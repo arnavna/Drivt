@@ -5,6 +5,11 @@ import SwiftUI
 /// mutates directly.
 struct CarDetailView: View {
     let spot: Spot
+    var likeCount: Int = 0
+    var isLiked: Bool = false
+    /// `nil` hides the like pill entirely — used where liking isn't allowed
+    /// (e.g. RLS would reject it) rather than showing a dead button.
+    var onToggleLike: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -44,6 +49,27 @@ struct CarDetailView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 20)
+
+                    // Like
+                    if let onToggleLike {
+                        Button(action: onToggleLike) {
+                            HStack(spacing: 6) {
+                                Image(systemName: isLiked ? "heart.fill" : "heart")
+                                    .font(.system(size: 14))
+                                    .foregroundColor(isLiked ? GAC.orange : GAC.textMain)
+                                Text("\(likeCount) like\(likeCount == 1 ? "" : "s")")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(GAC.textMain)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(GAC.raised)
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 20)
+                    }
 
                     // Photo
                     sectionBlock(title: "Photo") {

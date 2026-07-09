@@ -7,10 +7,15 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		F27803CE2FF59A2000557047 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = F27803CD2FF59A2000557047 /* GoogleSignIn */; };
-		F27803D02FF59A2000557047 /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = F27803CF2FF59A2000557047 /* GoogleSignInSwift */; };
-		F27803D92FF5B70900557047 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = F27803D82FF5B70900557047 /* Supabase */; };
+		F212208F30005C92009EEBDE /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = F212208E30005C92009EEBDE /* GoogleSignIn */; };
+		F212209130005C92009EEBDE /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = F212209030005C92009EEBDE /* GoogleSignInSwift */; };
 		F2B2484B2FF1ADB700E49F4E /* contextFile in Resources */ = {isa = PBXBuildFile; fileRef = F2B248402FF1ADB700E49F4E /* contextFile */; };
+		F2F64D7230005E26007C4E1D /* Auth in Frameworks */ = {isa = PBXBuildFile; productRef = F2F64D7130005E26007C4E1D /* Auth */; };
+		F2F64D7430005E26007C4E1D /* Functions in Frameworks */ = {isa = PBXBuildFile; productRef = F2F64D7330005E26007C4E1D /* Functions */; };
+		F2F64D7630005E26007C4E1D /* PostgREST in Frameworks */ = {isa = PBXBuildFile; productRef = F2F64D7530005E26007C4E1D /* PostgREST */; };
+		F2F64D7830005E26007C4E1D /* Realtime in Frameworks */ = {isa = PBXBuildFile; productRef = F2F64D7730005E26007C4E1D /* Realtime */; };
+		F2F64D7A30005E26007C4E1D /* Storage in Frameworks */ = {isa = PBXBuildFile; productRef = F2F64D7930005E26007C4E1D /* Storage */; };
+		F2F64D7C30005E26007C4E1D /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = F2F64D7B30005E26007C4E1D /* Supabase */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -114,9 +119,14 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				F27803CE2FF59A2000557047 /* GoogleSignIn in Frameworks */,
-				F27803D02FF59A2000557047 /* GoogleSignInSwift in Frameworks */,
-				F27803D92FF5B70900557047 /* Supabase in Frameworks */,
+				F212208F30005C92009EEBDE /* GoogleSignIn in Frameworks */,
+				F212209130005C92009EEBDE /* GoogleSignInSwift in Frameworks */,
+				F2F64D7A30005E26007C4E1D /* Storage in Frameworks */,
+				F2F64D7430005E26007C4E1D /* Functions in Frameworks */,
+				F2F64D7C30005E26007C4E1D /* Supabase in Frameworks */,
+				F2F64D7830005E26007C4E1D /* Realtime in Frameworks */,
+				F2F64D7230005E26007C4E1D /* Auth in Frameworks */,
+				F2F64D7630005E26007C4E1D /* PostgREST in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -178,9 +188,14 @@
 			);
 			name = StealthStartup;
 			packageProductDependencies = (
-				F27803CD2FF59A2000557047 /* GoogleSignIn */,
-				F27803CF2FF59A2000557047 /* GoogleSignInSwift */,
-				F27803D82FF5B70900557047 /* Supabase */,
+				F212208E30005C92009EEBDE /* GoogleSignIn */,
+				F212209030005C92009EEBDE /* GoogleSignInSwift */,
+				F2F64D7130005E26007C4E1D /* Auth */,
+				F2F64D7330005E26007C4E1D /* Functions */,
+				F2F64D7530005E26007C4E1D /* PostgREST */,
+				F2F64D7730005E26007C4E1D /* Realtime */,
+				F2F64D7930005E26007C4E1D /* Storage */,
+				F2F64D7B30005E26007C4E1D /* Supabase */,
 			);
 			productName = StealthStartup;
 			productReference = F2B248292FF1AD8B00E49F4E /* StealthStartup.app */;
@@ -211,8 +226,8 @@
 			mainGroup = F2B248202FF1AD8B00E49F4E;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				F27803C72FF577FC00557047 /* XCRemoteSwiftPackageReference "supabase-swift" */,
-				F27803CC2FF59A2000557047 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
+				F212208D30005C92009EEBDE /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
+				F212209230005CAA009EEBDE /* XCRemoteSwiftPackageReference "supabase-swift" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = F2B2482A2FF1AD8B00E49F4E /* Products */;
@@ -463,15 +478,7 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		F27803C72FF577FC00557047 /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/supabase/supabase-swift.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.5.1;
-			};
-		};
-		F27803CC2FF59A2000557047 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+		F212208D30005C92009EEBDE /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/google/GoogleSignIn-iOS";
 			requirement = {
@@ -479,22 +486,55 @@
 				minimumVersion = 9.2.0;
 			};
 		};
+		F212209230005CAA009EEBDE /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/supabase/supabase-swift.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.5.1;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		F27803CD2FF59A2000557047 /* GoogleSignIn */ = {
+		F212208E30005C92009EEBDE /* GoogleSignIn */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = F27803CC2FF59A2000557047 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			package = F212208D30005C92009EEBDE /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
 			productName = GoogleSignIn;
 		};
-		F27803CF2FF59A2000557047 /* GoogleSignInSwift */ = {
+		F212209030005C92009EEBDE /* GoogleSignInSwift */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = F27803CC2FF59A2000557047 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			package = F212208D30005C92009EEBDE /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
 			productName = GoogleSignInSwift;
 		};
-		F27803D82FF5B70900557047 /* Supabase */ = {
+		F2F64D7130005E26007C4E1D /* Auth */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = F27803C72FF577FC00557047 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			package = F212209230005CAA009EEBDE /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Auth;
+		};
+		F2F64D7330005E26007C4E1D /* Functions */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F212209230005CAA009EEBDE /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Functions;
+		};
+		F2F64D7530005E26007C4E1D /* PostgREST */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F212209230005CAA009EEBDE /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = PostgREST;
+		};
+		F2F64D7730005E26007C4E1D /* Realtime */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F212209230005CAA009EEBDE /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Realtime;
+		};
+		F2F64D7930005E26007C4E1D /* Storage */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F212209230005CAA009EEBDE /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Storage;
+		};
+		F2F64D7B30005E26007C4E1D /* Supabase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F212209230005CAA009EEBDE /* XCRemoteSwiftPackageReference "supabase-swift" */;
 			productName = Supabase;
 		};
 /* End XCSwiftPackageProductDependency section */

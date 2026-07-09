@@ -15,85 +15,70 @@ struct GarageView: View {
     @State private var pendingDeleteCar: GarageCar?
     @State private var statsModalTab: GarageStatsTab?
     @State private var showSettings = false
+    @State private var selectedMainTab: GarageMainTab = .cars
 
     var body: some View {
         ZStack {
             GAC.bg.ignoresSafeArea()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+            VStack(spacing: 0) {
 
-                    // Header title
-                    HStack {
-                        Text("Garage")
-                            .font(.title2.bold())
-                            .foregroundColor(GAC.textMain)
-                        Spacer()
-                        Button {
-                            showSettings = true
-                        } label: {
-                            Image(systemName: "gearshape")
-                                .font(.system(size: 18, weight: .semibold))
-                                .foregroundColor(GAC.textMuted)
-                        }
+                // Header title
+                HStack {
+                    Text("Garage")
+                        .font(.title2.bold())
+                        .foregroundColor(GAC.textMain)
+                    Spacer()
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(GAC.textMuted)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 6)
-
-                    // Profile — sourced from the signed-in Supabase profile,
-                    // with the auth email as a display fallback.
-                    GarageProfileHeader(
-                        profile: viewModel.profile,
-                        email: auth.session?.user.email
-                    )
-                    .padding(.horizontal, 16)
-
-                    // Stats
-                    GarageStatsRow(
-                        spotted: viewModel.spots.count,
-                        cars: viewModel.ownedCars.count,
-                        friends: viewModel.friendsCount,
-                        onTapStat: { statsModalTab = $0 }
-                    )
-                    .padding(.horizontal, 16)
-
-                    // Your cars
-                    CarCarouselSection(
-                        cars: viewModel.ownedCars,
-                        dailyDriverID: viewModel.dailyDriverID,
-                        modifications: viewModel.modifications,
-                        silhouetteType: viewModel.silhouetteType(for:),
-                        onAdd: { editorMode = .add(category: .owned) },
-                        onTap: { detailCar = $0 },
-                        onEdit: { editorMode = .edit($0) },
-                        onDelete: { pendingDeleteCar = $0 },
-                        onToggleDailyDriver: { car in Task { await viewModel.toggleDailyDriver(car) } }
-                    )
-
-                    // Dream cars
-                    DreamCarSection(
-                        dreamCars: viewModel.dreamCars,
-                        modifications: viewModel.modifications,
-                        silhouetteType: viewModel.silhouetteType(for:),
-                        onAdd: { editorMode = .add(category: .dream) },
-                        onTap: { detailCar = $0 },
-                        onEdit: { editorMode = .edit($0) },
-                        onDelete: { pendingDeleteCar = $0 }
-                    )
-
-                    // Spotted cars catalog
-                    SpottedCarsSection(spots: viewModel.spots)
-
-                    if let message = viewModel.actionErrorMessage {
-                        Text(message)
-                            .font(.caption)
-                            .foregroundColor(.red)
-                            .padding(.horizontal, 16)
-                    }
-
-                    Spacer(minLength: 40)
                 }
-                .padding(.vertical, 8)
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 20)
+
+                // Profile — sourced from the signed-in Supabase profile,
+                // with the auth email as a display fallback.
+                GarageProfileHeader(
+                    profile: viewModel.profile,
+                    email: auth.session?.user.email
+                )
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+
+                // Stats
+                GarageStatsRow(
+                    spotted: viewModel.spots.count,
+                    cars: viewModel.ownedCars.count,
+                    friends: viewModel.friendsCount,
+                    onTapStat: { statsModalTab = $0 }
+                )
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+
+                if let message = viewModel.actionErrorMessage {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundColor(.red)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                }
+
+                // Cars / Dream / Spotted — tapping a pill or swiping the
+                // content below both drive the same `selectedMainTab`.
+                GarageTabSelector(selection: $selectedMainTab)
+                    .padding(.horizontal, 16)
+
+                TabView(selection: $selectedMainTab) {
+                    carsTab.tag(GarageMainTab.cars)
+                    dreamTab.tag(GarageMainTab.dream)
+                    spottedTab.tag(GarageMainTab.spotted)
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
             }
 
             if viewModel.isLoading && viewModel.profile == nil {
@@ -101,7 +86,6 @@ struct GarageView: View {
             }
         }
         .task { await viewModel.load() }
-        .refreshable { await viewModel.load() }
         .sheet(item: $editorMode) { mode in
             GarageCarEditorView(mode: mode) { savedCar in
                 viewModel.upsertCar(savedCar)
@@ -164,6 +148,61 @@ struct GarageView: View {
         } message: {
             Text(viewModel.loadErrorMessage ?? "")
         }
+    }
+
+    // MARK: - Tab content
+    //
+    // Each tab owns its own ScrollView (and .refreshable) so paging between
+    // them via TabView doesn't require the whole screen to share one scroll
+    // position, and pull-to-refresh works regardless of which tab is active.
+
+    private var carsTab: some View {
+        ScrollView {
+            CarCarouselSection(
+                cars: viewModel.ownedCars,
+                dailyDriverID: viewModel.dailyDriverID,
+                modifications: viewModel.modifications,
+                silhouetteType: viewModel.silhouetteType(for:),
+                onAdd: { editorMode = .add(category: .owned) },
+                onTap: { detailCar = $0 },
+                onEdit: { editorMode = .edit($0) },
+                onDelete: { pendingDeleteCar = $0 },
+                onToggleDailyDriver: { car in Task { await viewModel.toggleDailyDriver(car) } }
+            )
+            .padding(.top, 16)
+            .padding(.bottom, 40)
+        }
+        .refreshable { await viewModel.load() }
+    }
+
+    private var dreamTab: some View {
+        ScrollView {
+            DreamCarSection(
+                dreamCars: viewModel.dreamCars,
+                modifications: viewModel.modifications,
+                silhouetteType: viewModel.silhouetteType(for:),
+                onAdd: { editorMode = .add(category: .dream) },
+                onTap: { detailCar = $0 },
+                onEdit: { editorMode = .edit($0) },
+                onDelete: { pendingDeleteCar = $0 }
+            )
+            .padding(.top, 16)
+            .padding(.bottom, 40)
+        }
+        .refreshable { await viewModel.load() }
+    }
+
+    private var spottedTab: some View {
+        ScrollView {
+            SpottedCarsSection(
+                spots: viewModel.spots,
+                likeSummaries: viewModel.likeSummaries,
+                onToggleLike: { spot in Task { await viewModel.toggleLike(spot) } }
+            )
+            .padding(.top, 16)
+            .padding(.bottom, 40)
+        }
+        .refreshable { await viewModel.load() }
     }
 }
 
