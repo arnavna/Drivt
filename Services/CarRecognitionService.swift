@@ -77,9 +77,18 @@ struct CarRecognitionService {
             " compressedBytes=\(jpegData.count) detail=\(detail.rawValue) includeTrim=\(includeTrim)"
         )
 
-        let hash = RecognitionCacheService.hash(for: jpegData)
-        if let cached = try? await cacheService.cachedResult(forHash: hash) {
-            debugLog("cache HIT hash=\(hash.prefix(12))… size=\(jpegData.count)B")
+        let imageHash = RecognitionCacheService.hash(for: jpegData)
+        // Composite with detail/includeTrim, not just the image hash: a
+        // second pass deliberately re-calls recognize() on the *same*
+        // image bytes with different settings (see
+        // CameraSpottingViewModel.runSecondPassIfWarranted) to get a
+        // better-informed result. Keying purely on image bytes made that
+        // second pass a silent no-op — it always cache-hit the first
+        // pass's (cheaper, non-trim-aware) result instead of actually
+        // re-querying OpenAI with the higher detail/trim request.
+        let cacheKey = "\(imageHash):\(detail.rawValue):\(includeTrim)"
+        if let cached = try? await cacheService.cachedResult(forHash: cacheKey) {
+            debugLog("cache HIT hash=\(imageHash.prefix(12))… detail=\(detail.rawValue) includeTrim=\(includeTrim) size=\(jpegData.count)B")
             return cached
         }
 
@@ -100,7 +109,7 @@ struct CarRecognitionService {
         let meta = try? JSONDecoder().decode(RecognitionMeta.self, from: data)
 
         debugLog(
-            "cache MISS hash=\(hash.prefix(12))… size=\(jpegData.count)B detail=\(detail.rawValue)" +
+            "cache MISS hash=\(imageHash.prefix(12))… size=\(jpegData.count)B detail=\(detail.rawValue)" +
             " includeTrim=\(includeTrim) model=\(meta?.modelUsed ?? "?") tokens=\(meta?.tokenUsage.map(String.init) ?? "?")"
         )
         debugLog(
@@ -112,7 +121,7 @@ struct CarRecognitionService {
 
         // Best-effort — a cache-write failure should never fail recognition itself.
         await cacheService.store(
-            hash: hash,
+            hash: cacheKey,
             result: result,
             modelUsed: meta?.modelUsed,
             detailLevel: detail.rawValue,

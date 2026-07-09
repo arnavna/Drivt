@@ -3,14 +3,25 @@ import CryptoKit
 import Supabase
 import Combine
 
-/// Caches `recognize-car` results by a hash of the exact (compressed)
-/// image bytes sent for analysis, so a byte-identical image (a retry, a
-/// pull-to-refresh re-trigger, an accidental duplicate upload) reuses the
-/// prior result instead of paying for another vision API call.
+/// Caches `recognize-car` results by a key derived from the exact
+/// (compressed) image bytes sent for analysis, so a byte-identical
+/// request (a retry, a pull-to-refresh re-trigger, an accidental
+/// duplicate upload) reuses the prior result instead of paying for
+/// another vision API call.
 ///
-/// Deliberately global/cross-user: an image hash isn't owner-specific, and
+/// The lookup/store key callers pass here (see `CarRecognitionService`)
+/// is the image hash *composited with* the request's `detail`/
+/// `includeTrim` — not the bare image hash. `CameraSpottingViewModel`'s
+/// second-pass escalation deliberately re-recognizes the exact same image
+/// bytes with different settings (higher detail, trim requested) to get a
+/// better-informed result; a bare image-hash key would make that second
+/// pass cache-hit the first pass's result and never actually re-query
+/// OpenAI. Same-settings retries of the same image still hit the cache as
+/// intended — only settings changes miss.
+///
+/// Deliberately global/cross-user: this key isn't owner-specific, and
 /// sharing cache hits across users only raises the hit rate. No image
-/// bytes or user identifier are stored — just the hash, the parsed
+/// bytes or user identifier are stored — just the key, the parsed
 /// result, and lightweight cost-visibility metadata.
 struct RecognitionCacheService {
     private struct CacheRow: Decodable {
@@ -39,7 +50,9 @@ struct RecognitionCacheService {
 
     /// `nil` on a cache miss *or* any lookup failure — caching is a cost
     /// optimization, never a hard dependency, so callers should fall back
-    /// to a live recognition call either way.
+    /// to a live recognition call either way. `hash` is the caller's
+    /// composite key (image hash + detail + includeTrim), not a bare
+    /// image hash — see the type doc comment.
     func cachedResult(forHash hash: String) async throws -> CarRecognitionResult? {
         let rows: [CacheRow] = try await supabase
             .from("recognition_cache")
@@ -52,8 +65,9 @@ struct RecognitionCacheService {
     }
 
     /// Best-effort write — never throws. If two clients race on the same
-    /// hash, the table's unique constraint on `image_hash` rejects the
+    /// key, the table's unique constraint on `image_hash` rejects the
     /// second insert, which is fine: the cache already has this result.
+    /// `hash` is the caller's composite key, same as `cachedResult`.
     func store(
         hash: String,
         result: CarRecognitionResult,
