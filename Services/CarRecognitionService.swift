@@ -94,10 +94,22 @@ struct CarRecognitionService {
 
         let dataURL = "data:image/jpeg;base64,\(jpegData.base64EncodedString())"
         let request = RecognizeRequest(imageUrl: dataURL, detail: detail.rawValue, includeTrim: includeTrim)
+        // Without an explicit `decode:` closure, Swift resolves this to
+        // FunctionsClient's generic `invoke<T: Decodable>` overload with
+        // T inferred as Data — which JSON-*decodes* the response into
+        // Data (expects a base64-encoded JSON string, since that's how
+        // JSONDecoder treats Data by default) instead of just handing
+        // back the raw bytes. Our edge function returns a real JSON
+        // object, so that decode always threw a type-mismatch ("the data
+        // couldn't be read because it isn't in the correct format") —
+        // every on-device recognition call failed here, before ever
+        // reaching our own JSONDecoder call below. The identity closure
+        // selects the other `invoke` overload, which returns the raw
+        // response bytes untouched.
         let data: Data = try await supabase.functions.invoke(
             "recognize-car",
             options: .init(body: request)
-        )
+        ) { data, _ in data }
 
         #if DEBUG
         if let rawJSON = String(data: data, encoding: .utf8) {
