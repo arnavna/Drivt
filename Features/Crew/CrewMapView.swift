@@ -78,17 +78,30 @@ private final class ClusterAnnotationView: MKAnnotationView {
     func configure(count: Int) { label.text = "\(count)" }
 }
 
+// MARK: - Focus request (drawer tap → map pan/zoom)
+
+/// A single "zoom to this coordinate" request. Carries its own `token` so two
+/// taps on the *same* pin back-to-back still compare as distinct requests —
+/// comparing by pin ID alone would silently no-op the second tap.
+private struct MapFocusTarget: Equatable {
+    let coordinate: CLLocationCoordinate2D
+    let token: UUID
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.token == rhs.token }
+}
+
 // MARK: - UIViewRepresentable bridge
 
 private struct ActivityMapRepresentable: UIViewRepresentable {
     let pins: [MapActivityPin]
+    /// Bounding region around the pins (or user-location fallback), computed
+    /// by `MapActivityViewModel`. Nil until that computation finishes, at
+    /// which point the coordinator applies it exactly once.
+    let initialRegion: MKCoordinateRegion?
+    /// Set whenever the drawer requests a pan/zoom to a specific pin.
+    let focusTarget: MapFocusTarget?
     @Binding var selectedPinID: UUID?
     @Binding var selectedClusterPins: [MapActivityPin]
-
-    private static let fallbackRegion = MKCoordinateRegion(
-        center: CLLocationCoordinate2D(latitude: 39.15, longitude: -77.2),
-        span: MKCoordinateSpan(latitudeDelta: 0.5, longitudeDelta: 0.5)
-    )
 
     func makeCoordinator() -> Coordinator { Coordinator(selectedPinID: $selectedPinID, selectedClusterPins: $selectedClusterPins) }
 
@@ -97,7 +110,7 @@ private struct ActivityMapRepresentable: UIViewRepresentable {
         map.delegate = context.coordinator
         map.overrideUserInterfaceStyle = .dark
         map.preferredConfiguration = MKStandardMapConfiguration(emphasisStyle: .muted)
-        map.region = Self.fallbackRegion
+        map.region = initialRegion ?? MapActivityViewModel.fallbackRegion
         map.showsUserLocation = false
         map.register(ActivityAnnotationView.self,
                      forAnnotationViewWithReuseIdentifier: ActivityAnnotationView.reuseID)
@@ -107,6 +120,10 @@ private struct ActivityMapRepresentable: UIViewRepresentable {
                                         action: #selector(Coordinator.handleMapTap(_:)))
         tap.delegate = context.coordinator
         map.addGestureRecognizer(tap)
+        if let initialRegion {
+            context.coordinator.hasAppliedInitialRegion = true
+            map.setRegion(initialRegion, animated: false)
+        }
         return map
     }
 
@@ -121,15 +138,27 @@ private struct ActivityMapRepresentable: UIViewRepresentable {
         if !toRemove.isEmpty { mapView.removeAnnotations(toRemove) }
         if !toAdd.isEmpty {
             mapView.addAnnotations(toAdd.map { ActivityAnnotation($0) })
-            if !context.coordinator.hasSetInitialRegion, let first = toAdd.first {
-                context.coordinator.hasSetInitialRegion = true
-                mapView.setRegion(
-                    MKCoordinateRegion(center: first.coordinate,
-                                      latitudinalMeters: 30_000,
-                                      longitudinalMeters: 30_000),
-                    animated: false
-                )
-            }
+        }
+
+        // Apply the computed bounding/fallback region exactly once, as soon
+        // as it becomes available (it may still be nil on the first few
+        // updates while `computeInitialRegion()` is awaiting a location fix).
+        if let initialRegion, !context.coordinator.hasAppliedInitialRegion {
+            context.coordinator.hasAppliedInitialRegion = true
+            mapView.setRegion(initialRegion, animated: true)
+        }
+
+        // A fresh focus request from the drawer — smoothly pan/zoom directly
+        // into that pin's coordinate, tight enough to read as "zoomed in on
+        // this post" rather than a generic recenter.
+        if let focusTarget, focusTarget != context.coordinator.lastAppliedFocusTarget {
+            context.coordinator.lastAppliedFocusTarget = focusTarget
+            let region = MKCoordinateRegion(
+                center: focusTarget.coordinate,
+                latitudinalMeters: 900,
+                longitudinalMeters: 900
+            )
+            mapView.setRegion(region, animated: true)
         }
 
         // Keep visible annotation views in sync with selection state
@@ -147,7 +176,8 @@ private struct ActivityMapRepresentable: UIViewRepresentable {
         @Binding var selectedPinID: UUID?
         @Binding var selectedClusterPins: [MapActivityPin]
         var currentSelectedID: UUID?
-        var hasSetInitialRegion = false
+        var hasAppliedInitialRegion = false
+        var lastAppliedFocusTarget: MapFocusTarget?
 
         init(selectedPinID: Binding<UUID?>, selectedClusterPins: Binding<[MapActivityPin]>) {
             _selectedPinID = selectedPinID
@@ -231,62 +261,192 @@ struct CrewMapView: View {
     @ObservedObject var viewModel: MapActivityViewModel
     @State private var selectedPinID: UUID?
     @State private var selectedClusterPins: [MapActivityPin] = []
+    @State private var scrollToPinID: UUID?
+    @State private var focusTarget: MapFocusTarget?
+
+    /// The spring every drawer-detent transition snaps with — one constant
+    /// so the drag-release snap, the tap-to-expand shortcut, and any future
+    /// programmatic detent change all feel identical.
+    private static let drawerSpring = Animation.spring(response: 0.35, dampingFraction: 0.8)
+
+    // MARK: - Drawer state
+    //
+    // Deliberately NOT a `.sheet` — a `.sheet` is a modal presentation that
+    // covers the whole window, including the tab bar beneath this view. The
+    // drawer instead lives inline in this view's own ZStack, so it never
+    // extends past the content area the TabView already reserves above its
+    // tab bar, which stays fully visible and tappable.
+    private enum DrawerDetent { case collapsed, medium, expanded }
+    @State private var drawerDetent: DrawerDetent = .collapsed
+    @State private var liveDragHeight: CGFloat?
+    @State private var dragBaseHeight: CGFloat?
+
+    private func drawerHeight(for detent: DrawerDetent, in proxy: GeometryProxy) -> CGFloat {
+        switch detent {
+        case .collapsed: return 120
+        case .medium:    return proxy.size.height * 0.45
+        case .expanded:  return proxy.size.height * 0.88
+        }
+    }
+
+    /// Called when a drawer row is tapped: highlights the pin, scrolls/
+    /// expands the drawer to it (via the existing `selectedPinID` watcher),
+    /// and asks the map to smoothly pan + zoom directly onto its coordinate.
+    private func focusMap(on pin: MapActivityPin) {
+        withAnimation(Self.drawerSpring) {
+            selectedPinID = pin.id
+        }
+        focusTarget = MapFocusTarget(coordinate: pin.coordinate, token: UUID())
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Activity Location")
-                    .font(.caption)
-                    .foregroundColor(AppColor.textMuted)
-                Toggle(
-                    "",
-                    isOn: Binding(
-                        get: { viewModel.locationSharingEnabled },
-                        set: { on in Task { await viewModel.toggleLocationSharing(on) } }
+        GeometryReader { proxy in
+            ZStack(alignment: .bottom) {
+                mapLayer
+                drawer(in: proxy)
+            }
+        }
+    }
+
+    private var mapLayer: some View {
+        ZStack(alignment: .topLeading) {
+            ActivityMapRepresentable(
+                pins: viewModel.pins,
+                initialRegion: viewModel.initialRegion,
+                focusTarget: focusTarget,
+                selectedPinID: $selectedPinID,
+                selectedClusterPins: $selectedClusterPins
+            )
+            .ignoresSafeArea()
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text("Share my location")
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(AppColor.textMain)
+                    Toggle(
+                        "",
+                        isOn: Binding(
+                            get: { viewModel.locationSharingEnabled },
+                            set: { on in Task { await viewModel.toggleLocationSharing(on) } }
+                        )
                     )
-                )
-                .labelsHidden()
-                .tint(AppColor.teal)
-                .frame(width: 44)
-                Spacer()
+                    .labelsHidden()
+                    .tint(AppColor.teal)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(AppColor.surface.opacity(0.95))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(AppColor.border, lineWidth: 1))
+
+                if viewModel.locationPermissionDenied {
+                    Text("Location access denied. Enable it in Settings → Privacy → Location Services so your spots can appear on friends' maps.")
+                        .font(.caption)
+                        .foregroundColor(AppColor.textFaint)
+                        .padding(10)
+                        .background(AppColor.surface.opacity(0.95))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .frame(maxWidth: 260)
+                }
             }
+            .padding(.top, 8)
+            .padding(.leading, 12)
 
-            if viewModel.locationPermissionDenied {
-                Text("Location access denied. Enable it in Settings → Privacy → Location Services so your spots can appear on friends' maps.")
-                    .font(.caption)
-                    .foregroundColor(AppColor.textFaint)
-            }
-
-            ZStack(alignment: .topLeading) {
-                ActivityMapRepresentable(pins: viewModel.pins, selectedPinID: $selectedPinID, selectedClusterPins: $selectedClusterPins)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.teal.opacity(0.2), lineWidth: 1))
-
-                if !selectedClusterPins.isEmpty {
-                    ClusterListCard(pins: selectedClusterPins) { pinID in
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                            selectedPinID = pinID
-                            selectedClusterPins = []
-                        }
+            if !selectedClusterPins.isEmpty {
+                ClusterListCard(pins: selectedClusterPins) { pinID in
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                        selectedPinID = pinID
+                        selectedClusterPins = []
                     }
-                    .padding(12)
+                    scrollToPinID = pinID
+                }
+                .padding(.top, 64)
+                .padding(.leading, 12)
+                .transition(.asymmetric(
+                    insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .topLeading)),
+                    removal: .opacity
+                ))
+            } else if let selected = viewModel.pins.first(where: { $0.id == selectedPinID }) {
+                ActivityCalloutCard(pin: selected)
+                    .padding(.top, 64)
+                    .padding(.leading, 12)
                     .transition(.asymmetric(
                         insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .topLeading)),
                         removal: .opacity
                     ))
-                } else if let selected = viewModel.pins.first(where: { $0.id == selectedPinID }) {
-                    ActivityCalloutCard(pin: selected)
-                        .padding(12)
-                        .transition(.asymmetric(
-                            insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .topLeading)),
-                            removal: .opacity
-                        ))
+            }
+        }
+        .onChange(of: selectedPinID) { _, newValue in
+            guard let newValue else { return }
+            scrollToPinID = newValue
+            // Bring the drawer up far enough to actually show the row being
+            // scrolled to — a collapsed (120pt) drawer would hide it.
+            if drawerDetent == .collapsed {
+                withAnimation(Self.drawerSpring) {
+                    drawerDetent = .medium
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 16)
+    }
+
+    @ViewBuilder
+    private func drawer(in proxy: GeometryProxy) -> some View {
+        let collapsedHeight = drawerHeight(for: .collapsed, in: proxy)
+        let mediumHeight = drawerHeight(for: .medium, in: proxy)
+        let expandedHeight = drawerHeight(for: .expanded, in: proxy)
+        let restingHeight = drawerHeight(for: drawerDetent, in: proxy)
+        let height = liveDragHeight ?? restingHeight
+
+        VStack(spacing: 0) {
+            // The drag gesture lives on this handle strip alone, not the
+            // whole card — attaching it to the full drawer (including the
+            // scrollable activity list below) made the two gesture
+            // recognizers fight each other, which is what read as "laggy"
+            // when dragging from inside the list.
+            Capsule()
+                .fill(AppColor.textFaint.opacity(0.5))
+                .frame(width: 36, height: 5)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 1)
+                        .onChanged { value in
+                            let base = dragBaseHeight ?? restingHeight
+                            dragBaseHeight = base
+                            liveDragHeight = min(max(base - value.translation.height, collapsedHeight), expandedHeight)
+                        }
+                        .onEnded { _ in
+                            let final = liveDragHeight ?? restingHeight
+                            dragBaseHeight = nil
+                            liveDragHeight = nil
+                            let candidates: [(DrawerDetent, CGFloat)] = [
+                                (.collapsed, collapsedHeight), (.medium, mediumHeight), (.expanded, expandedHeight)
+                            ]
+                            let nearest = candidates.min { abs($0.1 - final) < abs($1.1 - final) }!.0
+                            withAnimation(Self.drawerSpring) {
+                                drawerDetent = nearest
+                            }
+                        }
+                )
+
+            ActivityDrawerView(
+                pins: viewModel.pins,
+                selectedPinID: selectedPinID,
+                scrollToPinID: $scrollToPinID,
+                onSelectPin: focusMap
+            )
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .background(AppColor.background)
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20))
+        .overlay(alignment: .top) {
+            UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20)
+                .stroke(AppColor.border, lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.35), radius: 16, x: 0, y: -4)
     }
 }
 

@@ -29,11 +29,23 @@ final class MapActivityViewModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var locationSharingEnabled = false
     @Published var locationPermissionDenied = false
+    /// The region the map should frame on first appearance — a bounding box
+    /// around `pins` if any exist, else the user's (vague) current location,
+    /// else `fallbackRegion`. Computed once per `load()`; nil until then so
+    /// the map bridge knows not to move the camera yet.
+    @Published var initialRegion: MKCoordinateRegion?
 
     private let activityService = ActivityService()
     private let userService = UserService()
     private let locationService = LocationService()
     private var currentUserID: UUID?
+
+    /// Generic last-resort center (Olney, MD) used only when there are no
+    /// pins AND the user's location can't be determined.
+    static let fallbackRegion = MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 39.15, longitude: -77.2),
+        span: MKCoordinateSpan(latitudeDelta: 0.5, longitudeDelta: 0.5)
+    )
 
     func load() async {
         currentUserID = try? await supabase.auth.session.user.id
@@ -41,6 +53,48 @@ final class MapActivityViewModel: ObservableObject {
             locationSharingEnabled = enabled
         }
         await loadPins()
+        if initialRegion == nil {
+            initialRegion = await computeInitialRegion()
+        }
+    }
+
+    /// A bounding region around every pin, padded so none sit flush against
+    /// the map edge, with a minimum span so a single (or tightly clustered)
+    /// pin doesn't zoom in absurdly close.
+    private static func boundingRegion(for pins: [MapActivityPin]) -> MKCoordinateRegion? {
+        guard !pins.isEmpty else { return nil }
+
+        let lats = pins.map(\.coordinate.latitude)
+        let lngs = pins.map(\.coordinate.longitude)
+        guard let minLat = lats.min(), let maxLat = lats.max(),
+              let minLng = lngs.min(), let maxLng = lngs.max() else { return nil }
+
+        let paddingFactor = 1.4
+        let minSpan = 0.05
+        let latDelta = max((maxLat - minLat) * paddingFactor, minSpan)
+        let lngDelta = max((maxLng - minLng) * paddingFactor, minSpan)
+
+        return MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: (minLat + maxLat) / 2, longitude: (minLng + maxLng) / 2),
+            span: MKCoordinateSpan(latitudeDelta: latDelta, longitudeDelta: lngDelta)
+        )
+    }
+
+    private func computeInitialRegion() async -> MKCoordinateRegion {
+        if let bounding = Self.boundingRegion(for: pins) {
+            return bounding
+        }
+
+        let vague = await locationService.currentVagueLocation()
+        if let lat = vague.latitude, let lng = vague.longitude {
+            return MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: lat, longitude: lng),
+                latitudinalMeters: 20_000,
+                longitudinalMeters: 20_000
+            )
+        }
+
+        return Self.fallbackRegion
     }
 
     func toggleLocationSharing(_ enabled: Bool) async {

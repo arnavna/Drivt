@@ -154,9 +154,10 @@ final class GroupService {
             .select("""
                 id, actor_id, type, created_at,
                 actor:profiles(display_name, username),
-                car:cars(make, model, year),
+                car:cars(id, make, model, year, color, nickname, image_url, car_type),
                 spot:car_spots(make, model, location_label),
-                drive:drives(distance_miles)
+                drive:drives(distance_miles),
+                modification:car_modifications(type, car:cars(id, make, model, year, color, nickname, image_url, car_type))
             """)
             .in("actor_id", values: memberIDs)
             .order("created_at", ascending: false)
