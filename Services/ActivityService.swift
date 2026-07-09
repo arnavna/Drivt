@@ -27,10 +27,16 @@ struct ActivityFeedEntry: Codable, Identifiable, Sendable {
         let displayName: String?
         let username: String?
         let avatarURL: String?
+        /// Whether this actor has opted in to showing their vague
+        /// "City, ST" location on their own activity posts — see
+        /// `UserService`'s "Activity location" section. Gates
+        /// `HomeViewModel.toItem`'s `place` field per-actor.
+        let activityLocationEnabled: Bool
         enum CodingKeys: String, CodingKey {
             case displayName = "display_name"
             case username
             case avatarURL = "avatar_url"
+            case activityLocationEnabled = "activity_location_enabled"
         }
         var label: String { displayName ?? username ?? "Someone" }
     }
@@ -203,7 +209,7 @@ struct ActivityService {
             .from("activities")
             .select("""
                 id, actor_id, type, created_at,
-                actor:profiles(display_name, username, avatar_url),
+                actor:profiles(display_name, username, avatar_url, activity_location_enabled),
                 car:cars(id, make, model, year, color, nickname, image_url, car_type),
                 spot:car_spots(make, model, location_label),
                 drive:drives(distance_miles),

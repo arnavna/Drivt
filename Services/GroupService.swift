@@ -149,14 +149,22 @@ final class GroupService {
         guard !members.isEmpty else { return [] }
         let memberIDs = members.map { $0.userID.uuidString.lowercased() }
 
+        // Must match ActivityService.fetchHomeFeed's select shape exactly —
+        // ActivityFeedEntry.CarSummary has non-optional `id`/`carType`
+        // fields and ActorSummary has non-optional `activityLocationEnabled`,
+        // and this query used to omit several of them (plus the whole
+        // `modification` join), so decoding any car_added/
+        // modification_added activity here threw and surfaced as "The
+        // data couldn't be read because it is missing."
         return try await supabase
             .from("activities")
             .select("""
                 id, actor_id, type, created_at,
-                actor:profiles(display_name, username),
-                car:cars(make, model, year),
+                actor:profiles(display_name, username, avatar_url, activity_location_enabled),
+                car:cars(id, make, model, year, color, nickname, image_url, car_type),
                 spot:car_spots(make, model, location_label),
-                drive:drives(distance_miles)
+                drive:drives(distance_miles),
+                modification:car_modifications(type, car:cars(id, make, model, year, color, nickname, image_url, car_type))
             """)
             .in("actor_id", values: memberIDs)
             .order("created_at", ascending: false)

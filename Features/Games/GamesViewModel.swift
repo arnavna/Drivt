@@ -13,10 +13,16 @@ final class GamesViewModel: ObservableObject {
     /// Real recent qualifying spots for the featured game, newest first —
     /// what the Now Playing card's "latest spot" section shows.
     @Published private(set) var featuredRecentSpots: [GameQualifyingSpot] = []
+    /// The signed-in user's pending game invites — drives the bell badge
+    /// and invite sheet on `GamesView`.
+    @Published private(set) var pendingInvites: [GameInvite] = []
+    /// The signed-in user's own profile — powers the header avatar.
+    @Published private(set) var profile: Profile?
     @Published private(set) var isLoading = false
     @Published var errorMessage: String?
 
     private let gameService = GameService()
+    private let userService = UserService()
 
     /// In-flight `load()` call, if any — cancelled before a new one starts so
     /// the initial `.task` and the post-game-creation `Task { load() }` call
@@ -39,7 +45,15 @@ final class GamesViewModel: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         await runCatchingCancellation {
-            activeGames = try await gameService.fetchActiveGamesForCurrentUser()
+            async let gamesTask   = gameService.fetchActiveGamesForCurrentUser()
+            async let invitesTask = gameService.fetchPendingInvites()
+            async let profileTask = userService.fetchProfile()
+
+            let (games, invites, profile) = try await (gamesTask, invitesTask, profileTask)
+            activeGames = games
+            pendingInvites = invites
+            self.profile = profile
+
             if let featured = featuredGame {
                 let details = try await gameService.fetchGameDetails(gameID: featured.id)
                 featuredLeaderboard = details.leaderboard
@@ -51,6 +65,29 @@ final class GamesViewModel: ObservableObject {
             errorMessage = nil
         } onError: { message in
             self.errorMessage = message
+        }
+    }
+
+    // MARK: - Invites
+
+    /// Joins the invited game and does a full reload so it moves into
+    /// `activeGames`/Now Playing immediately, not just out of the invite list.
+    func acceptInvite(_ invite: GameInvite) async {
+        do {
+            try await gameService.joinGame(gameID: invite.gameID)
+            pendingInvites.removeAll { $0.id == invite.id }
+            await load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func declineInvite(_ invite: GameInvite) async {
+        do {
+            try await gameService.declineInvite(gameID: invite.gameID)
+            pendingInvites.removeAll { $0.id == invite.id }
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 

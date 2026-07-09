@@ -111,6 +111,41 @@ final class UserService {
             .execute()
     }
 
+    // MARK: - Activity location
+    //
+    // Distinct from location sharing above: that one gates exact spot
+    // pins on the Crew map. This one gates whether the already-vague
+    // "City, ST" label (see LocationService) shows on the user's own
+    // activity feed posts — see ActivityService.fetchHomeFeed, which
+    // reads this per-actor to decide whether to show a post's place text.
+
+    func fetchActivityLocationEnabled() async throws -> Bool {
+        let userID = try await requireUserID()
+        struct Row: Decodable {
+            let activityLocationEnabled: Bool
+            enum CodingKeys: String, CodingKey {
+                case activityLocationEnabled = "activity_location_enabled"
+            }
+        }
+        let row: Row = try await supabase
+            .from("profiles")
+            .select("activity_location_enabled")
+            .eq("id", value: userID)
+            .single()
+            .execute()
+            .value
+        return row.activityLocationEnabled
+    }
+
+    func updateActivityLocationEnabled(_ enabled: Bool) async throws {
+        let userID = try await requireUserID()
+        try await supabase
+            .from("profiles")
+            .update(["activity_location_enabled": enabled])
+            .eq("id", value: userID)
+            .execute()
+    }
+
     // MARK: - Stats privacy
 
     /// Whether `id`'s Spotted/Cars/Friends stats and garage are visible to

@@ -7,11 +7,22 @@ import Supabase
 final class HomeViewModel: ObservableObject {
     @Published var friendActivities: [ActivityItem] = []
     @Published var homeChallenge: HomeChallenge?
+    /// The signed-in user's own profile — powers the header avatar. `nil`
+    /// while loading or on a load failure (avatar falls back to a plain
+    /// placeholder, never a fake name/initial).
+    @Published private(set) var profile: Profile?
+    /// The user's daily driver, resolved from `profile.dailyDriverCarID`
+    /// against their owned cars. `nil` means no daily driver is set (or
+    /// the lookup failed) — `HomeView` hides the strip entirely rather
+    /// than showing a placeholder car.
+    @Published private(set) var dailyDriverCar: GarageCar?
     @Published var isLoading = false
     @Published var errorMessage: String?
 
     private let activityService  = ActivityService()
     private let challengeService = ChallengeService()
+    private let userService      = UserService()
+    private let garageService    = GarageService()
 
     private var activitiesChannel: RealtimeChannelV2?
 
@@ -57,10 +68,16 @@ final class HomeViewModel: ObservableObject {
         await runCatchingCancellation {
             async let feedTask      = activityService.fetchHomeFeed()
             async let challengeTask = challengeService.fetchActiveChallenge()
+            async let profileTask   = userService.fetchProfile()
+            // Best-effort — the daily-driver strip is secondary to the feed
+            // itself, so a hiccup here shouldn't fail the whole Home load.
+            async let carsTask: [GarageCar] = (try? await garageService.fetchCars()) ?? []
 
-            let (entries, challenge) = try await (feedTask, challengeTask)
+            let (entries, challenge, profile, cars) = try await (feedTask, challengeTask, profileTask, carsTask)
             try Task.checkCancellation()
             friendActivities = entries.compactMap { toItem($0) }
+            self.profile = profile
+            dailyDriverCar = cars.first { $0.id == profile.dailyDriverCarID }
 
             if let challenge {
                 let progress = try await challengeService.fetchUserProgress(for: challenge)
@@ -109,13 +126,16 @@ final class HomeViewModel: ObservableObject {
         switch entry.type {
         case .carSpotted:
             guard let spot = entry.spot else { return nil }
+            // Only show the (already-vague, never-exact) location if the
+            // actor has opted in via Settings → Activity location.
+            let showsLocation = entry.actor?.activityLocationEnabled == true
             return ActivityItem(
                 actorID: entry.actorID,
                 person: name,
                 avatarURL: avatarURL,
                 kind: .spot,
                 action: "spotted a \(spot.make) \(spot.model)",
-                place: spot.locationLabel ?? "nearby",
+                place: showsLocation ? (spot.locationLabel ?? "nearby") : "",
                 timeAgo: time
             )
         case .carAdded:

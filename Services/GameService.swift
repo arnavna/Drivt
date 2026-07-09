@@ -110,11 +110,48 @@ struct GameService {
         try await supabase.from("game_participants").insert(payload).execute()
     }
 
+    // MARK: - Invites
+
+    /// Pending (`invited`, not yet joined/declined) games for the
+    /// signed-in user, newest first — what the Games top-bar invite
+    /// sheet shows. Accepting one is `joinGame`; declining is
+    /// `declineInvite`.
+    func fetchPendingInvites() async throws -> [GameInvite] {
+        let userID = try await requireUserID()
+        return try await supabase
+            .from("game_participants")
+            .select("""
+                id, game_id, created_at,
+                game:games(title, win_condition, ends_at, target_car_make, target_car_model, group:groups(name)),
+                inviter:profiles!invited_by(display_name, username)
+            """)
+            .eq("user_id", value: userID)
+            .eq("status", value: GameParticipantStatus.invited.rawValue)
+            .order("created_at", ascending: false)
+            .execute()
+            .value
+    }
+
+    /// Declines a pending invite — marks the participant row `declined`
+    /// so it drops out of `fetchPendingInvites()`. Never deletes the row,
+    /// same "leave a trail, don't erase" convention as `declineGroupInvite`.
+    func declineInvite(gameID: UUID) async throws {
+        let userID = try await requireUserID()
+        struct StatusUpdate: Encodable { let status: String }
+        try await supabase
+            .from("game_participants")
+            .update(StatusUpdate(status: GameParticipantStatus.declined.rawValue))
+            .eq("game_id", value: gameID)
+            .eq("user_id", value: userID)
+            .execute()
+    }
+
     // MARK: - Join
 
-    /// Marks the signed-in user `joined` in a game they were invited to.
-    /// `joinedAt` is set to *now*, never backdated to the game's
-    /// `startsAt` — their spots only start counting from this moment.
+    /// Marks the signed-in user `joined` in a game they were invited to —
+    /// also what "Accept" on a pending invite calls. `joinedAt` is set to
+    /// *now*, never backdated to the game's `startsAt` — their spots only
+    /// start counting from this moment.
     func joinGame(gameID: UUID) async throws {
         let userID = try await requireUserID()
         struct JoinUpdate: Encodable {
@@ -133,7 +170,10 @@ struct GameService {
 
     /// Active games (any status *now*, after lazily completing any
     /// `most_points_by_end_time` game whose time has passed) the current
-    /// user participates in, newest first.
+    /// user has actually *joined* — newest first. Deliberately excludes
+    /// `invited`/`declined` participant rows: a pending invite shouldn't
+    /// show up as "your game" until the user accepts it (see
+    /// `fetchPendingInvites`/`joinGame`), and a declined one never should.
     func fetchActiveGamesForCurrentUser() async throws -> [Game] {
         let userID = try await requireUserID()
 
@@ -145,6 +185,7 @@ struct GameService {
             .from("game_participants")
             .select("game_id")
             .eq("user_id", value: userID)
+            .eq("status", value: GameParticipantStatus.joined.rawValue)
             .execute()
             .value
         let gameIDs = participantRows.map(\.gameID)
