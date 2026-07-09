@@ -41,7 +41,17 @@ final class GroupDetailViewModel: ObservableObject {
             async let membersTask    = service.fetchGroupMembers(groupID: group.id)
             async let activitiesTask = service.fetchGroupActivities(groupID: group.id)
             async let challengesTask = service.fetchGroupChallenges(groupID: group.id)
-            (members, activities, challenges) = try await (membersTask, activitiesTask, challengesTask)
+
+            // Members is the screen's primary content — a real failure
+            // there still surfaces the error alert. Activities/challenges
+            // are best-effort: a hiccup in either (a decode mismatch, a
+            // transient network blip) shouldn't blank out members that
+            // already loaded fine — each just falls back to its own
+            // existing empty state instead of failing the whole screen.
+            members = try await membersTask
+            activities = (try? await activitiesTask) ?? []
+            challenges = (try? await challengesTask) ?? []
+            errorMessage = nil
         } onError: { message in
             self.errorMessage = message
         }

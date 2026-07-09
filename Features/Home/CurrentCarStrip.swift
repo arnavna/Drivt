@@ -8,7 +8,7 @@
 import SwiftUI
 
 struct CurrentCarStrip: View {
-    let car: CurrentCar
+    let car: GarageCar
 
     var body: some View {
         HStack(spacing: 12) {
@@ -25,16 +25,18 @@ struct CurrentCarStrip: View {
                 Text("Daily driver")
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(AppColor.textFaint)
-                Text("\(car.year) \(car.model)")
+                Text(car.displayTitle)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(AppColor.textMain)
             }
 
             Spacer(minLength: 8)
 
-            Text(car.location)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(AppColor.teal)
+            if let color = car.color, !color.isEmpty {
+                Text(color)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(AppColor.teal)
+            }
         }
         .padding(12)
         .background(AppColor.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -46,7 +48,11 @@ struct CurrentCarStrip: View {
 }
 
 #Preview {
-    CurrentCarStrip(car: HomeSampleData.currentCar)
-        .padding()
-        .background(AppColor.background)
+    CurrentCarStrip(car: GarageCar(
+        id: UUID(), ownerID: UUID(), carType: .owned,
+        make: "Mazda", model: "MX-5", year: 2019, color: "Gray",
+        nickname: nil, notes: nil, imageURL: nil, createdAt: .now
+    ))
+    .padding()
+    .background(AppColor.background)
 }

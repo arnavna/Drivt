@@ -2,8 +2,9 @@ import SwiftUI
 import Auth
 
 struct GarageView: View {
-    // Auth session (injected by RootView via .environmentObject) powers the
-    // logout affordance and provides an email fallback for the profile header.
+    // Auth session (injected by RootView via .environmentObject) provides
+    // an email fallback for the profile header. Settings (gear icon,
+    // below) owns the actual logout affordance.
     @EnvironmentObject private var auth: AuthService
 
     // Garage state: profile, cars, spots, and CRUD live in the view model.
@@ -13,6 +14,7 @@ struct GarageView: View {
     @State private var detailCar: GarageCar?
     @State private var pendingDeleteCar: GarageCar?
     @State private var statsModalTab: GarageStatsTab?
+    @State private var showSettings = false
 
     var body: some View {
         ZStack {
@@ -27,16 +29,22 @@ struct GarageView: View {
                             .font(.title2.bold())
                             .foregroundColor(GAC.textMain)
                         Spacer()
+                        Button {
+                            showSettings = true
+                        } label: {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundColor(GAC.textMuted)
+                        }
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
 
                     // Profile — sourced from the signed-in Supabase profile,
-                    // with the auth email as a display fallback and logout.
+                    // with the auth email as a display fallback.
                     GarageProfileHeader(
                         profile: viewModel.profile,
-                        email: auth.session?.user.email,
-                        onLogout: signOut
+                        email: auth.session?.user.email
                     )
                     .padding(.horizontal, 16)
 
@@ -102,6 +110,11 @@ struct GarageView: View {
         .sheet(item: $statsModalTab) { tab in
             GarageStatsModalView(garageViewModel: viewModel, initialTab: tab)
         }
+        .sheet(isPresented: $showSettings, onDismiss: {
+            Task { await viewModel.load() }
+        }) {
+            SettingsView()
+        }
         .sheet(item: $detailCar, onDismiss: {
             Task { await viewModel.loadModifications() }
         }) { car in
@@ -150,12 +163,6 @@ struct GarageView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(viewModel.loadErrorMessage ?? "")
-        }
-    }
-
-    private func signOut() {
-        Task {
-            try? await auth.signOut()
         }
     }
 }

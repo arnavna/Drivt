@@ -12,6 +12,7 @@ struct GamesView: View {
     @State private var previewedUserID: UUID?
     @State private var selectedGroup: GroupDisplayItem?
     @State private var showCreateGroup = false
+    @State private var showInvites = false
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
@@ -28,20 +29,29 @@ struct GamesView: View {
                                 .foregroundColor(GC.textMain)
                             Spacer()
                             HStack(spacing: 14) {
-                                Image(systemName: "bell")
-                                    .font(.system(size: 17))
-                                    .foregroundColor(GC.textMuted)
-                                Circle()
-                                    .fill(GC.raised)
-                                    .frame(width: 30, height: 30)
-                                    .overlay(
-                                        Text("AN")
-                                            .font(.caption2.bold())
-                                            .foregroundColor(GC.textMain)
-                                    )
-                                    .overlay(
-                                        Circle().stroke(GC.border, lineWidth: 1)
-                                    )
+                                Button {
+                                    showInvites = true
+                                } label: {
+                                    ZStack(alignment: .topTrailing) {
+                                        Image(systemName: "bell")
+                                            .font(.system(size: 17))
+                                            .foregroundColor(GC.textMuted)
+                                        if !gamesViewModel.pendingInvites.isEmpty {
+                                            Circle()
+                                                .fill(GC.orange)
+                                                .frame(width: 8, height: 8)
+                                                .offset(x: 5, y: -3)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+
+                                AvatarView(
+                                    displayName: gamesViewModel.profile?.displayName,
+                                    username: gamesViewModel.profile?.username,
+                                    avatarURL: gamesViewModel.profile?.avatarURL,
+                                    size: 30
+                                )
                             }
                         }
                         .padding(.horizontal, 16)
@@ -127,6 +137,9 @@ struct GamesView: View {
             NavigationStack {
                 GroupDetailView(group: item.group, userRole: item.role)
             }
+        }
+        .sheet(isPresented: $showInvites) {
+            GameInvitesSheet(viewModel: gamesViewModel)
         }
         .alert("Error", isPresented: Binding(
             get:  { viewModel.errorMessage != nil },
@@ -491,6 +504,106 @@ private struct GroupRow: View {
             Image(systemName: "chevron.right").font(.system(.caption, weight: .medium)).foregroundColor(AppColor.textFaint)
         }
         .padding(.horizontal, 12).padding(.vertical, 12)
+    }
+}
+
+// MARK: - Invites sheet
+
+private struct GameInvitesSheet: View {
+    @ObservedObject var viewModel: GamesViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                GC.bg.ignoresSafeArea()
+
+                if viewModel.pendingInvites.isEmpty {
+                    Text("No pending invites.")
+                        .font(.subheadline)
+                        .foregroundColor(GC.textFaint)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 12) {
+                            ForEach(viewModel.pendingInvites) { invite in
+                                GameInviteCard(
+                                    invite: invite,
+                                    onAccept: { Task { await viewModel.acceptInvite(invite) } },
+                                    onDecline: { Task { await viewModel.declineInvite(invite) } }
+                                )
+                            }
+                        }
+                        .padding(16)
+                    }
+                }
+            }
+            .navigationTitle("Game Invites")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
+private struct GameInviteCard: View {
+    let invite: GameInvite
+    let onAccept: () -> Void
+    let onDecline: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(invite.game.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(GC.textMain)
+
+            Text(subtitle)
+                .font(.caption)
+                .foregroundColor(GC.textMuted)
+
+            Text(invite.game.winConditionSummary)
+                .font(.caption.weight(.medium))
+                .foregroundColor(GC.amber)
+
+            HStack(spacing: 10) {
+                Button(action: onDecline) {
+                    Text("Decline")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(GC.textFaint)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(GC.bg)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onAccept) {
+                    Text("Accept")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(GC.bg)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(GC.orange)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(14)
+        .background(GC.raised)
+        .cornerRadius(12)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
+    }
+
+    private var subtitle: String {
+        var parts: [String] = []
+        if let inviter = invite.inviter?.label { parts.append("Invited by \(inviter)") }
+        if let group = invite.game.group?.name { parts.append("via \(group)") }
+        return parts.isEmpty ? "You've been invited" : parts.joined(separator: " · ")
     }
 }
 

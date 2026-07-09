@@ -18,9 +18,7 @@ struct HomeView: View {
     @EnvironmentObject private var auth: AuthService
     @State private var previewedUserID: UUID?
     @State private var showingRequests = false
-
-    // Car strip remains static (Person 2's domain).
-    private let car = HomeSampleData.currentCar
+    @State private var showSettings = false
 
     var body: some View {
         ZStack {
@@ -37,7 +35,9 @@ struct HomeView: View {
                         )
                     }
 
-                    CurrentCarStrip(car: car)
+                    if let dailyDriverCar = viewModel.dailyDriverCar {
+                        CurrentCarStrip(car: dailyDriverCar)
+                    }
                     if let homeChallenge = viewModel.homeChallenge {
                         ChallengeCard(challenge: homeChallenge)
                     }
@@ -97,36 +97,30 @@ struct HomeView: View {
             RequestsView()
                 .onDisappear { Task { await social.load() } }
         }
+        .sheet(isPresented: $showSettings, onDismiss: {
+            Task { await viewModel.refresh() }
+        }) {
+            SettingsView()
+        }
     }
 
-    // MARK: - Header (unchanged)
+    // MARK: - Header
 
     private var header: some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Apex")
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(AppColor.textMain)
-                Text("Olney Drivers")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(AppColor.textMuted)
-            }
+            Text("Apex")
+                .font(.title2.weight(.bold))
+                .foregroundStyle(AppColor.textMain)
 
             Spacer()
 
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(AppColor.textMuted)
-                .frame(width: 36, height: 36)
-
-            Circle()
-                .fill(AppColor.raised)
-                .frame(width: 36, height: 36)
-                .overlay(
-                    Text("Y")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppColor.textMain)
-                )
+            AvatarView(
+                displayName: viewModel.profile?.displayName,
+                username: viewModel.profile?.username,
+                avatarURL: viewModel.profile?.avatarURL,
+                size: 36,
+                onTap: { showSettings = true }
+            )
         }
         .padding(.top, 8)
     }

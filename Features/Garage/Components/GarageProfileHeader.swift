@@ -1,71 +1,32 @@
 import SwiftUI
 
-/// Profile strip at the top of Garage: avatar (Google photo, falls back to
-/// initials), name, join date, and a logout affordance. Sourced from the
-/// signed-in Supabase profile — no mock data here. `profile` may be nil while
-/// it loads (or if the fetch fails); `email` is an auth-session fallback for
-/// the display name, and logout stays reachable either way.
+/// Profile summary strip at the top of Garage: avatar (Google photo, falls
+/// back to initials), name, and join date. Sourced from the signed-in
+/// Supabase profile — no mock data here. `profile` may be nil while it
+/// loads (or if the fetch fails); `email` is an auth-session fallback for
+/// the display name. Purely a summary — account controls (edit profile,
+/// reminders, log out) live in Settings, reached via the gear icon on
+/// `GarageView`'s header, not here.
 struct GarageProfileHeader: View {
     let profile: Profile?
     let email: String?
-    let onLogout: () -> Void
-
-    @State private var remindersEnabled = ReminderService.isEnabled
-    @State private var showSettings = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 14) {
-                avatar
+        HStack(spacing: 14) {
+            avatar
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(displayName)
-                        .font(.headline)
-                        .foregroundColor(GAC.textMain)
-                    if !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundColor(GAC.textFaint)
-                    }
-                }
-
-                Spacer()
-
-                Button {
-                    showSettings = true
-                } label: {
-                    Text("Edit")
-                        .font(.caption.weight(.medium))
-                        .foregroundColor(GAC.textMuted)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(GAC.raised)
-                        .cornerRadius(6)
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(GAC.border, lineWidth: 1))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(displayName)
+                    .font(.headline)
+                    .foregroundColor(GAC.textMain)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundColor(GAC.textFaint)
                 }
             }
 
-            Toggle(isOn: $remindersEnabled) {
-                Text("Daily reminder")
-                    .font(.caption.weight(.medium))
-                    .foregroundColor(GAC.textMuted)
-            }
-            .tint(GAC.textMain)
-            .onChange(of: remindersEnabled) { _, newValue in
-                ReminderService.isEnabled = newValue
-            }
-
-            Button(action: onLogout) {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.left.square")
-                    Text("Log out")
-                }
-                .font(.caption.weight(.medium))
-                .foregroundColor(GAC.textMuted)
-            }
-        }
-        .sheet(isPresented: $showSettings) {
-            SettingsView()
+            Spacer()
         }
     }
 
@@ -135,8 +96,7 @@ struct GarageProfileHeader: View {
             dailyDriverCarID: nil,
             createdAt: .now
         ),
-        email: "sujan@example.com",
-        onLogout: {}
+        email: "sujan@example.com"
     )
     .padding(16)
     .background(GAC.bg)

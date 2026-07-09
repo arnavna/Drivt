@@ -4,19 +4,11 @@ import Combine
 //  HomeModels.swift
 //  Apex
 //
-//  Local fake-data models for the Home screen. No networking — static
-//  sample data only.
+//  Display models for the Home screen, populated from real data by
+//  HomeViewModel. `HomeSampleData` at the bottom is preview-only.
 //
 
 import Foundation
-
-/// The user's daily driver, shown in the compact car strip.
-struct CurrentCar {
-    let owner: String
-    let year: String
-    let model: String
-    let location: String
-}
 
 /// Small status card on Home (progress toward the active challenge).
 struct HomeChallenge {
@@ -96,15 +88,10 @@ struct ActivityCarRef: Identifiable, Hashable {
     }
 }
 
-/// Static sample data so Home renders without a backend.
+/// Static sample data — preview-only (see each file's `#Preview`), never
+/// rendered in production. The daily-driver strip and friend-activity feed
+/// are both backed by real data in `HomeViewModel`.
 enum HomeSampleData {
-    static let currentCar = CurrentCar(
-        owner: "You",
-        year: "2019",
-        model: "Mazda MX-5",
-        location: "Olney"
-    )
-
     static let challenge = HomeChallenge(
         title: "Car Spotting",
         progress: 10,
