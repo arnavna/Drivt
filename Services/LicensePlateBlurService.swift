@@ -25,6 +25,7 @@ enum LicensePlateBlurService {
         guard let cgImage = image.cgImage else { return image }
 
         let regions = await plateLikeRegions(in: cgImage)
+        debugLog("blurring \(regions.count) region(s)")
         guard !regions.isEmpty else { return image }
 
         guard let blurred = applyBlur(to: cgImage, in: regions) else { return image }
@@ -33,27 +34,46 @@ enum LicensePlateBlurService {
 
     /// Vision text regions (normalized 0...1, bottom-left origin — same
     /// convention Core Image uses, so no flip is needed later) that look
-    /// plate-like: short, reasonably confident, wider than tall.
+    /// plate-like: short, reasonably confident, wider than tall. This is a
+    /// heuristic, not a real plate detector — it has no notion of "that's
+    /// a badge/model lettering, not a plate," so any short, wide,
+    /// confidently-read text anywhere in frame (including on the car
+    /// itself) qualifies. The DEBUG log below exists specifically to catch
+    /// that: it prints every text region Vision found and whether it
+    /// tripped each gate, so a spot that got misidentified after a
+    /// same-photo-worked-raw-but-failed-in-app comparison can be checked
+    /// for a false-positive blur over a badge/grille/lettering.
     private static func plateLikeRegions(in cgImage: CGImage) async -> [CGRect] {
         await withCheckedContinuation { continuation in
             let request = VNRecognizeTextRequest { request, error in
                 guard error == nil,
                       let results = request.results as? [VNRecognizedTextObservation] else {
+                    if let error {
+                        debugLog("text detection failed: \(error.localizedDescription)")
+                    }
                     continuation.resume(returning: [])
                     return
                 }
 
                 let regions = results.compactMap { observation -> CGRect? in
-                    guard let candidate = observation.topCandidates(1).first,
-                          candidate.confidence > 0.3 else { return nil }
+                    guard let candidate = observation.topCandidates(1).first else { return nil }
 
                     let text = candidate.string.trimmingCharacters(in: .whitespaces)
-                    guard (4...9).contains(text.count) else { return nil } // plate-length text
-
                     let box = observation.boundingBox
                     let aspect = box.width / max(box.height, 0.001)
-                    guard aspect > 1.3 else { return nil } // wider than tall, like a plate
 
+                    let passesConfidence = candidate.confidence > 0.3
+                    let passesLength = (4...9).contains(text.count) // plate-length text
+                    let passesAspect = aspect > 1.3 // wider than tall, like a plate
+                    let willBlur = passesConfidence && passesLength && passesAspect
+
+                    debugLog(
+                        "candidate text=\"\(text)\" confidence=\(String(format: "%.2f", candidate.confidence))" +
+                        " length=\(text.count) aspect=\(String(format: "%.2f", aspect)) box=\(box)" +
+                        " → \(willBlur ? "BLURRED" : "skipped (confidence=\(passesConfidence) length=\(passesLength) aspect=\(passesAspect))")"
+                    )
+
+                    guard willBlur else { return nil }
                     return box
                 }
                 continuation.resume(returning: regions)
@@ -64,9 +84,16 @@ enum LicensePlateBlurService {
             do {
                 try handler.perform([request])
             } catch {
+                debugLog("Vision request failed: \(error.localizedDescription)")
                 continuation.resume(returning: [])
             }
         }
+    }
+
+    private static func debugLog(_ message: String) {
+        #if DEBUG
+        print("[LicensePlateBlurService] \(message)")
+        #endif
     }
 
     private static func applyBlur(to cgImage: CGImage, in normalizedRegions: [CGRect]) -> CGImage? {
