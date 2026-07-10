@@ -44,12 +44,16 @@ struct CarSilhouetteView: View {
     }
 
     var body: some View {
-        Image(resolvedAssetName)
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .foregroundStyle(Self.tint)
-            .onAppear { logIfDefaulted() }
+        GeometryReader { geo in
+            Image(resolvedAssetName)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(Self.tint)
+                .frame(width: geo.size.width * (2.0 / 3.0))
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .onAppear { logIfDefaulted() }
     }
 
     private func logIfDefaulted() {
