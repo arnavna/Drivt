@@ -12,8 +12,8 @@ struct GarageCarDetailView: View {
     /// only to reorder cars (elsewhere) so a different one lands at index 0.
     let isDailyDriver: Bool
     /// Matched `car_definitions.silhouette_type` for this car — `nil`
-    /// renders the neutral "fallback_car" asset when there's no uploaded
-    /// photo either (see `photoBlock`).
+    /// renders a neutral placeholder icon when there's no uploaded photo
+    /// either (see `photoBlock` / `CarSilhouetteView`).
     let silhouetteType: String?
     let onEdit: () -> Void
     let onDelete: () -> Void
@@ -185,7 +185,7 @@ struct GarageCarDetailView: View {
                 .animation(.easeInOut(duration: 0.25))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             } else {
-                GarageCarSilhouetteView(silhouetteType: silhouetteType)
+                CarSilhouetteView(silhouetteType: silhouetteType, carColor: car.color ?? "")
                     .frame(width: 200, height: 90)
             }
         }

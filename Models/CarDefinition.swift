@@ -27,9 +27,8 @@ struct CarDefinition: Codable, Sendable, Equatable, Identifiable {
     /// Garage silhouette category (e.g. "compact_suv_crossover") — the
     /// exact name of the Xcode asset to render for an owned/dream car
     /// matched to this definition. Nullable: not every row has one, and
-    /// the app must never invent a value when it's missing (falls back
-    /// to a neutral "fallback_car" asset instead — see
-    /// `GarageCarSilhouetteView`).
+    /// the app must never invent a value when it's missing (renders a
+    /// neutral placeholder icon instead — see `CarSilhouetteView`).
     var silhouetteType: String?
     var rarityTier: RarityTier
     /// From `rarity_tiers.base_points`, joined in by

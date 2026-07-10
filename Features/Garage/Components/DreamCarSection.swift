@@ -92,7 +92,7 @@ private struct DreamCarCard: View {
     let car: GarageCar?
     var modifications: [CarModification] = []
     /// Matched `car_definitions.silhouette_type` for this car — `nil`
-    /// renders the neutral "fallback_car" asset.
+    /// renders a neutral placeholder icon (see `CarSilhouetteView`).
     var silhouetteType: String? = nil
     var onTap: (() -> Void)? = nil
     var onEdit: (() -> Void)? = nil
@@ -115,8 +115,8 @@ private struct DreamCarCard: View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomTrailing) {
                 if let car {
-                    GarageCarSilhouetteView(silhouetteType: silhouetteType)
-                        .frame(height: 80)
+                    CarSilhouetteView(silhouetteType: silhouetteType, carColor: car.color ?? "")
+                        .frame(maxWidth: .infinity, height: 80)
                         .padding(.vertical, 12)
 
                     if !modifications.isEmpty {

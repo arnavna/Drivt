@@ -24,8 +24,8 @@ final class GarageViewModel: ObservableObject {
     /// Keyed by "lowercased(make)|lowercased(model)" — resolves an owned/
     /// dream `GarageCar` (which has no direct link to `car_definitions`)
     /// to its catalog silhouette. Missing entry means no match, same as a
-    /// blank `silhouette_type` — both fall back to "fallback_car" (see
-    /// `GarageCarSilhouetteView`), never an invented guess.
+    /// blank `silhouette_type` — both render a neutral placeholder icon
+    /// (see `CarSilhouetteView`), never an invented guess.
     private var silhouetteByMakeModel: [String: String] = [:]
 
     /// Whether this view model is showing the signed-in user's own garage.
@@ -76,8 +76,8 @@ final class GarageViewModel: ObservableObject {
 
     /// The catalog silhouette to render for this car, matched by
     /// make/model (case-insensitive) against `car_definitions` — `nil`
-    /// when there's no match, which `GarageCarSilhouetteView` renders as
-    /// the neutral "fallback_car" asset.
+    /// when there's no match, which `CarSilhouetteView` renders as a
+    /// neutral placeholder icon.
     func silhouetteType(for car: GarageCar) -> String? {
         silhouetteByMakeModel["\(car.make.lowercased())|\(car.model.lowercased())"]
     }
@@ -123,7 +123,7 @@ final class GarageViewModel: ObservableObject {
         async let spotsCountTask = garageService.fetchSpotsCount(spotterID: userID)
         async let friendsTask = garageService.fetchFriendsCount()
         // Best-effort: a hiccup here should never block loading the
-        // garage itself, just leave cards on the "fallback_car" image.
+        // garage itself, just leave cards on the neutral placeholder icon.
         async let silhouettesTask = (try? await carDefinitionService.fetchSilhouetteLookup()) ?? []
 
         let (profile, cars, spots, spotsCount, friendsCount, silhouettes) = try await (
@@ -195,7 +195,7 @@ final class GarageViewModel: ObservableObject {
         async let spotsCountTask = garageService.fetchSpotsCount(spotterID: userID)
         async let friendsCountTask = friendService.fetchFriends(userID: userID).count
         // Best-effort: a hiccup here should never block loading the
-        // garage itself, just leave cards on the "fallback_car" image.
+        // garage itself, just leave cards on the neutral placeholder icon.
         async let silhouettesTask = (try? await carDefinitionService.fetchSilhouetteLookup()) ?? []
 
         let (cars, spots, spotsCount, friendsCount, silhouettes) = try await (
