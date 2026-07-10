@@ -8,7 +8,13 @@ final class GarageViewModel: ObservableObject {
     @Published private(set) var profile: Profile?
     @Published private(set) var ownedCars: [GarageCar] = []
     @Published private(set) var dreamCars: [GarageCar] = []
+    /// Capped to `spotsGridLimit` most recent — see `spotsCount` for the
+    /// true total (shown in the "Spotted" stat).
     @Published private(set) var spots: [Spot] = []
+    /// True total spot count, fetched separately via a `head`-only count
+    /// query so displaying the "Spotted" stat doesn't require pulling every
+    /// spot (image URL included) the user has ever logged.
+    @Published private(set) var spotsCount = 0
     /// Keyed by spot ID — aggregated like count + "did I like this",
     /// see `SpotLikeService.fetchLikeSummaries`.
     @Published private(set) var likeSummaries: [UUID: SpotLikeSummary] = [:]
@@ -52,6 +58,11 @@ final class GarageViewModel: ObservableObject {
     /// point). A concrete id drives the other-user path in `performLoad()`,
     /// used when this view model backs a profile preview.
     private let targetUserID: UUID?
+
+    /// How many spots the Spotted grid loads at once — enough for a couple
+    /// screenfuls; older spots are still counted (`spotsCount`) but not
+    /// fetched (with their image URLs) until there's paging UI to load them.
+    private static let spotsGridLimit = 60
 
     /// The in-flight `load()` call, if any — cancelled before a new one
     /// starts so `.task` (on appear) and `.refreshable` (pull-to-refresh)
@@ -105,22 +116,25 @@ final class GarageViewModel: ObservableObject {
     }
 
     private func loadOwnGarage() async throws {
+        let userID = try await supabase.auth.session.user.id
         async let profileTask = userService.fetchProfile()
         async let carsTask = garageService.fetchCars()
-        async let spotsTask = garageService.fetchSpots()
+        async let spotsTask = garageService.fetchSpots(limit: Self.spotsGridLimit)
+        async let spotsCountTask = garageService.fetchSpotsCount(spotterID: userID)
         async let friendsTask = garageService.fetchFriendsCount()
         // Best-effort: a hiccup here should never block loading the
         // garage itself, just leave cards on the "fallback_car" image.
         async let silhouettesTask = (try? await carDefinitionService.fetchSilhouetteLookup()) ?? []
 
-        let (profile, cars, spots, friendsCount, silhouettes) = try await (
-            profileTask, carsTask, spotsTask, friendsTask, silhouettesTask
+        let (profile, cars, spots, spotsCount, friendsCount, silhouettes) = try await (
+            profileTask, carsTask, spotsTask, spotsCountTask, friendsTask, silhouettesTask
         )
         try Task.checkCancellation()
         self.profile = profile
         self.ownedCars = cars.filter { $0.carType == .owned }
         self.dreamCars = cars.filter { $0.carType == .dream }
         self.spots = spots
+        self.spotsCount = spotsCount
         self.friendsCount = friendsCount
         self.isPrivate = false
         self.isFriends = false
@@ -169,6 +183,7 @@ final class GarageViewModel: ObservableObject {
             ownedCars = []
             dreamCars = []
             spots = []
+            spotsCount = 0
             friendsCount = 0
             modifications = [:]
             likeSummaries = [:]
@@ -176,19 +191,21 @@ final class GarageViewModel: ObservableObject {
         }
 
         async let carsTask = garageService.fetchCars(ownerID: userID)
-        async let spotsTask = garageService.fetchSpots(spotterID: userID)
+        async let spotsTask = garageService.fetchSpots(spotterID: userID, limit: Self.spotsGridLimit)
+        async let spotsCountTask = garageService.fetchSpotsCount(spotterID: userID)
         async let friendsCountTask = friendService.fetchFriends(userID: userID).count
         // Best-effort: a hiccup here should never block loading the
         // garage itself, just leave cards on the "fallback_car" image.
         async let silhouettesTask = (try? await carDefinitionService.fetchSilhouetteLookup()) ?? []
 
-        let (cars, spots, friendsCount, silhouettes) = try await (
-            carsTask, spotsTask, friendsCountTask, silhouettesTask
+        let (cars, spots, spotsCount, friendsCount, silhouettes) = try await (
+            carsTask, spotsTask, spotsCountTask, friendsCountTask, silhouettesTask
         )
         try Task.checkCancellation()
         self.ownedCars = cars.filter { $0.carType == .owned }
         self.dreamCars = cars.filter { $0.carType == .dream }
         self.spots = spots
+        self.spotsCount = spotsCount
         self.friendsCount = friendsCount
         applySilhouettes(silhouettes)
 

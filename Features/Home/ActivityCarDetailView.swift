@@ -9,6 +9,8 @@
 //
 
 import SwiftUI
+import NukeUI
+import Nuke
 
 struct ActivityCarDetailView: View {
     let carRef: ActivityCarRef
@@ -37,11 +39,15 @@ struct ActivityCarDetailView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(AppColor.border, lineWidth: 1))
 
                             if let urlString = carRef.imageURL, let url = URL(string: urlString) {
-                                AsyncImage(url: url) { image in
-                                    image.resizable().scaledToFill()
-                                } placeholder: {
-                                    ProgressView().tint(AppColor.textFaint)
+                                LazyImage(url: url) { state in
+                                    if let image = state.image {
+                                        image.resizable().scaledToFill()
+                                    } else {
+                                        ProgressView().tint(AppColor.textFaint)
+                                    }
                                 }
+                                .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 220))])
+                                .animation(.easeInOut(duration: 0.25))
                                 .clipShape(RoundedRectangle(cornerRadius: 10))
                             } else {
                                 Car2DSilhouette(type: .infer(make: carRef.make, model: carRef.model), tint: AppColor.garageBlue)

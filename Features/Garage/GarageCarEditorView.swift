@@ -1,5 +1,7 @@
 import SwiftUI
 import PhotosUI
+import NukeUI
+import Nuke
 
 /// Add/edit sheet for an owned or dream car. Shared between both
 /// categories — `mode` decides which table row gets written and which
@@ -165,11 +167,15 @@ struct GarageCarEditorView: View {
                 if let selectedImage {
                     Image(uiImage: selectedImage).resizable().scaledToFill()
                 } else if let existingImageURL, let url = URL(string: existingImageURL) {
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
-                        ProgressView().tint(GAC.textFaint)
+                    LazyImage(url: url) { state in
+                        if let image = state.image {
+                            image.resizable().scaledToFill()
+                        } else {
+                            ProgressView().tint(GAC.textFaint)
+                        }
                     }
+                    .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 160))])
+                    .animation(.easeInOut(duration: 0.25))
                 } else {
                     VStack(spacing: 6) {
                         Image(systemName: "camera")

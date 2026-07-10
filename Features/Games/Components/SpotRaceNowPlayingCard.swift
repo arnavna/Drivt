@@ -1,4 +1,6 @@
 import SwiftUI
+import NukeUI
+import Nuke
 
 /// Real-data "Now Playing" card for an actual Spot Race game — same
 /// visual shape as the older challenge-driven `NowPlayingCard` (status
@@ -73,11 +75,15 @@ struct SpotRaceNowPlayingCard: View {
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(GC.border, lineWidth: 1))
 
                     if let urlString = latestSpot.imageURL, let url = URL(string: urlString) {
-                        AsyncImage(url: url) { image in
-                            image.resizable().scaledToFill()
-                        } placeholder: {
-                            fallbackIcon(for: latestSpot)
+                        LazyImage(url: url) { state in
+                            if let image = state.image {
+                                image.resizable().scaledToFill()
+                            } else {
+                                fallbackIcon(for: latestSpot)
+                            }
                         }
+                        .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 158))])
+                        .animation(.easeInOut(duration: 0.25))
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                     } else {
                         fallbackIcon(for: latestSpot)

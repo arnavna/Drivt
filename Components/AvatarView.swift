@@ -1,4 +1,6 @@
 import SwiftUI
+import NukeUI
+import Nuke
 
 /// Shared circular avatar — profile image when available, initials
 /// fallback otherwise (never a generic person glyph, so every avatar
@@ -42,11 +44,20 @@ struct AvatarView: View {
         ZStack {
             AppColor.raised
             if let avatarURL, let url = URL(string: avatarURL) {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    initialsLabel
+                LazyImage(url: url) { state in
+                    if let image = state.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        initialsLabel
+                    }
                 }
+                // Decode at the size this avatar actually renders at, not
+                // whatever resolution the source photo happens to be — a
+                // 36pt avatar has no business decoding a 1600px image into
+                // RAM. `size` is dynamic per call site, so the target scales
+                // with it instead of a single hardcoded constant.
+                .processors([ImageProcessors.Resize(size: CGSize(width: size, height: size))])
+                .animation(.easeInOut(duration: 0.25))
             } else {
                 initialsLabel
             }

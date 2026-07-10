@@ -1,4 +1,6 @@
 import SwiftUI
+import NukeUI
+import Nuke
 
 /// Square photo tile for the Spotted grid — real uploaded photo if present,
 /// otherwise a silhouette placeholder, with a bottom gradient caption
@@ -14,7 +16,7 @@ struct SpottedCarCell: View {
 
     var body: some View {
         // GeometryReader gives an explicit pixel size (`geo.size.width`) to
-        // hand every layer directly — a resizable AsyncImage has no
+        // hand every layer directly — a resizable LazyImage has no
         // intrinsic size of its own, and letting it size implicitly off a
         // ZStack + aspectRatio (as the previous version did) risked it
         // resolving to zero before/without ever getting a concrete frame
@@ -23,7 +25,7 @@ struct SpottedCarCell: View {
         GeometryReader { geo in
             let side = geo.size.width
             ZStack(alignment: .topTrailing) {
-                photo
+                photo(side: side)
                     .frame(width: side, height: side)
                     .clipped()
 
@@ -69,22 +71,20 @@ struct SpottedCarCell: View {
     }
 
     @ViewBuilder
-    private var photo: some View {
+    private func photo(side: CGFloat) -> some View {
         if let urlString = spot.imageURL, let url = URL(string: urlString) {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image
-                        .resizable()
-                        .scaledToFill()
-                case .empty, .failure:
-                    Car2DSilhouette(type: .infer(make: spot.make, model: spot.model), tint: GAC.textFaint)
-                        .padding(16)
-                @unknown default:
+            LazyImage(url: url) { state in
+                if let image = state.image {
+                    image.resizable().scaledToFill()
+                } else {
                     Car2DSilhouette(type: .infer(make: spot.make, model: spot.model), tint: GAC.textFaint)
                         .padding(16)
                 }
             }
+            // Grid cell's actual on-screen side — decode at that size
+            // rather than whatever the uploaded photo's resolution is.
+            .processors([ImageProcessors.Resize(size: CGSize(width: side, height: side))])
+            .animation(.easeInOut(duration: 0.25))
         } else {
             Car2DSilhouette(type: .infer(make: spot.make, model: spot.model), tint: GAC.textFaint)
                 .padding(16)

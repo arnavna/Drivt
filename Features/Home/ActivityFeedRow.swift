@@ -6,6 +6,8 @@
 //
 
 import SwiftUI
+import NukeUI
+import Nuke
 
 struct ActivityFeedRow: View {
     let item: ActivityItem
@@ -60,12 +62,16 @@ struct ActivityFeedRow: View {
         ZStack {
             AppColor.raised
             if let urlString = carRef.imageURL, let url = URL(string: urlString) {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Car2DSilhouette(type: .infer(make: carRef.make, model: carRef.model), tint: AppColor.textFaint)
-                        .padding(6)
+                LazyImage(url: url) { state in
+                    if let image = state.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Car2DSilhouette(type: .infer(make: carRef.make, model: carRef.model), tint: AppColor.textFaint)
+                            .padding(6)
+                    }
                 }
+                .processors([ImageProcessors.Resize(size: CGSize(width: 36, height: 36))])
+                .animation(.easeInOut(duration: 0.25))
             } else {
                 Car2DSilhouette(type: .infer(make: carRef.make, model: carRef.model), tint: AppColor.textFaint)
                     .padding(6)

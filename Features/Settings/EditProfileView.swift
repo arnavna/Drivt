@@ -1,5 +1,7 @@
 import SwiftUI
 import PhotosUI
+import NukeUI
+import Nuke
 
 /// Real edit-profile flow, reached from Settings: display name, username
 /// (same live-availability check as `OnboardingView`), and profile photo.
@@ -112,11 +114,15 @@ struct EditProfileView: View {
                 if let selectedImageData, let uiImage = UIImage(data: selectedImageData) {
                     Image(uiImage: uiImage).resizable().scaledToFill()
                 } else if let avatarURLString = profile.avatarURL, let url = URL(string: avatarURLString) {
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
-                        ProgressView().tint(AppColor.textFaint)
+                    LazyImage(url: url) { state in
+                        if let image = state.image {
+                            image.resizable().scaledToFill()
+                        } else {
+                            ProgressView().tint(AppColor.textFaint)
+                        }
                     }
+                    .processors([ImageProcessors.Resize(size: CGSize(width: 96, height: 96))])
+                    .animation(.easeInOut(duration: 0.25))
                 } else {
                     VStack(spacing: 6) {
                         Image(systemName: "camera")

@@ -144,15 +144,21 @@ final class GarageService {
     // MARK: - Spotted cars (read-only)
 
     /// Fetches the signed-in user's spotted-car catalog, most recent first.
-    func fetchSpots() async throws -> [Spot] {
+    /// `limit` caps the row count — pass `nil` for the full history (e.g.
+    /// CSV export), but callers backing a scrollable grid should pass a
+    /// bound so a large history doesn't pull every spot's image URL just to
+    /// render a stat number or the first screenful.
+    func fetchSpots(limit: Int? = nil) async throws -> [Spot] {
         let userID = try await requireUserID()
-        return try await supabase
+        var query = supabase
             .from("car_spots")
             .select()
             .eq("spotter_id", value: userID)
             .order("spotted_at", ascending: false)
-            .execute()
-            .value
+        if let limit {
+            query = query.limit(limit)
+        }
+        return try await query.execute().value
     }
 
     // MARK: - Modifications
@@ -248,16 +254,19 @@ final class GarageService {
             .value
     }
 
-    /// Fetches an arbitrary user's full spotted-car catalog, most recent
-    /// first — the other-user counterpart to `fetchSpots()`.
-    func fetchSpots(spotterID: UUID) async throws -> [Spot] {
-        try await supabase
+    /// Fetches an arbitrary user's spotted-car catalog, most recent
+    /// first — the other-user counterpart to `fetchSpots()`. See that
+    /// method's `limit` doc.
+    func fetchSpots(spotterID: UUID, limit: Int? = nil) async throws -> [Spot] {
+        var query = supabase
             .from("car_spots")
             .select()
             .eq("spotter_id", value: spotterID)
             .order("spotted_at", ascending: false)
-            .execute()
-            .value
+        if let limit {
+            query = query.limit(limit)
+        }
+        return try await query.execute().value
     }
 
     /// Count of `ownerID`'s owned cars, for the profile preview's stats row.

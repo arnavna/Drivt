@@ -1,4 +1,6 @@
 import SwiftUI
+import NukeUI
+import Nuke
 
 /// Detail sheet for an owned or dream car (editable) — as opposed to
 /// `CarDetailView`, which is the read-only spotted-car version.
@@ -172,11 +174,15 @@ struct GarageCarDetailView: View {
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(GAC.border, lineWidth: 1))
 
             if let urlString = car.imageURL, let url = URL(string: urlString) {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    ProgressView().tint(GAC.textFaint)
+                LazyImage(url: url) { state in
+                    if let image = state.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        ProgressView().tint(GAC.textFaint)
+                    }
                 }
+                .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 190))])
+                .animation(.easeInOut(duration: 0.25))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             } else {
                 GarageCarSilhouetteView(silhouetteType: silhouetteType)

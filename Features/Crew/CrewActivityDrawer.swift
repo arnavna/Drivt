@@ -1,4 +1,6 @@
 import SwiftUI
+import NukeUI
+import Nuke
 
 // MARK: - Bottom drawer: activity feed for the Crew map
 
@@ -91,8 +93,8 @@ private struct ActivityDrawerRow: View {
             Spacer()
 
             if let urlStr = pin.imageURL, let url = URL(string: urlStr) {
-                AsyncImage(url: url) { phase in
-                    if let img = phase.image {
+                LazyImage(url: url) { state in
+                    if let img = state.image {
                         img.resizable().scaledToFill()
                     } else {
                         RoundedRectangle(cornerRadius: 8)
@@ -100,6 +102,8 @@ private struct ActivityDrawerRow: View {
                             .overlay(Image(systemName: "photo").font(.caption).foregroundColor(AppColor.textFaint))
                     }
                 }
+                .processors([ImageProcessors.Resize(size: CGSize(width: 48, height: 48))])
+                .animation(.easeInOut(duration: 0.25))
                 .frame(width: 48, height: 48)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }

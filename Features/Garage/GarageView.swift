@@ -15,6 +15,14 @@ struct GarageView: View {
     @State private var showEditProfileSheet = false
     @State private var showSettings = false
     @State private var selectedMainTab: GarageMainTab = .cars
+    /// Tabs whose content has been rendered at least once. `.page`-style
+    /// `TabView` builds every child's body immediately (it isn't lazy like
+    /// `List`/`LazyVGrid`), so without this guard opening Garage would kick
+    /// off every `LazyImage` fetch in the Dream and Spotted tabs — full
+    /// photo grids the user may never swipe to — the instant the Cars tab
+    /// appears. Once a tab is visited it stays rendered (no re-fetch flicker
+    /// on switching back).
+    @State private var visitedTabs: Set<GarageMainTab> = [.cars]
 
     @StateObject private var statsViewModel = GarageStatsModalViewModel()
 
@@ -84,10 +92,13 @@ struct GarageView: View {
 
                     TabView(selection: $selectedMainTab) {
                         carsTab.tag(GarageMainTab.cars)
-                        dreamTab.tag(GarageMainTab.dream)
-                        spottedTab.tag(GarageMainTab.spotted)
+                        lazyTab(.dream) { dreamTab }.tag(GarageMainTab.dream)
+                        lazyTab(.spotted) { spottedTab }.tag(GarageMainTab.spotted)
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
+                    .onChange(of: selectedMainTab) { _, newValue in
+                        visitedTabs.insert(newValue)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -150,9 +161,7 @@ struct GarageView: View {
                 }
             }
         }
-        .sheet(isPresented: $showSettings, onDismiss: {
-            Task { await viewModel.load() }
-        }) {
+        .sheet(isPresented: $showSettings) {
             SettingsView()
         }
         .sheet(item: $detailCar, onDismiss: {
@@ -228,7 +237,7 @@ struct GarageView: View {
                 Spacer()
 
                 HStack(spacing: 24) {
-                    statButton(title: "Spotted", count: viewModel.spots.count, enabled: statsInteractive) {
+                    statButton(title: "Spotted", count: viewModel.spotsCount, enabled: statsInteractive) {
                         selectedMainTab = .spotted
                     }
                     statButton(title: "Friends", count: viewModel.friendsCount, enabled: statsInteractive) {
@@ -336,6 +345,17 @@ struct GarageView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 80)
+    }
+
+    /// Defers building `content` until `tab` has actually been selected —
+    /// see `visitedTabs`.
+    @ViewBuilder
+    private func lazyTab<Content: View>(_ tab: GarageMainTab, @ViewBuilder content: () -> Content) -> some View {
+        if visitedTabs.contains(tab) {
+            content()
+        } else {
+            Color.clear
+        }
     }
 
     private var carsTab: some View {

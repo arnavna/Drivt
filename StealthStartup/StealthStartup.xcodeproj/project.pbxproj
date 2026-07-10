@@ -196,6 +196,8 @@
 				F2F64D7730005E26007C4E1D /* Realtime */,
 				F2F64D7930005E26007C4E1D /* Storage */,
 				F2F64D7B30005E26007C4E1D /* Supabase */,
+				9BEC1FA39EFC1D7AA978BC0C /* Nuke */,
+				7F3E7FA39E574E7D00ECA35E /* NukeUI */,
 			);
 			productName = StealthStartup;
 			productReference = F2B248292FF1AD8B00E49F4E /* StealthStartup.app */;
@@ -228,6 +230,7 @@
 			packageReferences = (
 				F212208D30005C92009EEBDE /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
 				F212209230005CAA009EEBDE /* XCRemoteSwiftPackageReference "supabase-swift" */,
+				2EA6EFE475C44B06A9F7B346 /* XCRemoteSwiftPackageReference "Nuke" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = F2B2482A2FF1AD8B00E49F4E /* Products */;
@@ -494,6 +497,14 @@
 				minimumVersion = 2.5.1;
 			};
 		};
+		2EA6EFE475C44B06A9F7B346 /* XCRemoteSwiftPackageReference "Nuke" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/kean/Nuke";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 12.8.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -536,6 +547,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = F212209230005CAA009EEBDE /* XCRemoteSwiftPackageReference "supabase-swift" */;
 			productName = Supabase;
+		};
+		9BEC1FA39EFC1D7AA978BC0C /* Nuke */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2EA6EFE475C44B06A9F7B346 /* XCRemoteSwiftPackageReference "Nuke" */;
+			productName = Nuke;
+		};
+		7F3E7FA39E574E7D00ECA35E /* NukeUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2EA6EFE475C44B06A9F7B346 /* XCRemoteSwiftPackageReference "Nuke" */;
+			productName = NukeUI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

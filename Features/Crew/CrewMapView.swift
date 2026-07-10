@@ -1,5 +1,7 @@
 import SwiftUI
 import MapKit
+import NukeUI
+import Nuke
 
 // MARK: - Host view
 
@@ -332,13 +334,15 @@ private struct ActivityMapPin: View {
                     .overlay {
                         SwiftUI.Group {
                             if let urlStr = pin.avatarURL, let url = URL(string: urlStr) {
-                                AsyncImage(url: url) { phase in
-                                    if let img = phase.image {
+                                LazyImage(url: url) { state in
+                                    if let img = state.image {
                                         img.resizable().scaledToFill()
                                     } else {
                                         initialsView
                                     }
                                 }
+                                .processors([ImageProcessors.Resize(size: CGSize(width: circleSize, height: circleSize))])
+                                .animation(.easeInOut(duration: 0.25))
                                 .frame(width: circleSize - 4, height: circleSize - 4)
                                 .clipShape(Circle())
                             } else {
@@ -415,8 +419,8 @@ private struct ActivityCalloutCard: View {
                 }
             }
             if let urlStr = pin.imageURL, let url = URL(string: urlStr) {
-                AsyncImage(url: url) { phase in
-                    if let img = phase.image {
+                LazyImage(url: url) { state in
+                    if let img = state.image {
                         img.resizable().scaledToFill()
                     } else {
                         RoundedRectangle(cornerRadius: 8)
@@ -424,6 +428,8 @@ private struct ActivityCalloutCard: View {
                             .overlay(Image(systemName: "photo").font(.caption).foregroundColor(AppColor.textFaint))
                     }
                 }
+                .processors([ImageProcessors.Resize(size: CGSize(width: 62, height: 62))])
+                .animation(.easeInOut(duration: 0.25))
                 .frame(width: 62, height: 62)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
@@ -476,13 +482,15 @@ private struct ClusterListItem: View {
             ZStack(alignment: .bottomTrailing) {
                 SwiftUI.Group {
                     if let urlStr = pin.avatarURL, let url = URL(string: urlStr) {
-                        AsyncImage(url: url) { phase in
-                            if let img = phase.image {
+                        LazyImage(url: url) { state in
+                            if let img = state.image {
                                 img.resizable().scaledToFill()
                             } else {
                                 initialsCircle
                             }
                         }
+                        .processors([ImageProcessors.Resize(size: CGSize(width: 36, height: 36))])
+                        .animation(.easeInOut(duration: 0.25))
                         .frame(width: 36, height: 36)
                         .clipShape(Circle())
                     } else {

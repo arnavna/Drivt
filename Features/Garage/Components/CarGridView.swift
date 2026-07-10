@@ -1,4 +1,6 @@
 import SwiftUI
+import NukeUI
+import Nuke
 
 /// Instagram-profile-style square photo grid, shared by the stats modal's
 /// Spotted and Owned tabs. Generic over the item type so the same grid
@@ -39,12 +41,17 @@ struct CarGridView<Item: Identifiable>: View {
         ZStack {
             GAC.surface
             if let urlString = imageURL(item), let url = URL(string: urlString) {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Car2DSilhouette(type: silhouetteType(item), tint: GAC.textFaint)
-                        .padding(14)
+                LazyImage(url: url) { state in
+                    if let image = state.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Car2DSilhouette(type: silhouetteType(item), tint: GAC.textFaint)
+                            .padding(14)
+                    }
                 }
+                // 3-column grid — ~120pt cells on typical device widths.
+                .processors([ImageProcessors.Resize(size: CGSize(width: 120, height: 120))])
+                .animation(.easeInOut(duration: 0.25))
             } else {
                 Car2DSilhouette(type: silhouetteType(item), tint: GAC.textFaint)
                     .padding(14)
