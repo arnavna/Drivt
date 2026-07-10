@@ -31,6 +31,7 @@ struct SuggestedFriendsCarouselView: View {
     let pendingIDs: Set<UUID>
     let onAdd: (SuggestedFriendSuggestion) -> Void
     let onInviteOthers: () -> Void
+    var onTapAvatar: (UUID) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -47,7 +48,8 @@ struct SuggestedFriendsCarouselView: View {
                             SuggestedFriendCard(
                                 suggestion: suggestion,
                                 isPending: pendingIDs.contains(suggestion.id),
-                                onAdd: { onAdd(suggestion) }
+                                onAdd: { onAdd(suggestion) },
+                                onTapAvatar: { onTapAvatar(suggestion.id) }
                             )
                         }
                     }
@@ -64,10 +66,14 @@ private struct SuggestedFriendCard: View {
     let suggestion: SuggestedFriendSuggestion
     let isPending: Bool
     let onAdd: () -> Void
+    let onTapAvatar: () -> Void
 
     var body: some View {
         VStack(spacing: 10) {
-            SuggestedAvatarView(name: suggestion.name, url: suggestion.avatarURL)
+            Button(action: onTapAvatar) {
+                SuggestedAvatarView(name: suggestion.name, url: suggestion.avatarURL)
+            }
+            .buttonStyle(.plain)
 
             VStack(spacing: 2) {
                 Text(suggestion.name)

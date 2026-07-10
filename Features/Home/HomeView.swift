@@ -47,7 +47,8 @@ struct HomeView: View {
                         suggestions:     social.suggestedFriendSuggestions,
                         pendingIDs:      social.pendingIDs,
                         onAdd:           { suggestion in Task { await social.sendFriendRequest(toSuggestionID: suggestion.id) } },
-                        onInviteOthers:  { showInviteShareSheet = true }
+                        onInviteOthers:  { showInviteShareSheet = true },
+                        onTapAvatar:     { previewedUserID = $0 }
                     )
 
                     Text("Friend activity")

@@ -19,9 +19,12 @@ final class FriendService {
 
     // MARK: - Suggested friends
 
-    /// Returns profiles who share no existing friendship row (in either
-    /// direction) with the current user. Filtering happens client-side
-    /// since PostgREST can't easily express a NOT IN across two columns.
+    /// Returns profiles with no active (pending/accepted/blocked) friendship
+    /// row, in either direction, with the current user. A `declined` row is
+    /// NOT excluded — declining a request is a soft "not right now", not a
+    /// permanent ban from ever being suggested again. Filtering happens
+    /// client-side since PostgREST can't easily express a NOT IN across two
+    /// columns.
     func fetchSuggestedFriends() async throws -> [Profile] {
         let userID = try await requireUserID()
 
@@ -42,9 +45,9 @@ final class FriendService {
 
         let (sentRows, receivedRows) = try await (sent, received)
 
+        let blockingRows = (sentRows + receivedRows).filter { $0.status != .declined }
         let excluded = Set(
-            sentRows.map(\.addresseeID) +
-            receivedRows.map(\.requesterID) +
+            blockingRows.map { $0.requesterID == userID ? $0.addresseeID : $0.requesterID } +
             [userID]
         )
 
