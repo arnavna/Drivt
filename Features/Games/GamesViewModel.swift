@@ -16,6 +16,9 @@ final class GamesViewModel: ObservableObject {
     /// The signed-in user's pending game invites — drives the bell badge
     /// and invite sheet on `GamesView`.
     @Published private(set) var pendingInvites: [GameInvite] = []
+    /// Completed games the user played in, newest-completed first —
+    /// backs the Past Games section.
+    @Published private(set) var completedGames: [PastGame] = []
     /// The signed-in user's own profile — powers the header avatar.
     @Published private(set) var profile: Profile?
     @Published private(set) var isLoading = false
@@ -54,6 +57,15 @@ final class GamesViewModel: ObservableObject {
             pendingInvites = invites
             self.profile = profile
 
+            // Fetched only *after* `gamesTask` resolves, not in parallel with
+            // it: that call has a side effect (`completeIfTimeExpired`) that
+            // can flip a `most_points_by_end_time` game to `completed` the
+            // instant its time runs out. Fetching Past Games concurrently
+            // would race that write — the game might not show up here until
+            // a second reload. `try?` because Past Games is secondary
+            // content; a failure here shouldn't block the rest of the page.
+            completedGames = (try? await gameService.fetchCompletedGamesForCurrentUser()) ?? []
+
             if let featured = featuredGame {
                 let details = try await gameService.fetchGameDetails(gameID: featured.id)
                 featuredLeaderboard = details.leaderboard
@@ -91,6 +103,15 @@ final class GamesViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Past games
+
+    /// Best-effort on-demand fetch for a past game's leaderboard, used when
+    /// a `PastGamesSection` row is expanded — failures just show an empty
+    /// summary rather than surfacing `errorMessage` for a secondary view.
+    func fetchPastGameLeaderboard(gameID: UUID) async -> [GameLeaderboardEntry] {
+        (try? await gameService.fetchGameLeaderboard(gameID: gameID)) ?? []
+    }
+
     /// Maps the featured game's real leaderboard into the plain
     /// `LeaderboardEntry` shape `LeaderboardCard` already renders — no
     /// changes needed to that component to show real data. Rank follows
@@ -108,13 +129,5 @@ final class GamesViewModel: ObservableObject {
                 userID: entry.userID
             )
         }
-    }
-
-    /// The signed-in user's own row in the featured game's leaderboard —
-    /// "progress" on the Now Playing card. `nil` before the user has
-    /// joined/scored, or before `currentUserID` is known yet.
-    func myFeaturedEntry(currentUserID: UUID?) -> GameLeaderboardEntry? {
-        guard let currentUserID else { return nil }
-        return featuredLeaderboard.first { $0.userID == currentUserID }
     }
 }

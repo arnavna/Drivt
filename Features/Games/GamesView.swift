@@ -13,7 +13,7 @@ struct GamesView: View {
     @State private var previewedUserID: UUID?
     @State private var selectedGroup: GroupDisplayItem?
     @State private var showCreateGroup = false
-    @State private var showInvites = false
+    @State private var showSettings = false
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
@@ -23,74 +23,67 @@ struct GamesView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
 
-                        // Header
+                        // Header — no bell: nothing real for it to open once
+                        // invites live inline below (see NotificationService,
+                        // which only ever writes rows today, never reads them).
                         HStack {
                             Text("Games")
                                 .font(.title2.bold())
                                 .foregroundColor(GC.textMain)
                             Spacer()
-                            HStack(spacing: 14) {
-                                Button {
-                                    showInvites = true
-                                } label: {
-                                    ZStack(alignment: .topTrailing) {
-                                        Image(systemName: "bell")
-                                            .font(.system(size: 17))
-                                            .foregroundColor(GC.textMuted)
-                                        if !gamesViewModel.pendingInvites.isEmpty {
-                                            Circle()
-                                                .fill(GC.orange)
-                                                .frame(width: 8, height: 8)
-                                                .offset(x: 5, y: -3)
-                                        }
-                                    }
-                                }
-                                .buttonStyle(.plain)
-
-                                AvatarView(
-                                    displayName: gamesViewModel.profile?.displayName,
-                                    username: gamesViewModel.profile?.username,
-                                    avatarURL: gamesViewModel.profile?.avatarURL,
-                                    size: 30
-                                )
-                            }
+                            AvatarView(
+                                displayName: gamesViewModel.profile?.displayName,
+                                username: gamesViewModel.profile?.username,
+                                avatarURL: gamesViewModel.profile?.avatarURL,
+                                size: 34,
+                                onTap: { showSettings = true }
+                            )
                         }
                         .padding(.horizontal, 16)
                         .padding(.top, 6)
 
-                        // Real Spot Race games this user is playing.
-                        if !gamesViewModel.activeGames.isEmpty {
-                            yourGamesSection
-                                .padding(.horizontal, 16)
+                        // Pending game invites — always visible above
+                        // everything else, never buried behind a tap.
+                        if !gamesViewModel.pendingInvites.isEmpty {
+                            VStack(spacing: 10) {
+                                ForEach(gamesViewModel.pendingInvites) { invite in
+                                    GameInviteCard(
+                                        invite: invite,
+                                        onAccept: { Task { await gamesViewModel.acceptInvite(invite) } },
+                                        onDecline: { Task { await gamesViewModel.declineInvite(invite) } }
+                                    )
+                                }
+                            }
+                            .padding(.horizontal, 16)
                         }
 
                         // Active challenge section (older weekly-challenge system).
                         nowPlayingSection
                             .padding(.horizontal, 16)
 
-                        // Leaderboard — only shown when there's a real
-                        // featured Spot Race game to rank; no placeholder.
-                        if let featured = gamesViewModel.featuredGame {
-                            LeaderboardCard(
-                                entries: gamesViewModel.asLeaderboardEntries(currentUserID: currentUserID),
-                                group: featured.title,
-                                onTapAvatar: { previewedUserID = $0 },
-                                onSeeFullLeaderboard: { navigationPath.append(featured.id) }
-                            )
-                            .padding(.horizontal, 16)
+                        // Other real Spot Race games this user is playing,
+                        // beyond the one already shown as the hero above.
+                        if gamesViewModel.activeGames.count > 1 {
+                            yourGamesSection
+                                .padding(.horizontal, 16)
                         }
-
-                        StartGameSection(options: GamesMockData.gameOptions) { option in
-                            guard option.name == "Spot Race" else { return }
-                            isShowingStartGame = true
-                        }
-                        .padding(.horizontal, 16)
 
                         if !groupsViewModel.groupInvites.isEmpty {
                             GroupInviteSection(
                                 invites:   groupsViewModel.groupInvites,
                                 onAccept:  { i in Task { await groupsViewModel.acceptGroupInvite(i) } },
                                 onDecline: { i in Task { await groupsViewModel.declineGroupInvite(i) } }
+                            )
+                            .padding(.horizontal, 16)
+                        }
+
+                        // Completed games this user played in — real data,
+                        // omitted entirely (not a placeholder) if there are none.
+                        if !gamesViewModel.completedGames.isEmpty {
+                            PastGamesSection(
+                                games: gamesViewModel.completedGames,
+                                currentUserID: currentUserID,
+                                onExpand: { gameID in await gamesViewModel.fetchPastGameLeaderboard(gameID: gameID) }
                             )
                             .padding(.horizontal, 16)
                         }
@@ -150,8 +143,10 @@ struct GamesView: View {
                 GroupDetailView(group: item.group, userRole: item.role)
             }
         }
-        .sheet(isPresented: $showInvites) {
-            GameInvitesSheet(viewModel: gamesViewModel)
+        .sheet(isPresented: $showSettings, onDismiss: {
+            Task { await gamesViewModel.load() }
+        }) {
+            SettingsView()
         }
         .alert("Error", isPresented: Binding(
             get:  { viewModel.errorMessage != nil },
@@ -173,11 +168,13 @@ struct GamesView: View {
 
     private var yourGamesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Your Spot Race games")
+            Text("Your other Spot Race games")
                 .font(.subheadline.bold())
                 .foregroundColor(GC.textMain)
 
-            ForEach(gamesViewModel.activeGames) { game in
+            // Skips index 0 — that's `featuredGame`, already shown as the
+            // hero card above, so it doesn't need to appear twice.
+            ForEach(gamesViewModel.activeGames.dropFirst()) { game in
                 NavigationLink(value: game.id) {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 3) {
@@ -252,11 +249,17 @@ struct GamesView: View {
         } else if let featured = gamesViewModel.featuredGame {
             // A real Spot Race game takes priority over the older
             // weekly-challenge card when one is active.
-            SpotRaceNowPlayingCard(
-                game: featured,
-                myEntry: gamesViewModel.myFeaturedEntry(currentUserID: currentUserID),
-                latestSpot: gamesViewModel.featuredRecentSpots.first
-            )
+            VStack(spacing: 14) {
+                SpotRaceActiveGameCard(
+                    game: featured,
+                    leaderboardEntries: gamesViewModel.asLeaderboardEntries(currentUserID: currentUserID),
+                    onTapAvatar: { previewedUserID = $0 },
+                    onSeeFullLeaderboard: { navigationPath.append(featured.id) }
+                )
+                if let latestSpot = gamesViewModel.featuredRecentSpots.first {
+                    MostRecentSpotCard(spot: latestSpot)
+                }
+            }
 
         } else if let game = viewModel.asActiveGame {
             NowPlayingCard(game: game)
@@ -269,11 +272,7 @@ struct GamesView: View {
             )
 
         } else {
-            ChallengeStatusCard(
-                icon: "clock",
-                title: "No active game",
-                subtitle: "Start a car spotting game to begin."
-            )
+            StartSpotRaceCard(onStart: { isShowingStartGame = true })
         }
     }
 }
@@ -519,48 +518,7 @@ private struct GroupRow: View {
     }
 }
 
-// MARK: - Invites sheet
-
-private struct GameInvitesSheet: View {
-    @ObservedObject var viewModel: GamesViewModel
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ZStack {
-                GC.bg.ignoresSafeArea()
-
-                if viewModel.pendingInvites.isEmpty {
-                    Text("No pending invites.")
-                        .font(.subheadline)
-                        .foregroundColor(GC.textFaint)
-                } else {
-                    ScrollView {
-                        VStack(spacing: 12) {
-                            ForEach(viewModel.pendingInvites) { invite in
-                                GameInviteCard(
-                                    invite: invite,
-                                    onAccept: { Task { await viewModel.acceptInvite(invite) } },
-                                    onDecline: { Task { await viewModel.declineInvite(invite) } }
-                                )
-                            }
-                        }
-                        .padding(16)
-                    }
-                }
-            }
-            .navigationTitle("Game Invites")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
-                }
-            }
-        }
-        .preferredColorScheme(.dark)
-    }
-}
+// MARK: - Invite card (rendered inline at the top of the page)
 
 private struct GameInviteCard: View {
     let invite: GameInvite
