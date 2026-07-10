@@ -52,7 +52,7 @@ struct DreamCarSection: View {
                     emptyTitle: isCurrentUser ? "Add your dream car" : "This user has no dream cars yet",
                     emptySubtitle: isCurrentUser ? "Save the car you're chasing someday" : "Check back later"
                 )
-                .frame(height: 210)
+                .frame(height: 234)
                 .padding(.horizontal, 16)
             }
 
@@ -115,8 +115,8 @@ private struct DreamCarCard: View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomTrailing) {
                 if let car {
-                    CarSilhouetteView(silhouetteType: silhouetteType, carColor: car.color ?? "")
-                        .frame(maxWidth: .infinity)
+                    CarSilhouetteView(silhouetteType: silhouetteType)
+                        .frame(maxWidth: .infinity, height: 108)
                         .padding(.vertical, 12)
 
                     if !modifications.isEmpty {

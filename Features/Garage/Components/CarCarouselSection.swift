@@ -58,7 +58,7 @@ struct CarCarouselSection: View {
                     emptyTitle: isCurrentUser ? "Add your daily driver" : "This user has no cars yet",
                     emptySubtitle: isCurrentUser ? "Show off the car you drive every day" : "Check back later"
                 )
-                .frame(height: 210)
+                .frame(height: 234)
                 .padding(.horizontal, 16)
             }
 

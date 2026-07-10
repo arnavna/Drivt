@@ -185,8 +185,9 @@ struct GarageCarDetailView: View {
                 .animation(.easeInOut(duration: 0.25))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             } else {
-                CarSilhouetteView(silhouetteType: silhouetteType, carColor: car.color ?? "")
-                    .frame(width: 200, height: 90)
+                CarSilhouetteView(silhouetteType: silhouetteType)
+                    .frame(maxWidth: .infinity, maxHeight: 140)
+                    .padding(.horizontal, 20)
             }
         }
         .frame(height: 190)
