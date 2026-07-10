@@ -17,6 +17,16 @@ struct DreamCarSection: View {
     let onTap: (GarageCar) -> Void
     let onEdit: (GarageCar) -> Void
     let onDelete: (GarageCar) -> Void
+    /// `false` when viewing someone else's garage — hides the "Add dream
+    /// car" grid tile and the hero's empty-state add affordance.
+    var allowAdd: Bool = true
+    /// `false` when viewing someone else's garage — hides the hero card's
+    /// edit/delete `Menu`. Grid cells never had one (see `GarageCarGridCell`).
+    var allowEdit: Bool = true
+    /// `false` when viewing someone else's garage — swaps the empty-hero
+    /// copy from the owner-facing "Add your dream car" prompt to a static
+    /// viewer-facing message.
+    var isCurrentUser: Bool = true
 
     static let maxCars = 3
 
@@ -36,9 +46,11 @@ struct DreamCarSection: View {
                     modifications: heroCar.flatMap { modifications[$0.id] } ?? [],
                     silhouetteType: heroCar.flatMap(silhouetteType),
                     onTap: heroCar.map { car in { onTap(car) } },
-                    onEdit: heroCar.map { car in { onEdit(car) } },
-                    onDelete: heroCar.map { car in { onDelete(car) } },
-                    onAdd: onAdd
+                    onEdit: (allowEdit ? heroCar : nil).map { car in { onEdit(car) } },
+                    onDelete: (allowEdit ? heroCar : nil).map { car in { onDelete(car) } },
+                    onAdd: allowAdd ? onAdd : {},
+                    emptyTitle: isCurrentUser ? "Add your dream car" : "This user has no dream cars yet",
+                    emptySubtitle: isCurrentUser ? "Save the car you're chasing someday" : "Check back later"
                 )
                 .frame(height: 210)
                 .padding(.horizontal, 16)
@@ -55,7 +67,7 @@ struct DreamCarSection: View {
                             onTap: { onTap(car) }
                         )
                     }
-                    if dreamCars.count < Self.maxCars {
+                    if dreamCars.count < Self.maxCars && allowAdd {
                         GarageAddTile(icon: "star", label: "Add dream car", onAdd: onAdd)
                     }
                 }
@@ -88,6 +100,12 @@ private struct DreamCarCard: View {
     /// Only used when `car == nil` — taps the empty-state card through to
     /// the add flow.
     var onAdd: (() -> Void)? = nil
+    /// Only used when `car == nil` — swapped for a viewer-facing message
+    /// ("This user has no dream cars yet") when viewing someone else's
+    /// empty dream garage, instead of the owner-facing "Add your dream car"
+    /// prompt.
+    var emptyTitle: String = "Add your dream car"
+    var emptySubtitle: String = "Save the car you're chasing someday"
 
     var body: some View {
         // Same proportions as GarageCarCard's hero (silhouette height/
@@ -132,7 +150,7 @@ private struct DreamCarCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(car?.displayTitle ?? "Add your dream car")
+                        Text(car?.displayTitle ?? emptyTitle)
                             .font(.system(size: 19, weight: .bold))
                             .foregroundColor(GAC.textMain)
                         Text(subtitle)
@@ -174,7 +192,7 @@ private struct DreamCarCard: View {
     }
 
     private var subtitle: String {
-        guard let car else { return "Save the car you're chasing someday" }
+        guard let car else { return emptySubtitle }
         return car.notes ?? "\(car.nickname.map { "\($0) · " } ?? "")Someday car"
     }
 

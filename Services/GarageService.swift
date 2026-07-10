@@ -235,15 +235,27 @@ final class GarageService {
 
     // MARK: - Other users (profile preview)
 
-    /// Fetches an arbitrary user's owned cars (not the signed-in user's) —
-    /// for the "View Garage" screen reached from a profile preview.
+    /// Fetches an arbitrary user's cars (not the signed-in user's) — both
+    /// owned and dream, same as `fetchCars()` — for the unified Garage-style
+    /// profile screen reached from a profile preview.
     func fetchCars(ownerID: UUID) async throws -> [GarageCar] {
         try await supabase
             .from("cars")
             .select()
             .eq("owner_id", value: ownerID)
-            .eq("car_type", value: CarCategory.owned.rawValue)
             .order("created_at", ascending: false)
+            .execute()
+            .value
+    }
+
+    /// Fetches an arbitrary user's full spotted-car catalog, most recent
+    /// first — the other-user counterpart to `fetchSpots()`.
+    func fetchSpots(spotterID: UUID) async throws -> [Spot] {
+        try await supabase
+            .from("car_spots")
+            .select()
+            .eq("spotter_id", value: spotterID)
+            .order("spotted_at", ascending: false)
             .execute()
             .value
     }

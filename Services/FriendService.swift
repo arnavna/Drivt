@@ -119,6 +119,25 @@ final class FriendService {
             .execute()
     }
 
+    /// Whether the signed-in user has already sent `addresseeID` a pending
+    /// friend request — lets a profile's "Add Friend" button show "Pending"
+    /// on load instead of only after tapping. Covered by the "read own"
+    /// policy (the caller is always the requester of the row being checked).
+    func hasPendingRequest(to addresseeID: UUID) async throws -> Bool {
+        let userID = try await requireUserID()
+        guard userID != addresseeID else { return false }
+
+        let rows: [Friendship] = try await supabase
+            .from("friendships")
+            .select()
+            .eq("requester_id", value: userID)
+            .eq("addressee_id", value: addresseeID)
+            .eq("status", value: FriendshipStatus.pending.rawValue)
+            .execute()
+            .value
+        return !rows.isEmpty
+    }
+
     // MARK: - Incoming requests
 
     /// Returns pending rows where the current user is the addressee,
@@ -317,6 +336,37 @@ final class FriendService {
             .in("id", values: Array(friendIDs))
             .execute()
             .value
+    }
+
+    /// Whether the current user has an accepted friendship with `userID`, in
+    /// either direction. Covered by the existing "friendships: read own"
+    /// policy (requester/addressee only) — unlike `fetchFriends(userID:)`,
+    /// this doesn't depend on `userID`'s `stats_private` flag, since the
+    /// caller is always a party to the row being checked.
+    func areFriends(with userID: UUID) async throws -> Bool {
+        let myID = try await requireUserID()
+        guard myID != userID else { return false }
+
+        async let sent: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("requester_id", value: myID)
+            .eq("addressee_id", value: userID)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        async let received: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("requester_id", value: userID)
+            .eq("addressee_id", value: myID)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        let (sentRows, receivedRows) = try await (sent, received)
+        return !sentRows.isEmpty || !receivedRows.isEmpty
     }
 
     // MARK: - Remove

@@ -21,6 +21,16 @@ struct CarCarouselSection: View {
     let onTap: (GarageCar) -> Void
     let onEdit: (GarageCar) -> Void
     let onDelete: (GarageCar) -> Void
+    /// `false` when viewing someone else's garage — hides the "Add a car"
+    /// grid tile and the hero's empty-state add affordance.
+    var allowAdd: Bool = true
+    /// `false` when viewing someone else's garage — hides the hero card's
+    /// edit/delete `Menu`. Grid cells never had one (see `GarageCarGridCell`).
+    var allowEdit: Bool = true
+    /// `false` when viewing someone else's garage — swaps the empty-hero
+    /// copy from the owner-facing "Add your daily driver" prompt to a
+    /// static viewer-facing message.
+    var isCurrentUser: Bool = true
 
     static let maxCars = 3
 
@@ -42,9 +52,11 @@ struct CarCarouselSection: View {
                     modifications: heroCar.flatMap { modifications[$0.id] } ?? [],
                     silhouetteType: heroCar.flatMap(silhouetteType),
                     onTap: heroCar.map { car in { onTap(car) } },
-                    onEdit: heroCar.map { car in { onEdit(car) } },
-                    onDelete: heroCar.map { car in { onDelete(car) } },
-                    onAdd: onAdd
+                    onEdit: (allowEdit ? heroCar : nil).map { car in { onEdit(car) } },
+                    onDelete: (allowEdit ? heroCar : nil).map { car in { onDelete(car) } },
+                    onAdd: allowAdd ? onAdd : {},
+                    emptyTitle: isCurrentUser ? "Add your daily driver" : "This user has no cars yet",
+                    emptySubtitle: isCurrentUser ? "Show off the car you drive every day" : "Check back later"
                 )
                 .frame(height: 210)
                 .padding(.horizontal, 16)
@@ -61,7 +73,7 @@ struct CarCarouselSection: View {
                             onTap: { onTap(car) }
                         )
                     }
-                    if cars.count < Self.maxCars {
+                    if cars.count < Self.maxCars && allowAdd {
                         GarageAddTile(label: "Add a car", onAdd: onAdd)
                     }
                 }

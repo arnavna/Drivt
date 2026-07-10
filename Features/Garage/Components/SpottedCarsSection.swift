@@ -7,6 +7,10 @@ struct SpottedCarsSection: View {
     /// explicit `SpotLikeSummary(count: 0, likedByMe: false)`.
     var likeSummaries: [UUID: SpotLikeSummary] = [:]
     var onToggleLike: ((Spot) -> Void)? = nil
+    /// `false` when viewing someone else's garage — swaps the empty state's
+    /// owner-facing "Head to Camera..." prompt for a static viewer-facing
+    /// message.
+    var isCurrentUser: Bool = true
 
     @State private var selectedSpot: Spot?
 
@@ -60,12 +64,14 @@ struct SpottedCarsSection: View {
     private var emptyState: some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text("No cars spotted yet")
+                Text(isCurrentUser ? "No cars spotted yet" : "This user has no spots yet")
                     .font(.subheadline.weight(.medium))
                     .foregroundColor(GAC.textMain)
-                Text("Head to Camera to spot your first car.")
-                    .font(.caption)
-                    .foregroundColor(GAC.textFaint)
+                if isCurrentUser {
+                    Text("Head to Camera to spot your first car.")
+                        .font(.caption)
+                        .foregroundColor(GAC.textFaint)
+                }
             }
             Spacer()
         }

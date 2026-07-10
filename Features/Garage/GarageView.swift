@@ -3,7 +3,10 @@ import Auth
 
 struct GarageView: View {
     // Garage state: profile, cars, spots, and CRUD live in the view model.
-    @StateObject private var viewModel = GarageViewModel()
+    // `userID: nil` (the tab-bar entry point) loads the signed-in user's own
+    // garage; a concrete id (from a profile preview) loads that user's
+    // garage in read-only form — see `GarageViewModel.isCurrentUser`.
+    @StateObject private var viewModel: GarageViewModel
 
     @State private var editorMode: GarageCarEditorView.Mode?
     @State private var detailCar: GarageCar?
@@ -15,29 +18,44 @@ struct GarageView: View {
 
     @StateObject private var statsViewModel = GarageStatsModalViewModel()
 
+    init(userID: UUID? = nil) {
+        _viewModel = StateObject(wrappedValue: GarageViewModel(targetUserID: userID))
+    }
+
+    /// Private target, viewer isn't a friend — the 3-tab view is hidden
+    /// entirely in favor of a locked placeholder. Own profile is never
+    /// locked regardless of `isPrivate`/`isFriends`.
+    private var isLocked: Bool {
+        !viewModel.isCurrentUser && viewModel.isPrivate && !viewModel.isFriends
+    }
+
     var body: some View {
         ZStack {
             GAC.bg.ignoresSafeArea()
 
             VStack(spacing: 0) {
 
-                // Header title
-                HStack {
-                    Text("Garage")
-                        .font(.title2.bold())
-                        .foregroundColor(GAC.textMain)
-                    Spacer()
-                    Button {
-                        showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundColor(GAC.textMuted)
+                // Header title — only the tab-bar entry point (viewing your
+                // own garage) shows this; a profile preview supplies its own
+                // "Close" toolbar instead (see `ProfilePreviewView`).
+                if viewModel.isCurrentUser {
+                    HStack {
+                        Text("Garage")
+                            .font(.title2.bold())
+                            .foregroundColor(GAC.textMain)
+                        Spacer()
+                        Button {
+                            showSettings = true
+                        } label: {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundColor(GAC.textMuted)
+                        }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
+                    .padding(.bottom, 20)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 6)
-                .padding(.bottom, 20)
 
                 // Profile header — photo, Spotted/Friends stats, and
                 // Edit/Share actions.
@@ -45,6 +63,7 @@ struct GarageView: View {
                     profileHeader(profile)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 16)
+                        .padding(.top, viewModel.isCurrentUser ? 0 : 6)
                 }
 
                 if let message = viewModel.actionErrorMessage {
@@ -55,18 +74,23 @@ struct GarageView: View {
                         .padding(.bottom, 8)
                 }
 
-                // Cars / Dream / Spotted — tapping a pill or swiping the
-                // content below both drive the same `selectedMainTab`.
-                GarageTabSelector(selection: $selectedMainTab)
-                    .padding(.horizontal, 16)
+                if isLocked {
+                    lockedPlaceholder
+                } else {
+                    // Cars / Dream / Spotted — tapping a pill or swiping the
+                    // content below both drive the same `selectedMainTab`.
+                    GarageTabSelector(selection: $selectedMainTab)
+                        .padding(.horizontal, 16)
 
-                TabView(selection: $selectedMainTab) {
-                    carsTab.tag(GarageMainTab.cars)
-                    dreamTab.tag(GarageMainTab.dream)
-                    spottedTab.tag(GarageMainTab.spotted)
+                    TabView(selection: $selectedMainTab) {
+                        carsTab.tag(GarageMainTab.cars)
+                        dreamTab.tag(GarageMainTab.dream)
+                        spottedTab.tag(GarageMainTab.spotted)
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
             if viewModel.isLoading && viewModel.profile == nil {
                 ProgressView().tint(GAC.textMuted)
@@ -79,24 +103,40 @@ struct GarageView: View {
             }
         }
         .sheet(isPresented: $showFriendsSheet) {
-            NavigationStack {
-                FriendsListView(
-                    friends: statsViewModel.friends,
-                    isLoading: statsViewModel.isLoadingFriends,
-                    onRemove: { entry in
-                        Task {
-                            if await statsViewModel.removeFriend(entry) {
-                                viewModel.decrementFriendsCount()
+            if viewModel.isCurrentUser {
+                NavigationStack {
+                    FriendsListView(
+                        friends: statsViewModel.friends,
+                        isLoading: statsViewModel.isLoadingFriends,
+                        onRemove: { entry in
+                            Task {
+                                if await statsViewModel.removeFriend(entry) {
+                                    viewModel.decrementFriendsCount()
+                                }
                             }
+                        },
+                        onRefresh: { await statsViewModel.loadFriends() }
+                    )
+                    .navigationTitle("Friends")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { showFriendsSheet = false }
                         }
-                    },
-                    onRefresh: { await statsViewModel.loadFriends() }
-                )
-                .navigationTitle("Friends")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { showFriendsSheet = false }
+                    }
+                }
+            } else if let profile = viewModel.profile {
+                // Read-only — no remove affordance, matches a friend's-eyes
+                // view of someone else's friends list.
+                NavigationStack {
+                    UserFriendsListView(
+                        userID: profile.id,
+                        displayName: profile.displayName ?? profile.username ?? "Driver"
+                    )
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { showFriendsSheet = false }
+                        }
                     }
                 }
             }
@@ -124,6 +164,7 @@ struct GarageView: View {
                 // iff it's sitting at index 0 of the owned-cars list.
                 isDailyDriver: car.carType == .owned && viewModel.ownedCars.first?.id == car.id,
                 silhouetteType: viewModel.silhouetteType(for: car),
+                isEditable: viewModel.isCurrentUser,
                 onEdit: {
                     detailCar = nil
                     editorMode = .edit(car)
@@ -171,6 +212,13 @@ struct GarageView: View {
     // them via TabView doesn't require the whole screen to share one scroll
     // position, and pull-to-refresh works regardless of which tab is active.
 
+    /// Spotted/Friends tap targets only navigate for your own profile or a
+    /// friend's — everyone else's are inert, per the interaction rules for
+    /// viewing someone else's profile.
+    private var statsInteractive: Bool {
+        viewModel.isCurrentUser || viewModel.isFriends
+    }
+
     @ViewBuilder
     private func profileHeader(_ profile: Profile) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -180,11 +228,13 @@ struct GarageView: View {
                 Spacer()
 
                 HStack(spacing: 24) {
-                    statButton(title: "Spotted", count: viewModel.spots.count) {
+                    statButton(title: "Spotted", count: viewModel.spots.count, enabled: statsInteractive) {
                         selectedMainTab = .spotted
                     }
-                    statButton(title: "Friends", count: viewModel.friendsCount) {
-                        Task { await statsViewModel.loadFriends() }
+                    statButton(title: "Friends", count: viewModel.friendsCount, enabled: statsInteractive) {
+                        if viewModel.isCurrentUser {
+                            Task { await statsViewModel.loadFriends() }
+                        }
                         showFriendsSheet = true
                     }
                 }
@@ -206,22 +256,41 @@ struct GarageView: View {
                     .foregroundColor(GAC.textFaint)
             }
 
-            HStack(spacing: 12) {
-                Button("Edit Profile") { showEditProfileSheet = true }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(Color(.systemGray6))
-                    .foregroundColor(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            // Edit/Share are only meaningful for your own profile; someone
+            // else's profile gets a single full-width Add Friend action in
+            // that same space instead (hidden once already friends — there's
+            // nothing to add).
+            if viewModel.isCurrentUser {
+                HStack(spacing: 12) {
+                    Button("Edit Profile") { showEditProfileSheet = true }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(Color(.systemGray6))
+                        .foregroundColor(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
 
-                Button("Share Profile") {}
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(Color(.systemGray6))
-                    .foregroundColor(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    Button("Share Profile") {}
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(Color(.systemGray6))
+                        .foregroundColor(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+            } else if !viewModel.isFriends {
+                Button {
+                    Task { await viewModel.sendFriendRequest() }
+                } label: {
+                    Text(viewModel.hasPendingFriendRequest ? "Pending" : "Add Friend")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(viewModel.hasPendingFriendRequest ? Color(.systemGray6) : GAC.blue)
+                        .foregroundColor(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .disabled(viewModel.hasPendingFriendRequest)
             }
-            .buttonStyle(.plain)
         }
     }
 
@@ -231,18 +300,42 @@ struct GarageView: View {
         return formatter
     }()
 
-    private func statButton(title: String, count: Int, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Text("\(count)")
-                    .font(.headline.weight(.semibold))
-                    .foregroundColor(GAC.textMain)
-                Text(title)
-                    .font(.caption)
-                    .foregroundColor(GAC.textFaint)
-            }
+    @ViewBuilder
+    private func statButton(title: String, count: Int, enabled: Bool, action: @escaping () -> Void) -> some View {
+        if enabled {
+            Button(action: action) { statButtonContent(title: title, count: count) }
+                .buttonStyle(.plain)
+        } else {
+            statButtonContent(title: title, count: count)
         }
-        .buttonStyle(.plain)
+    }
+
+    private func statButtonContent(title: String, count: Int) -> some View {
+        VStack(spacing: 2) {
+            Text("\(count)")
+                .font(.headline.weight(.semibold))
+                .foregroundColor(GAC.textMain)
+            Text(title)
+                .font(.caption)
+                .foregroundColor(GAC.textFaint)
+        }
+    }
+
+    /// Shown in place of the 3-tab view when the target profile is private
+    /// and the viewer isn't a friend — see `isLocked`.
+    private var lockedPlaceholder: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 32))
+                .foregroundColor(GAC.textFaint)
+            Text("profile is private add to see their profile")
+                .font(.subheadline)
+                .foregroundColor(GAC.textFaint)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 40)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 80)
     }
 
     private var carsTab: some View {
@@ -254,7 +347,10 @@ struct GarageView: View {
                 onAdd: { editorMode = .add(category: .owned) },
                 onTap: { detailCar = $0 },
                 onEdit: { editorMode = .edit($0) },
-                onDelete: { pendingDeleteCar = $0 }
+                onDelete: { pendingDeleteCar = $0 },
+                allowAdd: viewModel.isCurrentUser,
+                allowEdit: viewModel.isCurrentUser,
+                isCurrentUser: viewModel.isCurrentUser
             )
             .padding(.top, 16)
             .padding(.bottom, 40)
@@ -271,7 +367,10 @@ struct GarageView: View {
                 onAdd: { editorMode = .add(category: .dream) },
                 onTap: { detailCar = $0 },
                 onEdit: { editorMode = .edit($0) },
-                onDelete: { pendingDeleteCar = $0 }
+                onDelete: { pendingDeleteCar = $0 },
+                allowAdd: viewModel.isCurrentUser,
+                allowEdit: viewModel.isCurrentUser,
+                isCurrentUser: viewModel.isCurrentUser
             )
             .padding(.top, 16)
             .padding(.bottom, 40)
@@ -284,7 +383,8 @@ struct GarageView: View {
             SpottedCarsSection(
                 spots: viewModel.spots,
                 likeSummaries: viewModel.likeSummaries,
-                onToggleLike: { spot in Task { await viewModel.toggleLike(spot) } }
+                onToggleLike: { spot in Task { await viewModel.toggleLike(spot) } },
+                isCurrentUser: viewModel.isCurrentUser
             )
             .padding(.top, 16)
             .padding(.bottom, 40)

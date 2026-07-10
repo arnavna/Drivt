@@ -22,6 +22,11 @@ struct GarageCarCard: View {
     /// Only used when `car == nil` — taps the empty-state card through to
     /// the add flow.
     var onAdd: (() -> Void)? = nil
+    /// Only used when `car == nil` — swapped for a viewer-facing message
+    /// ("This user has no cars yet") when viewing someone else's empty
+    /// garage, instead of the owner-facing "Add your daily driver" prompt.
+    var emptyTitle: String = "Add your daily driver"
+    var emptySubtitle: String = "Show off the car you drive every day"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -62,10 +67,10 @@ struct GarageCarCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(car?.displayTitle ?? "Add your daily driver")
+                        Text(car?.displayTitle ?? emptyTitle)
                             .font(.system(size: 19, weight: .bold))
                             .foregroundColor(GAC.textMain)
-                        Text(car != nil ? subtitle : "Show off the car you drive every day")
+                        Text(car != nil ? subtitle : emptySubtitle)
                             .font(.system(size: 14, weight: .medium))
                             .foregroundColor(GAC.textMuted)
                     }

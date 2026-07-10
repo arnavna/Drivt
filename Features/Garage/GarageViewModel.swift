@@ -1,5 +1,7 @@
 import Foundation
 import Combine
+import Auth
+import Supabase
 
 @MainActor
 final class GarageViewModel: ObservableObject {
@@ -20,6 +22,22 @@ final class GarageViewModel: ObservableObject {
     /// `GarageCarSilhouetteView`), never an invented guess.
     private var silhouetteByMakeModel: [String: String] = [:]
 
+    /// Whether this view model is showing the signed-in user's own garage.
+    /// `true` until `load()` resolves when `targetUserID` is non-nil (in
+    /// case the caller opened their own id via a profile preview) — the UI
+    /// should generally gate on this only after the initial load completes.
+    @Published private(set) var isCurrentUser: Bool
+    /// `profiles.stats_private` for `targetUserID` — irrelevant (`false`)
+    /// when `isCurrentUser`.
+    @Published private(set) var isPrivate = false
+    /// Whether the signed-in user has an accepted friendship with
+    /// `targetUserID` — irrelevant (`false`) when `isCurrentUser`.
+    @Published private(set) var isFriends = false
+    /// Whether the signed-in user has already sent `targetUserID` a pending
+    /// friend request — drives the profile header's "Add Friend"/"Pending"
+    /// button. Irrelevant (`false`) when `isCurrentUser`.
+    @Published private(set) var hasPendingFriendRequest = false
+
     @Published var isLoading = false
     @Published var loadErrorMessage: String?
     @Published var actionErrorMessage: String?
@@ -28,11 +46,22 @@ final class GarageViewModel: ObservableObject {
     private let userService = UserService()
     private let carDefinitionService = CarDefinitionService()
     private let spotLikeService = SpotLikeService()
+    private let friendService = FriendService()
+
+    /// `nil` means "the signed-in user's own garage" (the tab-bar entry
+    /// point). A concrete id drives the other-user path in `performLoad()`,
+    /// used when this view model backs a profile preview.
+    private let targetUserID: UUID?
 
     /// The in-flight `load()` call, if any — cancelled before a new one
     /// starts so `.task` (on appear) and `.refreshable` (pull-to-refresh)
     /// racing each other can't interleave and overwrite state out of order.
     private var loadTask: Task<Void, Never>?
+
+    init(targetUserID: UUID? = nil) {
+        self.targetUserID = targetUserID
+        self.isCurrentUser = targetUserID == nil
+    }
 
     /// The catalog silhouette to render for this car, matched by
     /// make/model (case-insensitive) against `car_definitions` — `nil`
@@ -58,40 +87,14 @@ final class GarageViewModel: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         do {
-            async let profileTask = userService.fetchProfile()
-            async let carsTask = garageService.fetchCars()
-            async let spotsTask = garageService.fetchSpots()
-            async let friendsTask = garageService.fetchFriendsCount()
-            // Best-effort: a hiccup here should never block loading the
-            // garage itself, just leave cards on the "fallback_car" image.
-            async let silhouettesTask = (try? await carDefinitionService.fetchSilhouetteLookup()) ?? []
+            let signedInUserID = try? await supabase.auth.session.user.id
+            let resolvedIsCurrentUser = targetUserID == nil || targetUserID == signedInUserID
+            isCurrentUser = resolvedIsCurrentUser
 
-            let (profile, cars, spots, friendsCount, silhouettes) = try await (
-                profileTask, carsTask, spotsTask, friendsTask, silhouettesTask
-            )
-            try Task.checkCancellation()
-            self.profile = profile
-            self.ownedCars = cars.filter { $0.carType == .owned }
-            self.dreamCars = cars.filter { $0.carType == .dream }
-            self.spots = spots
-            self.friendsCount = friendsCount
-            self.silhouetteByMakeModel = Dictionary(
-                silhouettes.compactMap { row -> (String, String)? in
-                    guard let silhouetteType = row.silhouetteType, !silhouetteType.isEmpty else { return nil }
-                    return ("\(row.make.lowercased())|\(row.model.lowercased())", silhouetteType)
-                },
-                uniquingKeysWith: { first, _ in first }
-            )
-            loadErrorMessage = nil
-
-            if let mods = try? await garageService.fetchModifications(carIDs: cars.map(\.id)) {
-                modifications = Dictionary(grouping: mods, by: \.carID)
-            }
-            // Best-effort, same reasoning as modifications above — a hiccup
-            // here should just leave like badges at "0, not liked" rather
-            // than blocking the rest of the garage from loading.
-            if let summaries = try? await spotLikeService.fetchLikeSummaries(spotIDs: spots.map(\.id)) {
-                likeSummaries = summaries
+            if resolvedIsCurrentUser {
+                try await loadOwnGarage()
+            } else if let targetUserID {
+                try await loadOtherGarage(userID: targetUserID)
             }
         } catch is CancellationError {
             // Superseded by a newer load() call, or the view disappeared
@@ -99,6 +102,112 @@ final class GarageViewModel: ObservableObject {
         } catch {
             loadErrorMessage = error.localizedDescription
         }
+    }
+
+    private func loadOwnGarage() async throws {
+        async let profileTask = userService.fetchProfile()
+        async let carsTask = garageService.fetchCars()
+        async let spotsTask = garageService.fetchSpots()
+        async let friendsTask = garageService.fetchFriendsCount()
+        // Best-effort: a hiccup here should never block loading the
+        // garage itself, just leave cards on the "fallback_car" image.
+        async let silhouettesTask = (try? await carDefinitionService.fetchSilhouetteLookup()) ?? []
+
+        let (profile, cars, spots, friendsCount, silhouettes) = try await (
+            profileTask, carsTask, spotsTask, friendsTask, silhouettesTask
+        )
+        try Task.checkCancellation()
+        self.profile = profile
+        self.ownedCars = cars.filter { $0.carType == .owned }
+        self.dreamCars = cars.filter { $0.carType == .dream }
+        self.spots = spots
+        self.friendsCount = friendsCount
+        self.isPrivate = false
+        self.isFriends = false
+        self.hasPendingFriendRequest = false
+        applySilhouettes(silhouettes)
+        loadErrorMessage = nil
+
+        if let mods = try? await garageService.fetchModifications(carIDs: cars.map(\.id)) {
+            modifications = Dictionary(grouping: mods, by: \.carID)
+        }
+        // Best-effort, same reasoning as modifications above — a hiccup
+        // here should just leave like badges at "0, not liked" rather
+        // than blocking the rest of the garage from loading.
+        if let summaries = try? await spotLikeService.fetchLikeSummaries(spotIDs: spots.map(\.id)) {
+            likeSummaries = summaries
+        }
+    }
+
+    /// Loads `userID`'s garage for the unified profile-preview screen. Cars/
+    /// spots/friends/modifications/likes are only fetched when the viewer
+    /// has full access (own profile, public stats, or an accepted
+    /// friendship) — when the target is private and the viewer isn't a
+    /// friend, the UI hides the 3-tab view entirely, so there's nothing to
+    /// show and no reason to fetch it.
+    private func loadOtherGarage(userID: UUID) async throws {
+        async let profileTask = userService.fetchProfile(id: userID)
+        async let statsPrivateTask = userService.fetchStatsPrivacy(id: userID)
+        async let isFriendsTask = friendService.areFriends(with: userID)
+        // Fetched regardless of privacy/friend access — sending (or having
+        // already sent) a friend request doesn't depend on being able to
+        // view the target's garage.
+        async let pendingTask = friendService.hasPendingRequest(to: userID)
+
+        let (profile, statsPrivate, friends, pending) = try await (
+            profileTask, statsPrivateTask, isFriendsTask, pendingTask
+        )
+        try Task.checkCancellation()
+        self.profile = profile
+        self.isPrivate = statsPrivate
+        self.isFriends = friends
+        self.hasPendingFriendRequest = pending
+        loadErrorMessage = nil
+
+        let hasFullAccess = !statsPrivate || friends
+        guard hasFullAccess else {
+            ownedCars = []
+            dreamCars = []
+            spots = []
+            friendsCount = 0
+            modifications = [:]
+            likeSummaries = [:]
+            return
+        }
+
+        async let carsTask = garageService.fetchCars(ownerID: userID)
+        async let spotsTask = garageService.fetchSpots(spotterID: userID)
+        async let friendsCountTask = friendService.fetchFriends(userID: userID).count
+        // Best-effort: a hiccup here should never block loading the
+        // garage itself, just leave cards on the "fallback_car" image.
+        async let silhouettesTask = (try? await carDefinitionService.fetchSilhouetteLookup()) ?? []
+
+        let (cars, spots, friendsCount, silhouettes) = try await (
+            carsTask, spotsTask, friendsCountTask, silhouettesTask
+        )
+        try Task.checkCancellation()
+        self.ownedCars = cars.filter { $0.carType == .owned }
+        self.dreamCars = cars.filter { $0.carType == .dream }
+        self.spots = spots
+        self.friendsCount = friendsCount
+        applySilhouettes(silhouettes)
+
+        if let mods = try? await garageService.fetchModifications(carIDs: cars.map(\.id)) {
+            modifications = Dictionary(grouping: mods, by: \.carID)
+        }
+        if let summaries = try? await spotLikeService.fetchLikeSummaries(spotIDs: spots.map(\.id)) {
+            likeSummaries = summaries
+        }
+    }
+
+    private func applySilhouettes(_ silhouettes: [CarDefinitionService.SilhouetteLookupRow]) {
+        silhouetteByMakeModel = Dictionary(
+            silhouettes.compactMap { row -> (String, String)? in
+                guard let silhouetteType = row.silhouetteType, !silhouetteType.isEmpty else { return nil }
+                return ("\(row.make.lowercased())|\(row.model.lowercased())", silhouetteType)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
     }
 
     /// Re-fetches only modification data (called after the detail sheet dismisses).
@@ -161,6 +270,22 @@ final class GarageViewModel: ObservableObject {
     /// count doesn't stay stale until the next full `load()`.
     func decrementFriendsCount() {
         friendsCount = max(0, friendsCount - 1)
+    }
+
+    /// Sends a friend request to the profile being viewed — only meaningful
+    /// when `!isCurrentUser`. Optimistic, matching `RequestsViewModel
+    /// .sendRequest`'s pattern: flips `hasPendingFriendRequest` immediately
+    /// (the button reads it directly), reverting on failure.
+    func sendFriendRequest() async {
+        guard let targetUserID, !hasPendingFriendRequest else { return }
+        hasPendingFriendRequest = true
+        do {
+            try await friendService.sendFriendRequest(to: targetUserID)
+            actionErrorMessage = nil
+        } catch {
+            hasPendingFriendRequest = false
+            actionErrorMessage = error.localizedDescription
+        }
     }
 
     /// Optimistically flips like state for `spot`, then confirms against

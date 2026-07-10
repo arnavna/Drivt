@@ -15,6 +15,10 @@ struct GarageCarDetailView: View {
     let silhouetteType: String?
     let onEdit: () -> Void
     let onDelete: () -> Void
+    /// `false` when viewing someone else's car — hides Edit/Delete, "Add
+    /// modification", and each modification row's remove button, leaving a
+    /// read-only detail sheet.
+    var isEditable: Bool = true
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var detailVM: CarDetailViewModel
@@ -25,12 +29,14 @@ struct GarageCarDetailView: View {
         car: GarageCar,
         isDailyDriver: Bool,
         silhouetteType: String? = nil,
+        isEditable: Bool = true,
         onEdit: @escaping () -> Void,
         onDelete: @escaping () -> Void
     ) {
         self.car = car
         self.isDailyDriver = isDailyDriver
         self.silhouetteType = silhouetteType
+        self.isEditable = isEditable
         self.onEdit = onEdit
         self.onDelete = onDelete
         _detailVM = StateObject(wrappedValue: CarDetailViewModel(car: car))
@@ -84,7 +90,9 @@ struct GarageCarDetailView: View {
                             CarInfoFactsView(make: car.make, model: car.model)
                         }
 
-                        actions
+                        if isEditable {
+                            actions
+                        }
 
                         Spacer(minLength: 40)
                     }
@@ -209,12 +217,14 @@ struct GarageCarDetailView: View {
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(GAC.border, lineWidth: 1))
             }
 
-            Button {
-                showAddModification = true
-            } label: {
-                Label("Add modification", systemImage: "plus.circle")
-                    .font(.subheadline)
-                    .foregroundColor(GAC.orange)
+            if isEditable {
+                Button {
+                    showAddModification = true
+                } label: {
+                    Label("Add modification", systemImage: "plus.circle")
+                        .font(.subheadline)
+                        .foregroundColor(GAC.orange)
+                }
             }
         }
     }
@@ -239,12 +249,14 @@ struct GarageCarDetailView: View {
 
             Spacer()
 
-            Button {
-                Task { await detailVM.remove(mod) }
-            } label: {
-                Image(systemName: "minus.circle")
-                    .font(.subheadline)
-                    .foregroundColor(GAC.textFaint)
+            if isEditable {
+                Button {
+                    Task { await detailVM.remove(mod) }
+                } label: {
+                    Image(systemName: "minus.circle")
+                        .font(.subheadline)
+                        .foregroundColor(GAC.textFaint)
+                }
             }
         }
         .padding(.horizontal, 14)
