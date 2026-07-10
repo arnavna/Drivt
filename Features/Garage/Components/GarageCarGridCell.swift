@@ -18,7 +18,7 @@ struct GarageCarGridCell: View {
             // silhouette would otherwise each claim a different natural
             // height at the same width, making grid rows uneven.
             CarSilhouetteView(silhouetteType: silhouetteType)
-                .frame(maxWidth: .infinity, height: 84)
+                .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
 
             VStack(alignment: .leading, spacing: 3) {
