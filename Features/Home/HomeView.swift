@@ -107,20 +107,36 @@ struct HomeView: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 16) {
             Text("Apex")
                 .font(.title2.weight(.bold))
                 .foregroundStyle(AppColor.textMain)
 
             Spacer()
 
-            AvatarView(
-                displayName: viewModel.profile?.displayName,
-                username: viewModel.profile?.username,
-                avatarURL: viewModel.profile?.avatarURL,
-                size: 36,
-                onTap: { showSettings = true }
-            )
+            Button {
+                showingRequests = true
+            } label: {
+                Image(systemName: "bell")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(AppColor.textMuted)
+                    .overlay(alignment: .topTrailing) {
+                        if !social.incomingRequests.isEmpty {
+                            Circle()
+                                .fill(AppColor.brakeOrange)
+                                .frame(width: 8, height: 8)
+                                .offset(x: 4, y: -2)
+                        }
+                    }
+            }
+
+            Button {
+                showSettings = true
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(AppColor.textMuted)
+            }
         }
         .padding(.top, 8)
     }
