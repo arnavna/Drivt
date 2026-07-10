@@ -1,9 +1,17 @@
 import SwiftUI
 
+/// Renders whichever car is at index 0 of the owned-cars list — "Daily
+/// driver" status is purely positional (see `CarCarouselSection.heroCar`),
+/// not a separate flag anyone toggles, so this card always shows the badge
+/// whenever it holds a real car.
+///
+/// Also serves as the "Daily driver" hero's empty state (`car == nil`) —
+/// same gradient card, same layout, just placeholder copy and a tap target
+/// that adds a car instead of opening one. Keeps the hero visible instead
+/// of swapping to a different empty-state layout when there are no cars.
 struct GarageCarCard: View {
-    let car: GarageCar
+    let car: GarageCar?
     var modifications: [CarModification] = []
-    var isDailyDriver: Bool = false
     /// Matched `car_definitions.silhouette_type` for this car, resolved by
     /// `GarageViewModel.silhouetteType(for:)` — `nil` renders the neutral
     /// "fallback_car" asset (see `GarageCarSilhouetteView`).
@@ -11,23 +19,39 @@ struct GarageCarCard: View {
     var onTap: (() -> Void)? = nil
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
-    var onToggleDailyDriver: (() -> Void)? = nil
+    /// Only used when `car == nil` — taps the empty-state card through to
+    /// the add flow.
+    var onAdd: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomTrailing) {
-                GarageCarSilhouetteView(silhouetteType: silhouetteType)
-                    .frame(height: 80)
-                    .padding(.vertical, 12)
+                if let car {
+                    GarageCarSilhouetteView(silhouetteType: silhouetteType)
+                        .frame(height: 80)
+                        .padding(.vertical, 12)
 
-                if !modifications.isEmpty {
-                    ModificationBadgeRow(modifications: modifications)
-                        .padding(.trailing, 10)
-                        .padding(.bottom, 6)
+                    if !modifications.isEmpty {
+                        ModificationBadgeRow(modifications: modifications)
+                            .padding(.trailing, 10)
+                            .padding(.bottom, 6)
+                    }
+                } else {
+                    // `.frame(height:)` alone only constrains height — in
+                    // the leading-aligned outer VStack, the icon's small
+                    // intrinsic width then left-aligns it instead of
+                    // centering it. `maxWidth: .infinity` (default center
+                    // alignment) spans the full card width so the icon
+                    // actually centers within it.
+                    Image(systemName: "car.side")
+                        .font(.system(size: 32, weight: .light))
+                        .foregroundColor(GAC.textFaint)
+                        .frame(maxWidth: .infinity, minHeight: 80)
+                        .padding(.vertical, 12)
                 }
             }
             .overlay(alignment: .topLeading) {
-                if isDailyDriver {
+                if car != nil {
                     GarageHeroBadge(text: "Daily driver", color: GAC.blue)
                         .padding(10)
                 }
@@ -38,22 +62,17 @@ struct GarageCarCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(car.displayTitle)
+                        Text(car?.displayTitle ?? "Add your daily driver")
                             .font(.system(size: 19, weight: .bold))
                             .foregroundColor(GAC.textMain)
-                        Text(subtitle)
+                        Text(car != nil ? subtitle : "Show off the car you drive every day")
                             .font(.system(size: 14, weight: .medium))
                             .foregroundColor(GAC.textMuted)
                     }
                     Spacer()
 
-                    if onEdit != nil || onDelete != nil || onToggleDailyDriver != nil {
+                    if car != nil, onEdit != nil || onDelete != nil {
                         Menu {
-                            if let onToggleDailyDriver {
-                                Button(isDailyDriver ? "Remove as daily driver" : "Set as daily driver",
-                                       systemImage: isDailyDriver ? "star.slash" : "star",
-                                       action: onToggleDailyDriver)
-                            }
                             if let onEdit {
                                 Button("Edit", systemImage: "pencil", action: onEdit)
                             }
@@ -70,7 +89,7 @@ struct GarageCarCard: View {
                 }
                 .padding(.top, 12)
 
-                if let notes = car.notes, !notes.isEmpty {
+                if let notes = car?.notes, !notes.isEmpty {
                     Divider().background(GAC.border).padding(.top, 4)
                     Text(notes)
                         .font(.system(size: 13, weight: .regular))
@@ -87,18 +106,27 @@ struct GarageCarCard: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(GAC.border, lineWidth: 1))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .contentShape(RoundedRectangle(cornerRadius: 12))
-        .onTapGesture { onTap?() }
+        .onTapGesture {
+            if car != nil {
+                onTap?()
+            } else {
+                onAdd?()
+            }
+        }
     }
 
     /// Sharp accent-tinted gradient fading into the card's normal dark
     /// surface by ~65% down — matches the design's hero treatment. Tied to
     /// the same blue used by the "Daily driver" badge (cars don't carry a
     /// paint hex in this schema, unlike the design mock) so the accent
-    /// reads as one consistent color, not two unrelated ones.
+    /// reads as one consistent color, not two unrelated ones. Same gradient
+    /// shape whether the card holds a real car or is the empty-state
+    /// prompt, per the "reuse the exact card" rule — just a lighter tint
+    /// when empty.
     private var heroGradient: LinearGradient {
         LinearGradient(
             gradient: Gradient(stops: [
-                .init(color: GAC.blue.opacity(isDailyDriver ? 0.38 : 0.16), location: 0),
+                .init(color: GAC.blue.opacity(car != nil ? 0.38 : 0.16), location: 0),
                 .init(color: GAC.raised, location: 0.65),
             ]),
             startPoint: UnitPoint(x: 0.2, y: 0),
@@ -107,22 +135,27 @@ struct GarageCarCard: View {
     }
 
     private var subtitle: String {
-        [car.nickname, car.color].compactMap { $0 }.joined(separator: " · ")
+        guard let car else { return "" }
+        return [car.nickname, car.color].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
 #Preview {
-    GarageCarCard(
-        car: GarageCar(
-            id: UUID(), ownerID: UUID(), carType: .owned,
-            make: "Mazda", model: "MX-5", year: 2019, color: "Soul Red",
-            nickname: "The Weekend Car", notes: "Track days only, don't daily this.",
-            imageURL: nil, createdAt: .now
-        ),
-        isDailyDriver: true,
-        onEdit: {}, onDelete: {}, onToggleDailyDriver: {}
-    )
-    .frame(height: 260)
+    VStack(spacing: 16) {
+        GarageCarCard(
+            car: GarageCar(
+                id: UUID(), ownerID: UUID(), carType: .owned,
+                make: "Mazda", model: "MX-5", year: 2019, color: "Soul Red",
+                nickname: "The Weekend Car", notes: "Track days only, don't daily this.",
+                imageURL: nil, createdAt: .now
+            ),
+            onEdit: {}, onDelete: {}
+        )
+        .frame(height: 210)
+
+        GarageCarCard(car: nil, onAdd: {})
+            .frame(height: 210)
+    }
     .padding(16)
     .background(GAC.bg)
 }

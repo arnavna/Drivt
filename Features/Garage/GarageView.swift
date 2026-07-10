@@ -2,20 +2,18 @@ import SwiftUI
 import Auth
 
 struct GarageView: View {
-    // Auth session (injected by RootView via .environmentObject) provides
-    // an email fallback for the profile header. Settings (gear icon,
-    // below) owns the actual logout affordance.
-    @EnvironmentObject private var auth: AuthService
-
     // Garage state: profile, cars, spots, and CRUD live in the view model.
     @StateObject private var viewModel = GarageViewModel()
 
     @State private var editorMode: GarageCarEditorView.Mode?
     @State private var detailCar: GarageCar?
     @State private var pendingDeleteCar: GarageCar?
-    @State private var statsModalTab: GarageStatsTab?
+    @State private var showFriendsSheet = false
+    @State private var showEditProfileSheet = false
     @State private var showSettings = false
     @State private var selectedMainTab: GarageMainTab = .cars
+
+    @StateObject private var statsViewModel = GarageStatsModalViewModel()
 
     var body: some View {
         ZStack {
@@ -41,24 +39,13 @@ struct GarageView: View {
                 .padding(.top, 6)
                 .padding(.bottom, 20)
 
-                // Profile — sourced from the signed-in Supabase profile,
-                // with the auth email as a display fallback.
-                GarageProfileHeader(
-                    profile: viewModel.profile,
-                    email: auth.session?.user.email
-                )
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
-
-                // Stats
-                GarageStatsRow(
-                    spotted: viewModel.spots.count,
-                    cars: viewModel.ownedCars.count,
-                    friends: viewModel.friendsCount,
-                    onTapStat: { statsModalTab = $0 }
-                )
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
+                // Profile header — photo, Spotted/Friends stats, and
+                // Edit/Share actions.
+                if let profile = viewModel.profile {
+                    profileHeader(profile)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 16)
+                }
 
                 if let message = viewModel.actionErrorMessage {
                     Text(message)
@@ -91,8 +78,37 @@ struct GarageView: View {
                 viewModel.upsertCar(savedCar)
             }
         }
-        .sheet(item: $statsModalTab) { tab in
-            GarageStatsModalView(garageViewModel: viewModel, initialTab: tab)
+        .sheet(isPresented: $showFriendsSheet) {
+            NavigationStack {
+                FriendsListView(
+                    friends: statsViewModel.friends,
+                    isLoading: statsViewModel.isLoadingFriends,
+                    onRemove: { entry in
+                        Task {
+                            if await statsViewModel.removeFriend(entry) {
+                                viewModel.decrementFriendsCount()
+                            }
+                        }
+                    },
+                    onRefresh: { await statsViewModel.loadFriends() }
+                )
+                .navigationTitle("Friends")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { showFriendsSheet = false }
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $showEditProfileSheet) {
+            if let profile = viewModel.profile {
+                NavigationStack {
+                    EditProfileView(profile: profile) { _ in
+                        showEditProfileSheet = false
+                    }
+                }
+            }
         }
         .sheet(isPresented: $showSettings, onDismiss: {
             Task { await viewModel.load() }
@@ -104,7 +120,9 @@ struct GarageView: View {
         }) { car in
             GarageCarDetailView(
                 car: car,
-                isDailyDriver: viewModel.dailyDriverID == car.id,
+                // Positional, not a flag — this car is the daily driver
+                // iff it's sitting at index 0 of the owned-cars list.
+                isDailyDriver: car.carType == .owned && viewModel.ownedCars.first?.id == car.id,
                 silhouetteType: viewModel.silhouetteType(for: car),
                 onEdit: {
                     detailCar = nil
@@ -112,10 +130,7 @@ struct GarageView: View {
                 },
                 onDelete: {
                     Task { await viewModel.delete(car) }
-                },
-                onToggleDailyDriver: car.carType == .owned
-                    ? { Task { await viewModel.toggleDailyDriver(car) } }
-                    : nil
+                }
             )
         }
         .confirmationDialog(
@@ -156,18 +171,90 @@ struct GarageView: View {
     // them via TabView doesn't require the whole screen to share one scroll
     // position, and pull-to-refresh works regardless of which tab is active.
 
+    @ViewBuilder
+    private func profileHeader(_ profile: Profile) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 16) {
+                AvatarView(profile: profile, size: 72)
+
+                Spacer()
+
+                HStack(spacing: 24) {
+                    statButton(title: "Spotted", count: viewModel.spots.count) {
+                        selectedMainTab = .spotted
+                    }
+                    statButton(title: "Friends", count: viewModel.friendsCount) {
+                        Task { await statsViewModel.loadFriends() }
+                        showFriendsSheet = true
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(profile.displayName ?? profile.username ?? "Driver")
+                    .font(.headline.weight(.semibold))
+                    .foregroundColor(GAC.textMain)
+
+                if let username = profile.username {
+                    Text("@\(username)")
+                        .font(.caption)
+                        .foregroundColor(GAC.textFaint)
+                }
+
+                Text("Joined \(Self.joinedFormatter.string(from: profile.createdAt))")
+                    .font(.caption)
+                    .foregroundColor(GAC.textFaint)
+            }
+
+            HStack(spacing: 12) {
+                Button("Edit Profile") { showEditProfileSheet = true }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(Color(.systemGray6))
+                    .foregroundColor(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                Button("Share Profile") {}
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(Color(.systemGray6))
+                    .foregroundColor(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private static let joinedFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM yyyy"
+        return formatter
+    }()
+
+    private func statButton(title: String, count: Int, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Text("\(count)")
+                    .font(.headline.weight(.semibold))
+                    .foregroundColor(GAC.textMain)
+                Text(title)
+                    .font(.caption)
+                    .foregroundColor(GAC.textFaint)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     private var carsTab: some View {
         ScrollView {
             CarCarouselSection(
                 cars: viewModel.ownedCars,
-                dailyDriverID: viewModel.dailyDriverID,
                 modifications: viewModel.modifications,
                 silhouetteType: viewModel.silhouetteType(for:),
                 onAdd: { editorMode = .add(category: .owned) },
                 onTap: { detailCar = $0 },
                 onEdit: { editorMode = .edit($0) },
-                onDelete: { pendingDeleteCar = $0 },
-                onToggleDailyDriver: { car in Task { await viewModel.toggleDailyDriver(car) } }
+                onDelete: { pendingDeleteCar = $0 }
             )
             .padding(.top, 16)
             .padding(.bottom, 40)

@@ -3,9 +3,16 @@ import SwiftUI
 /// "Daily driver" hero card + a 2-col "Garage" grid for the rest of the
 /// owned cars. Capped at `maxCars` total — once reached, the "Add a car"
 /// tile drops out of the grid instead of erroring.
+///
+/// Daily driver status is purely positional: whichever car sits at index 0
+/// of `cars` is the hero, full stop — no separate flag to toggle. Reordering
+/// the list (e.g. a future drag-to-reorder) changes the hero automatically.
+///
+/// Always renders both sections, even with zero cars — an empty tab keeps
+/// the exact same `GarageCarCard` hero visible (car: nil), just with
+/// placeholder copy, rather than swapping to a different empty-state layout.
 struct CarCarouselSection: View {
     let cars: [GarageCar]
-    let dailyDriverID: UUID?
     var modifications: [UUID: [CarModification]] = [:]
     /// Resolves a car to its matched `car_definitions.silhouette_type` —
     /// see `GarageViewModel.silhouetteType(for:)`.
@@ -14,63 +21,51 @@ struct CarCarouselSection: View {
     let onTap: (GarageCar) -> Void
     let onEdit: (GarageCar) -> Void
     let onDelete: (GarageCar) -> Void
-    let onToggleDailyDriver: (GarageCar) -> Void
 
     static let maxCars = 3
 
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
-    /// The daily driver if one's set, else just the first owned car — same
-    /// "pick something to feature" fallback the old carousel's first page used.
-    private var heroCar: GarageCar? {
-        cars.first(where: { $0.id == dailyDriverID }) ?? cars.first
-    }
+    /// Index 0 is the daily driver — positional, not a separate flag.
+    private var heroCar: GarageCar? { cars.first }
 
-    private var gridCars: [GarageCar] {
-        guard let heroCar else { return [] }
-        return cars.filter { $0.id != heroCar.id }
-    }
+    private var gridCars: [GarageCar] { Array(cars.dropFirst()) }
 
     var body: some View {
         // No gap between the hero card and the grid below it — they read
         // as one continuous "Cars" block rather than two separate sections.
         VStack(alignment: .leading, spacing: 0) {
-            if let heroCar {
-                VStack(alignment: .leading, spacing: 10) {
-                    sectionLabel("Daily driver")
-                    GarageCarCard(
-                        car: heroCar,
-                        modifications: modifications[heroCar.id, default: []],
-                        isDailyDriver: heroCar.id == dailyDriverID,
-                        silhouetteType: silhouetteType(heroCar),
-                        onTap: { onTap(heroCar) },
-                        onEdit: { onEdit(heroCar) },
-                        onDelete: { onDelete(heroCar) },
-                        onToggleDailyDriver: { onToggleDailyDriver(heroCar) }
-                    )
-                    .frame(height: 210)
-                    .padding(.horizontal, 16)
-                }
+            VStack(alignment: .leading, spacing: 10) {
+                sectionLabel("Daily driver")
+                GarageCarCard(
+                    car: heroCar,
+                    modifications: heroCar.flatMap { modifications[$0.id] } ?? [],
+                    silhouetteType: heroCar.flatMap(silhouetteType),
+                    onTap: heroCar.map { car in { onTap(car) } },
+                    onEdit: heroCar.map { car in { onEdit(car) } },
+                    onDelete: heroCar.map { car in { onDelete(car) } },
+                    onAdd: onAdd
+                )
+                .frame(height: 210)
+                .padding(.horizontal, 16)
+            }
 
-                VStack(alignment: .leading, spacing: 10) {
-                    sectionLabel("Garage")
-                    LazyVGrid(columns: columns, spacing: 10) {
-                        ForEach(gridCars) { car in
-                            GarageCarGridCell(
-                                car: car,
-                                silhouetteType: silhouetteType(car),
-                                subtitle: car.color ?? "",
-                                onTap: { onTap(car) }
-                            )
-                        }
-                        if cars.count < Self.maxCars {
-                            GarageAddTile(label: "Add a car", onAdd: onAdd)
-                        }
+            VStack(alignment: .leading, spacing: 10) {
+                sectionLabel("Garage")
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(gridCars) { car in
+                        GarageCarGridCell(
+                            car: car,
+                            silhouetteType: silhouetteType(car),
+                            subtitle: car.color ?? "",
+                            onTap: { onTap(car) }
+                        )
                     }
-                    .padding(.horizontal, 16)
+                    if cars.count < Self.maxCars {
+                        GarageAddTile(label: "Add a car", onAdd: onAdd)
+                    }
                 }
-            } else {
-                emptyState
+                .padding(.horizontal, 16)
             }
         }
     }
@@ -82,36 +77,13 @@ struct CarCarouselSection: View {
             .kerning(0.5)
             .padding(.horizontal, 16)
     }
-
-    private var emptyState: some View {
-        Button(action: onAdd) {
-            VStack(spacing: 6) {
-                Image(systemName: "car.side")
-                    .font(.system(size: 22))
-                    .foregroundColor(GAC.textFaint)
-                Text("No cars yet")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(GAC.textMain)
-                Text("Add your daily driver to get started")
-                    .font(.caption)
-                    .foregroundColor(GAC.textFaint)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 32)
-            .background(GAC.raised)
-            .cornerRadius(12)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(GAC.border, lineWidth: 1))
-            .padding(.horizontal, 16)
-        }
-        .buttonStyle(.plain)
-    }
 }
 
 #Preview {
     ScrollView {
         CarCarouselSection(
-            cars: [], dailyDriverID: nil,
-            onAdd: {}, onTap: { _ in }, onEdit: { _ in }, onDelete: { _ in }, onToggleDailyDriver: { _ in }
+            cars: [],
+            onAdd: {}, onTap: { _ in }, onEdit: { _ in }, onDelete: { _ in }
         )
     }
     .background(GAC.bg)

@@ -34,8 +34,6 @@ final class GarageViewModel: ObservableObject {
     /// racing each other can't interleave and overwrite state out of order.
     private var loadTask: Task<Void, Never>?
 
-    var dailyDriverID: UUID? { profile?.dailyDriverCarID }
-
     /// The catalog silhouette to render for this car, matched by
     /// make/model (case-insensitive) against `car_definitions` — `nil`
     /// when there's no match, which `GarageCarSilhouetteView` renders as
@@ -142,7 +140,14 @@ final class GarageViewModel: ObservableObject {
             try await garageService.deleteCar(id: car.id)
             ownedCars.removeAll { $0.id == car.id }
             dreamCars.removeAll { $0.id == car.id }
-            if dailyDriverID == car.id {
+            if profile?.dailyDriverCarID == car.id {
+                // The Garage UI no longer reads `daily_driver_car_id` at all
+                // (hero status is purely positional — see `CarCarouselSection`),
+                // but the column still exists and could be read elsewhere, so
+                // clear it as hygiene rather than leave it dangling at a
+                // deleted car's UUID. Best-effort: the car is already gone
+                // regardless of whether this call succeeds.
+                try? await garageService.setDailyDriver(carID: nil)
                 profile?.dailyDriverCarID = nil
             }
             actionErrorMessage = nil
@@ -181,14 +186,4 @@ final class GarageViewModel: ObservableObject {
         }
     }
 
-    func toggleDailyDriver(_ car: GarageCar) async {
-        let newValue = (dailyDriverID == car.id) ? nil : car.id
-        do {
-            try await garageService.setDailyDriver(carID: newValue)
-            profile?.dailyDriverCarID = newValue
-            actionErrorMessage = nil
-        } catch {
-            actionErrorMessage = error.localizedDescription
-        }
-    }
 }

@@ -13,37 +13,52 @@ struct SpottedCarCell: View {
     let onTap: () -> Void
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            photo
+        // GeometryReader gives an explicit pixel size (`geo.size.width`) to
+        // hand every layer directly — a resizable AsyncImage has no
+        // intrinsic size of its own, and letting it size implicitly off a
+        // ZStack + aspectRatio (as the previous version did) risked it
+        // resolving to zero before/without ever getting a concrete frame
+        // proposed to it. Explicit `.frame(width:height:)` on each layer
+        // removes that ambiguity entirely.
+        GeometryReader { geo in
+            let side = geo.size.width
+            ZStack(alignment: .topTrailing) {
+                photo
+                    .frame(width: side, height: side)
+                    .clipped()
 
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.85)],
-                startPoint: .center,
-                endPoint: .bottom
-            )
+                LinearGradient(
+                    colors: [.clear, .black.opacity(0.85)],
+                    startPoint: .center,
+                    endPoint: .bottom
+                )
+                .frame(width: side, height: side)
 
-            VStack {
-                Spacer()
-                HStack {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(spot.displayTitle)
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(.white)
-                            .lineLimit(1)
-                        Text(spot.spottedAt, style: .relative)
-                            .font(.system(size: 9))
-                            .foregroundColor(GAC.textMuted)
-                            .lineLimit(1)
+                VStack {
+                    Spacer()
+                    HStack {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(spot.displayTitle)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+                            Text(spot.spottedAt, style: .relative)
+                                .font(.system(size: 9))
+                                .foregroundColor(GAC.textMuted)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
+                    .padding(6)
                 }
-                .padding(6)
-            }
+                .frame(width: side, height: side)
 
-            if let onToggleLike {
-                likeBadge(action: onToggleLike)
-                    .padding(5)
+                if let onToggleLike {
+                    likeBadge(action: onToggleLike)
+                        .padding(5)
+                }
             }
+            .frame(width: side, height: side)
         }
         .aspectRatio(1, contentMode: .fit)
         .background(GAC.surface)
@@ -56,11 +71,19 @@ struct SpottedCarCell: View {
     @ViewBuilder
     private var photo: some View {
         if let urlString = spot.imageURL, let url = URL(string: urlString) {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Car2DSilhouette(type: .infer(make: spot.make, model: spot.model), tint: GAC.textFaint)
-                    .padding(16)
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image
+                        .resizable()
+                        .scaledToFill()
+                case .empty, .failure:
+                    Car2DSilhouette(type: .infer(make: spot.make, model: spot.model), tint: GAC.textFaint)
+                        .padding(16)
+                @unknown default:
+                    Car2DSilhouette(type: .infer(make: spot.make, model: spot.model), tint: GAC.textFaint)
+                        .padding(16)
+                }
             }
         } else {
             Car2DSilhouette(type: .infer(make: spot.make, model: spot.model), tint: GAC.textFaint)

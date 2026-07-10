@@ -142,6 +142,12 @@ confirmation) is still a 6-digit emailed code via `verifyOTP`.
 - RLS gotcha: a table with RLS enabled but no policy rejects everything. Any NEW table
   needs its policies added in the same migration.
 
+  ## Build & Compilation Restrictions
+- DO NOT attempt to run `xcodebuild` or compile the iOS project. 
+- You do not have access to the Xcode build environment.
+- Focus entirely on editing Swift files, UI layouts, and configuration files.
+- If you complete a task, instruct the user to run the build in Xcode to verify.
+
 ## Working agreement
 - Before editing, read the relevant files, report findings + a short plan, and wait for my OK.
 - Implement ONE step at a time; stop after each for review. No multi-file dumps.

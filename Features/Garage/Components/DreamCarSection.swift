@@ -3,6 +3,10 @@ import SwiftUI
 /// "The big one" hero card (top dream car) + an "Also chasing" 2-col grid
 /// for the rest. Capped at `maxCars` total — same shape as
 /// `CarCarouselSection`, just with dream-flavored copy/badges.
+///
+/// Always renders both sections, even with zero dream cars — an empty tab
+/// keeps the exact same `DreamCarCard` hero visible (car: nil), just with
+/// placeholder copy, rather than swapping to a different empty-state layout.
 struct DreamCarSection: View {
     let dreamCars: [GarageCar]
     var modifications: [UUID: [CarModification]] = [:]
@@ -25,40 +29,37 @@ struct DreamCarSection: View {
         // No gap between the hero card and the grid below it — they read
         // as one continuous "Dream" block, matching the Cars tab.
         VStack(alignment: .leading, spacing: 0) {
-            if let heroCar {
-                VStack(alignment: .leading, spacing: 10) {
-                    sectionLabel("The big one")
-                    DreamCarCard(
-                        car: heroCar,
-                        modifications: modifications[heroCar.id, default: []],
-                        silhouetteType: silhouetteType(heroCar),
-                        onTap: { onTap(heroCar) },
-                        onEdit: { onEdit(heroCar) },
-                        onDelete: { onDelete(heroCar) }
-                    )
-                    .frame(height: 210)
-                    .padding(.horizontal, 16)
-                }
+            VStack(alignment: .leading, spacing: 10) {
+                sectionLabel("The big one")
+                DreamCarCard(
+                    car: heroCar,
+                    modifications: heroCar.flatMap { modifications[$0.id] } ?? [],
+                    silhouetteType: heroCar.flatMap(silhouetteType),
+                    onTap: heroCar.map { car in { onTap(car) } },
+                    onEdit: heroCar.map { car in { onEdit(car) } },
+                    onDelete: heroCar.map { car in { onDelete(car) } },
+                    onAdd: onAdd
+                )
+                .frame(height: 210)
+                .padding(.horizontal, 16)
+            }
 
-                VStack(alignment: .leading, spacing: 10) {
-                    sectionLabel("Also chasing")
-                    LazyVGrid(columns: columns, spacing: 10) {
-                        ForEach(gridCars) { car in
-                            GarageCarGridCell(
-                                car: car,
-                                silhouetteType: silhouetteType(car),
-                                subtitle: car.notes ?? "Someday car",
-                                onTap: { onTap(car) }
-                            )
-                        }
-                        if dreamCars.count < Self.maxCars {
-                            GarageAddTile(icon: "star", label: "Add dream car", onAdd: onAdd)
-                        }
+            VStack(alignment: .leading, spacing: 10) {
+                sectionLabel("Also chasing")
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(gridCars) { car in
+                        GarageCarGridCell(
+                            car: car,
+                            silhouetteType: silhouetteType(car),
+                            subtitle: car.notes ?? "Someday car",
+                            onTap: { onTap(car) }
+                        )
                     }
-                    .padding(.horizontal, 16)
+                    if dreamCars.count < Self.maxCars {
+                        GarageAddTile(icon: "star", label: "Add dream car", onAdd: onAdd)
+                    }
                 }
-            } else {
-                emptyState
+                .padding(.horizontal, 16)
             }
         }
     }
@@ -70,33 +71,13 @@ struct DreamCarSection: View {
             .kerning(0.5)
             .padding(.horizontal, 16)
     }
-
-    private var emptyState: some View {
-        Button(action: onAdd) {
-            VStack(spacing: 4) {
-                Image(systemName: "star")
-                    .font(.system(size: 20))
-                    .foregroundColor(GAC.textFaint)
-                Text("No dream cars yet")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(GAC.textMain)
-                Text("Save the car you're chasing")
-                    .font(.caption)
-                    .foregroundColor(GAC.textFaint)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 24)
-            .background(GAC.raised)
-            .cornerRadius(12)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(GAC.border, lineWidth: 1))
-            .padding(.horizontal, 16)
-        }
-        .buttonStyle(.plain)
-    }
 }
 
+/// Also serves as the "The big one" hero's empty state (`car == nil`) —
+/// same gradient card, same layout, just placeholder copy and a tap target
+/// that adds a dream car instead of opening one.
 private struct DreamCarCard: View {
-    let car: GarageCar
+    let car: GarageCar?
     var modifications: [CarModification] = []
     /// Matched `car_definitions.silhouette_type` for this car — `nil`
     /// renders the neutral "fallback_car" asset.
@@ -104,6 +85,9 @@ private struct DreamCarCard: View {
     var onTap: (() -> Void)? = nil
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
+    /// Only used when `car == nil` — taps the empty-state card through to
+    /// the add flow.
+    var onAdd: (() -> Void)? = nil
 
     var body: some View {
         // Same proportions as GarageCarCard's hero (silhouette height/
@@ -112,19 +96,35 @@ private struct DreamCarCard: View {
         // identically bounded.
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomTrailing) {
-                GarageCarSilhouetteView(silhouetteType: silhouetteType)
-                    .frame(height: 80)
-                    .padding(.vertical, 12)
+                if let car {
+                    GarageCarSilhouetteView(silhouetteType: silhouetteType)
+                        .frame(height: 80)
+                        .padding(.vertical, 12)
 
-                if !modifications.isEmpty {
-                    ModificationBadgeRow(modifications: modifications)
-                        .padding(.trailing, 10)
-                        .padding(.bottom, 6)
+                    if !modifications.isEmpty {
+                        ModificationBadgeRow(modifications: modifications)
+                            .padding(.trailing, 10)
+                            .padding(.bottom, 6)
+                    }
+                } else {
+                    // `.frame(height:)` alone only constrains height — in
+                    // the leading-aligned outer VStack, the icon's small
+                    // intrinsic width then left-aligns it instead of
+                    // centering it. `maxWidth: .infinity` (default center
+                    // alignment) spans the full card width so the icon
+                    // actually centers within it.
+                    Image(systemName: "star")
+                        .font(.system(size: 32, weight: .light))
+                        .foregroundColor(GAC.textFaint)
+                        .frame(maxWidth: .infinity, minHeight: 80)
+                        .padding(.vertical, 12)
                 }
             }
             .overlay(alignment: .topLeading) {
-                GarageHeroBadge(text: "Dream #1", color: GAC.amber)
-                    .padding(10)
+                if car != nil {
+                    GarageHeroBadge(text: "Dream #1", color: GAC.amber)
+                        .padding(10)
+                }
             }
 
             Divider().background(GAC.border)
@@ -132,24 +132,26 @@ private struct DreamCarCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(car.displayTitle)
+                        Text(car?.displayTitle ?? "Add your dream car")
                             .font(.system(size: 19, weight: .bold))
                             .foregroundColor(GAC.textMain)
-                        Text(car.notes ?? "\(car.nickname.map { "\($0) · " } ?? "")Someday car")
+                        Text(subtitle)
                             .font(.system(size: 14, weight: .medium))
                             .foregroundColor(GAC.textMuted)
                             .lineLimit(2)
                     }
                     Spacer()
 
-                    Menu {
-                        if let onEdit { Button("Edit", systemImage: "pencil", action: onEdit) }
-                        if let onDelete { Button("Delete", systemImage: "trash", role: .destructive, action: onDelete) }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.subheadline)
-                            .foregroundColor(GAC.textFaint)
-                            .padding(6)
+                    if car != nil {
+                        Menu {
+                            if let onEdit { Button("Edit", systemImage: "pencil", action: onEdit) }
+                            if let onDelete { Button("Delete", systemImage: "trash", role: .destructive, action: onDelete) }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.subheadline)
+                                .foregroundColor(GAC.textFaint)
+                                .padding(6)
+                        }
                     }
                 }
                 .padding(.top, 12)
@@ -162,15 +164,28 @@ private struct DreamCarCard: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(GAC.border, lineWidth: 1))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .contentShape(RoundedRectangle(cornerRadius: 12))
-        .onTapGesture { onTap?() }
+        .onTapGesture {
+            if car != nil {
+                onTap?()
+            } else {
+                onAdd?()
+            }
+        }
+    }
+
+    private var subtitle: String {
+        guard let car else { return "Save the car you're chasing someday" }
+        return car.notes ?? "\(car.nickname.map { "\($0) · " } ?? "")Someday car"
     }
 
     /// Same sharp accent-fade treatment as `GarageCarCard`'s hero, tinted
-    /// amber to match the "Dream #1" badge instead of blue.
+    /// amber to match the "Dream #1" badge instead of blue. Same gradient
+    /// whether the card holds a real car or is the empty-state prompt, per
+    /// the "reuse the exact card" rule.
     private var heroGradient: LinearGradient {
         LinearGradient(
             gradient: Gradient(stops: [
-                .init(color: GAC.amber.opacity(0.38), location: 0),
+                .init(color: GAC.amber.opacity(car != nil ? 0.38 : 0.16), location: 0),
                 .init(color: GAC.raised, location: 0.65),
             ]),
             startPoint: UnitPoint(x: 0.2, y: 0),

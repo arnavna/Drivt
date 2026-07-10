@@ -4,6 +4,10 @@ import SwiftUI
 /// `CarDetailView`, which is the read-only spotted-car version.
 struct GarageCarDetailView: View {
     let car: GarageCar
+    /// Positional, not a flag — true iff this car is at index 0 of the
+    /// owned-cars list (see `CarCarouselSection.heroCar`). Read-only here:
+    /// there's no way to "set" daily driver status from this sheet anymore,
+    /// only to reorder cars (elsewhere) so a different one lands at index 0.
     let isDailyDriver: Bool
     /// Matched `car_definitions.silhouette_type` for this car — `nil`
     /// renders the neutral "fallback_car" asset when there's no uploaded
@@ -11,8 +15,6 @@ struct GarageCarDetailView: View {
     let silhouetteType: String?
     let onEdit: () -> Void
     let onDelete: () -> Void
-    /// `nil` for dream cars — daily driver only applies to owned cars.
-    let onToggleDailyDriver: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var detailVM: CarDetailViewModel
@@ -24,15 +26,13 @@ struct GarageCarDetailView: View {
         isDailyDriver: Bool,
         silhouetteType: String? = nil,
         onEdit: @escaping () -> Void,
-        onDelete: @escaping () -> Void,
-        onToggleDailyDriver: (() -> Void)?
+        onDelete: @escaping () -> Void
     ) {
         self.car = car
         self.isDailyDriver = isDailyDriver
         self.silhouetteType = silhouetteType
         self.onEdit = onEdit
         self.onDelete = onDelete
-        self.onToggleDailyDriver = onToggleDailyDriver
         _detailVM = StateObject(wrappedValue: CarDetailViewModel(car: car))
     }
 
@@ -255,19 +255,6 @@ struct GarageCarDetailView: View {
 
     private var actions: some View {
         VStack(spacing: 10) {
-            if let onToggleDailyDriver {
-                Button(action: onToggleDailyDriver) {
-                    Text(isDailyDriver ? "Remove as daily driver" : "Set as daily driver")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(GAC.textMain)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(GAC.raised)
-                        .cornerRadius(10)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(GAC.border, lineWidth: 1))
-                }
-            }
-
             Button(action: onEdit) {
                 Text("Edit")
                     .font(.subheadline.weight(.semibold))
@@ -331,6 +318,6 @@ struct GarageCarDetailView: View {
             imageURL: nil, createdAt: .now
         ),
         isDailyDriver: true,
-        onEdit: {}, onDelete: {}, onToggleDailyDriver: {}
+        onEdit: {}, onDelete: {}
     )
 }
