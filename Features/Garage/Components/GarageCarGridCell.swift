@@ -13,7 +13,7 @@ struct GarageCarGridCell: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             CarSilhouetteView(silhouetteType: silhouetteType, carColor: car.color ?? "")
-                .frame(maxWidth: .infinity, height: 44)
+                .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
 
             VStack(alignment: .leading, spacing: 3) {

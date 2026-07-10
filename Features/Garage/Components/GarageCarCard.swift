@@ -33,7 +33,7 @@ struct GarageCarCard: View {
             ZStack(alignment: .bottomTrailing) {
                 if let car {
                     CarSilhouetteView(silhouetteType: silhouetteType, carColor: car.color ?? "")
-                        .frame(maxWidth: .infinity, height: 80)
+                        .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
 
                     if !modifications.isEmpty {

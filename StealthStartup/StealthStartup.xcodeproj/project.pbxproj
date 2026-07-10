@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F20B322630014BAC00242366 /* Nuke in Frameworks */ = {isa = PBXBuildFile; productRef = 9BEC1FA39EFC1D7AA978BC0C /* Nuke */; };
+		F20B322730014BAC00242366 /* NukeUI in Frameworks */ = {isa = PBXBuildFile; productRef = 7F3E7FA39E574E7D00ECA35E /* NukeUI */; };
 		F212208F30005C92009EEBDE /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = F212208E30005C92009EEBDE /* GoogleSignIn */; };
 		F212209130005C92009EEBDE /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = F212209030005C92009EEBDE /* GoogleSignInSwift */; };
 		F2B2484B2FF1ADB700E49F4E /* contextFile in Resources */ = {isa = PBXBuildFile; fileRef = F2B248402FF1ADB700E49F4E /* contextFile */; };
@@ -119,6 +121,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F20B322730014BAC00242366 /* NukeUI in Frameworks */,
+				F20B322630014BAC00242366 /* Nuke in Frameworks */,
 				F212208F30005C92009EEBDE /* GoogleSignIn in Frameworks */,
 				F212209130005C92009EEBDE /* GoogleSignInSwift in Frameworks */,
 				F2F64D7A30005E26007C4E1D /* Storage in Frameworks */,
@@ -481,6 +485,14 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		2EA6EFE475C44B06A9F7B346 /* XCRemoteSwiftPackageReference "Nuke" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/kean/Nuke";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 12.8.0;
+			};
+		};
 		F212208D30005C92009EEBDE /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/google/GoogleSignIn-iOS";
@@ -497,17 +509,19 @@
 				minimumVersion = 2.5.1;
 			};
 		};
-		2EA6EFE475C44B06A9F7B346 /* XCRemoteSwiftPackageReference "Nuke" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/kean/Nuke";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 12.8.0;
-			};
-		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		7F3E7FA39E574E7D00ECA35E /* NukeUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2EA6EFE475C44B06A9F7B346 /* XCRemoteSwiftPackageReference "Nuke" */;
+			productName = NukeUI;
+		};
+		9BEC1FA39EFC1D7AA978BC0C /* Nuke */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2EA6EFE475C44B06A9F7B346 /* XCRemoteSwiftPackageReference "Nuke" */;
+			productName = Nuke;
+		};
 		F212208E30005C92009EEBDE /* GoogleSignIn */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = F212208D30005C92009EEBDE /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
@@ -547,16 +561,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = F212209230005CAA009EEBDE /* XCRemoteSwiftPackageReference "supabase-swift" */;
 			productName = Supabase;
-		};
-		9BEC1FA39EFC1D7AA978BC0C /* Nuke */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 2EA6EFE475C44B06A9F7B346 /* XCRemoteSwiftPackageReference "Nuke" */;
-			productName = Nuke;
-		};
-		7F3E7FA39E574E7D00ECA35E /* NukeUI */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 2EA6EFE475C44B06A9F7B346 /* XCRemoteSwiftPackageReference "Nuke" */;
-			productName = NukeUI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
