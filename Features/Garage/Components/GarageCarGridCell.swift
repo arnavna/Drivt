@@ -12,8 +12,13 @@ struct GarageCarGridCell: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // An explicit height (not left to size naturally) keeps every
+            // grid row a consistent height regardless of a given car's
+            // aspect ratio — a boxy off-road SUV and a low, long wagon
+            // silhouette would otherwise each claim a different natural
+            // height at the same width, making grid rows uneven.
             CarSilhouetteView(silhouetteType: silhouetteType)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, height: 84)
                 .padding(.vertical, 8)
 
             VStack(alignment: .leading, spacing: 3) {
