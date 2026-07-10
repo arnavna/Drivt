@@ -45,8 +45,12 @@ final class StartGameViewModel: ObservableObject {
         }
     }
 
+    /// Gates the single Create button in the consolidated flow — both the
+    /// config (title + win-condition target) and a chosen audience
+    /// (friends or a group) must be valid at once, since there's no
+    /// separate "Next" step to have already checked the former.
     var canCreate: Bool {
-        !selectedFriendIDs.isEmpty || selectedGroupID != nil
+        canProceedToInvite && (!selectedFriendIDs.isEmpty || selectedGroupID != nil)
     }
 
     var targetCarLabel: String? {

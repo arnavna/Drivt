@@ -279,4 +279,37 @@ struct GameService {
             .execute()
             .value
     }
+
+    /// Completed games the current user actually joined (same `joined`-only
+    /// filter as `fetchActiveGamesForCurrentUser`), newest-completed first.
+    /// The winner's profile is embedded via `winner:profiles!winner_user_id`
+    /// so the Past Games list can show a winner badge with no extra
+    /// per-row query — `winner` decodes to `nil` when `winnerUserID` is
+    /// `nil` (nobody scored before a timed game ended).
+    func fetchCompletedGamesForCurrentUser() async throws -> [PastGame] {
+        let userID = try await requireUserID()
+
+        struct ParticipantGameID: Decodable {
+            let gameID: UUID
+            enum CodingKeys: String, CodingKey { case gameID = "game_id" }
+        }
+        let participantRows: [ParticipantGameID] = try await supabase
+            .from("game_participants")
+            .select("game_id")
+            .eq("user_id", value: userID)
+            .eq("status", value: GameParticipantStatus.joined.rawValue)
+            .execute()
+            .value
+        let gameIDs = participantRows.map(\.gameID)
+        guard !gameIDs.isEmpty else { return [] }
+
+        return try await supabase
+            .from("games")
+            .select("id, title, completed_at, winner_user_id, winner:profiles!winner_user_id(display_name, username)")
+            .in("id", values: gameIDs)
+            .eq("status", value: GameStatus.completed.rawValue)
+            .order("completed_at", ascending: false)
+            .execute()
+            .value
+    }
 }

@@ -199,3 +199,36 @@ struct GameQualifyingSpot: Codable, Sendable, Equatable, Identifiable {
         case username
     }
 }
+
+/// A lighter row than the full `Game`, for the Games page's "Past Games"
+/// list — the winner's profile is joined in directly (via a PostgREST
+/// embed on `winner_user_id`) so the list can show a "so-and-so won"
+/// badge without an extra query per row. `winner` is `nil` both when
+/// nobody won (`winnerUserID == nil`, e.g. a time-based game nobody
+/// scored in) and, separately, if the profile join itself comes back
+/// empty — either way, the row just omits the badge.
+struct PastGame: Decodable, Identifiable, Sendable {
+    let id: UUID
+    let title: String
+    let completedAt: Date?
+    let winnerUserID: UUID?
+    let winner: WinnerProfile?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, winner
+        case completedAt  = "completed_at"
+        case winnerUserID = "winner_user_id"
+    }
+
+    struct WinnerProfile: Decodable, Sendable {
+        let displayName: String?
+        let username: String?
+
+        enum CodingKeys: String, CodingKey {
+            case displayName = "display_name"
+            case username
+        }
+
+        var label: String { displayName ?? username ?? "Someone" }
+    }
+}
