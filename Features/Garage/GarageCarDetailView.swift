@@ -186,8 +186,8 @@ struct GarageCarDetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             } else {
                 CarSilhouetteView(silhouetteType: silhouetteType)
-                    .frame(maxWidth: .infinity, maxHeight: 140)
-                    .padding(.horizontal, 20)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(20)
             }
         }
         .frame(height: 190)

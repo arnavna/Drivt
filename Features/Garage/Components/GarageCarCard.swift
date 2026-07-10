@@ -32,9 +32,16 @@ struct GarageCarCard: View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomTrailing) {
                 if let car {
+                    // maxHeight: .infinity (not a fixed height) so this
+                    // actually claims the ZStack's full available space —
+                    // a fixed height reported a smaller ideal size than the
+                    // card had room for, and the ZStack's `.bottomTrailing`
+                    // alignment (there for the mod-badge overlay below)
+                    // then drifted the undersized silhouette toward that
+                    // corner instead of centering it.
                     CarSilhouetteView(silhouetteType: silhouetteType)
-                        .frame(maxWidth: .infinity, height: 108)
-                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(12)
 
                     if !modifications.isEmpty {
                         ModificationBadgeRow(modifications: modifications)
