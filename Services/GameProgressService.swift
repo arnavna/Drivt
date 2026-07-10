@@ -198,7 +198,7 @@ struct GameProgressService {
         // participant is merely viewing it (lazy time-based completion),
         // and activities always attribute to the current session's user.
         if let winnerUserID, !updated.isEmpty, let myID = try? await requireUserID(), myID == winnerUserID {
-            try? await activityService.logGameWon()
+            try? await activityService.logGameWon(gameID: game.id)
         }
 
         return updated.first ?? game
