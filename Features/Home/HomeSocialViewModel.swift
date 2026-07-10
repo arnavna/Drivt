@@ -1,48 +1,47 @@
 import Foundation
-import Contacts
 import Realtime
 import Combine
 import Auth
 import Supabase
 
-// MARK: - Contact suggestion (local to Home's invite section)
-
-struct ContactSuggestion: Identifiable {
-    let id = UUID()
-    let givenName: String
-    let familyName: String
-    let phone: String?
-
-    var name: String {
-        [givenName, familyName].filter { !$0.isEmpty }.joined(separator: " ")
-    }
-
-    /// First letter of first + last name (e.g. "AG" for "Aadi Gupta"),
-    /// falling back to just the given-name initial if there's no last name.
-    var initials: String {
-        let first = givenName.prefix(1)
-        let last  = familyName.prefix(1)
-        return last.isEmpty ? first.uppercased() : "\(first)\(last)".uppercased()
-    }
-}
-
 // MARK: - ViewModel
 
-/// Drives the Home page's "Invite Friends" entry and "Friend Requests"
-/// banner. Owns suggested friends, device-contact fallback suggestions, and
-/// the incoming-request count, with a realtime subscription so the banner
-/// updates live when a request arrives.
+/// Drives the Home page's "Suggested Friends" carousel and "Friend Requests"
+/// banner. Owns suggested friends and the incoming-request count, with a
+/// realtime subscription so the banner updates live when a request arrives.
 @MainActor
 final class HomeSocialViewModel: ObservableObject {
     @Published var suggestedFriends: [Profile] = []
     @Published var incomingRequests: [IncomingRequest] = []
     @Published var pendingIDs: Set<UUID> = []
-    @Published var contactSuggestions: [ContactSuggestion] = []
-    @Published var contactsStatus: CNAuthorizationStatus = CNContactStore.authorizationStatus(for: .contacts)
     @Published var isLoading = false
     @Published var errorMessage: String?
 
     private let service = FriendService()
+
+    // MARK: - Suggested friend carousel mapping
+
+    /// Maps `suggestedFriends` profiles to the carousel's display model.
+    /// No mutual-friend count is stored yet, so the snippet falls back to
+    /// the username, or a generic label if that's also unset.
+    var suggestedFriendSuggestions: [SuggestedFriendSuggestion] {
+        suggestedFriends.map { profile in
+            SuggestedFriendSuggestion(
+                id: profile.id,
+                name: profile.displayName ?? profile.username ?? "Unknown",
+                avatarURL: profile.avatarURL.flatMap(URL.init(string:)),
+                contextSnippet: profile.username.map { "@\($0)" } ?? "New on Apex"
+            )
+        }
+    }
+
+    /// Looks up the full `Profile` behind a suggestion card and sends the
+    /// request — the carousel only knows the id, `sendFriendRequest(to:)`
+    /// needs the full profile.
+    func sendFriendRequest(toSuggestionID id: UUID) async {
+        guard let profile = suggestedFriends.first(where: { $0.id == id }) else { return }
+        await sendFriendRequest(to: profile)
+    }
 
     // MARK: - Invite link
 
@@ -116,11 +115,6 @@ final class HomeSocialViewModel: ObservableObject {
         } onError: { message in
             self.errorMessage = message
         }
-
-        guard !Task.isCancelled else { return }
-        if suggestedFriends.isEmpty {
-            await loadContactsIfPermitted()
-        }
     }
 
     // MARK: - Send request
@@ -132,23 +126,6 @@ final class HomeSocialViewModel: ObservableObject {
             try await service.sendFriendRequest(to: profile.id)
         } catch {
             pendingIDs.remove(profile.id)
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    // MARK: - Contacts
-
-    func requestContactsAccess() async {
-        do {
-            let granted = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Bool, Error>) in
-                CNContactStore().requestAccess(for: .contacts) { granted, error in
-                    if let error { cont.resume(throwing: error) }
-                    else { cont.resume(returning: granted) }
-                }
-            }
-            contactsStatus = CNContactStore.authorizationStatus(for: .contacts)
-            if granted { await loadContacts() }
-        } catch {
             errorMessage = error.localizedDescription
         }
     }
@@ -169,40 +146,5 @@ final class HomeSocialViewModel: ObservableObject {
 
         await channel.subscribe()
         requestsChannel = channel
-    }
-
-    // MARK: - Private helpers
-
-    private func loadContactsIfPermitted() async {
-        let status = CNContactStore.authorizationStatus(for: .contacts)
-        contactsStatus = status
-        if status == .authorized { await loadContacts() }
-    }
-
-    private func loadContacts() async {
-        let suggestions: [ContactSuggestion] = await Task.detached(priority: .userInitiated) {
-            let store = CNContactStore()
-            let keys = [
-                CNContactGivenNameKey,
-                CNContactFamilyNameKey,
-                CNContactPhoneNumbersKey
-            ] as [CNKeyDescriptor]
-            let request = CNContactFetchRequest(keysToFetch: keys)
-
-            var results: [ContactSuggestion] = []
-            try? store.enumerateContacts(with: request) { contact, _ in
-                guard !contact.givenName.isEmpty || !contact.familyName.isEmpty else { return }
-                let phone = contact.phoneNumbers.first?.value.stringValue
-                results.append(ContactSuggestion(givenName: contact.givenName, familyName: contact.familyName, phone: phone))
-            }
-            // Contacts with a phone number can be invited via SMS right away,
-            // so surface them first; alphabetical within each group.
-            return results.sorted {
-                if ($0.phone != nil) != ($1.phone != nil) { return $0.phone != nil }
-                return $0.name < $1.name
-            }
-        }.value
-
-        contactSuggestions = suggestions
     }
 }

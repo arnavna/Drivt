@@ -10,7 +10,6 @@ import Combine
 //
 
 import SwiftUI
-import Contacts
 
 struct HomeView: View {
     @StateObject private var viewModel = HomeViewModel()
@@ -19,6 +18,7 @@ struct HomeView: View {
     @State private var previewedUserID: UUID?
     @State private var showingRequests = false
     @State private var showSettings = false
+    @State private var showInviteShareSheet = false
 
     var body: some View {
         ZStack {
@@ -43,17 +43,11 @@ struct HomeView: View {
                         leaderboard: viewModel.activeGameLeaderboard
                     )
 
-                    InviteFriendsSection(
-                        viewModel:      social,
-                        friends:        social.suggestedFriends,
-                        pendingIDs:     social.pendingIDs,
-                        isLoading:      social.isLoading,
-                        contacts:       social.contactSuggestions,
-                        contactsStatus: social.contactsStatus,
-                        referrerID:     auth.currentUserID,
-                        onInvite:       { p in Task { await social.sendFriendRequest(to: p) } },
-                        onRequestContacts: { Task { await social.requestContactsAccess() } },
-                        onSelectProfile: { previewedUserID = $0 }
+                    SuggestedFriendsCarouselView(
+                        suggestions:     social.suggestedFriendSuggestions,
+                        pendingIDs:      social.pendingIDs,
+                        onAdd:           { suggestion in Task { await social.sendFriendRequest(toSuggestionID: suggestion.id) } },
+                        onInviteOthers:  { showInviteShareSheet = true }
                     )
 
                     Text("Friend activity")
@@ -97,6 +91,11 @@ struct HomeView: View {
         .sheet(isPresented: $showingRequests) {
             RequestsView()
                 .onDisappear { Task { await social.load() } }
+        }
+        .sheet(isPresented: $showInviteShareSheet) {
+            if let referrerID = auth.currentUserID {
+                ShareSheet(activityItems: [social.inviteMessage(referrerID: referrerID)])
+            }
         }
         .sheet(isPresented: $showSettings, onDismiss: {
             Task { await viewModel.refresh() }
@@ -211,190 +210,6 @@ private struct FriendRequestsBanner: View {
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
-    }
-}
-
-// MARK: - Invite Friends
-
-private extension Profile {
-    var label: String {
-        displayName ?? username ?? "Unknown"
-    }
-}
-
-private struct InviteFriendsSection: View {
-    @ObservedObject var viewModel: HomeSocialViewModel
-    let friends:           [Profile]
-    let pendingIDs:        Set<UUID>
-    let isLoading:         Bool
-    let contacts:          [ContactSuggestion]
-    let contactsStatus:    CNAuthorizationStatus
-    let referrerID:        UUID?
-    let onInvite:          (Profile) -> Void
-    let onRequestContacts: () -> Void
-    let onSelectProfile:   (UUID) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Invite Friends")
-                    .font(.system(.headline, weight: .semibold))
-                    .foregroundColor(AppColor.textMain)
-                Spacer()
-                if let referrerID {
-                    // Share the https link — it's the only form Messages/Mail
-                    // etc. render as tappable; apex:// alone wouldn't be.
-                    // Once Associated Domains + AASA are set up for real, this
-                    // same link opens the app directly as a universal link.
-                    // Routed through the ViewModel so this is byte-for-byte
-                    // the same link each ContactCard's iMessage invite uses.
-                    ShareLink(item: viewModel.inviteLink(referrerID: referrerID)) {
-                        Label("Invite", systemImage: "square.and.arrow.up")
-                            .font(.system(.subheadline, weight: .medium))
-                            .foregroundColor(AppColor.brakeOrange)
-                    }
-                }
-            }
-
-            if isLoading && friends.isEmpty && contacts.isEmpty {
-                HStack(spacing: 8) {
-                    ProgressView().tint(AppColor.textFaint)
-                    Text("Loading…")
-                        .font(.system(.caption))
-                        .foregroundColor(AppColor.textFaint)
-                }
-                .padding(.vertical, 8)
-
-            } else if !friends.isEmpty {
-                // App users who can receive an in-app friend request.
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(friends) { profile in
-                            FriendCard(
-                                profile:   profile,
-                                isPending: pendingIDs.contains(profile.id),
-                                onTapAvatar: { onSelectProfile(profile.id) },
-                                onInvite:  { onInvite(profile) }
-                            )
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-
-            } else if !contacts.isEmpty {
-                // Fall back to device contacts when no app suggestions exist.
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(contacts) { contact in
-                            ContactCard(contact: contact, viewModel: viewModel, referrerID: referrerID)
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-
-            } else if contactsStatus == .notDetermined {
-                // Haven't asked for contacts permission yet.
-                Button(action: onRequestContacts) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "person.crop.circle.badge.plus")
-                            .font(.system(.subheadline))
-                        Text("Find friends from contacts")
-                            .font(.system(.subheadline, weight: .medium))
-                    }
-                    .foregroundColor(AppColor.brakeOrange)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(AppColor.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.brakeOrange.opacity(0.3), lineWidth: 1))
-                }
-
-            } else {
-                Text("No suggestions right now.")
-                    .font(.system(.subheadline))
-                    .foregroundColor(AppColor.textFaint)
-                    .padding(.vertical, 8)
-            }
-        }
-    }
-}
-
-// MARK: - Friend Card (in-app user)
-
-private struct FriendCard: View {
-    let profile:     Profile
-    let isPending:   Bool
-    let onTapAvatar: () -> Void
-    let onInvite:    () -> Void
-
-    var body: some View {
-        VStack(spacing: 10) {
-            AvatarView(profile: profile, size: 52, onTap: onTapAvatar)
-
-            Text(profile.label)
-                .font(.system(.subheadline, weight: .medium))
-                .foregroundColor(AppColor.textMain)
-                .lineLimit(1)
-
-            Button(action: onInvite) {
-                Text(isPending ? "Pending" : "Invite")
-                    .font(.system(.caption, weight: .semibold))
-                    .foregroundColor(isPending ? AppColor.textMuted : .white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
-                    .background(isPending ? AppColor.raised : AppColor.brakeOrange)
-                    .clipShape(Capsule())
-            }
-            .disabled(isPending)
-        }
-        .padding(.vertical, 14)
-        .padding(.horizontal, 12)
-        .frame(width: 110)
-        .background(AppColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
-    }
-}
-
-// MARK: - Contact Card (device contact — share-sheet invite)
-
-private struct ContactCard: View {
-    let contact:    ContactSuggestion
-    let viewModel:  HomeSocialViewModel
-    let referrerID: UUID?
-
-    var body: some View {
-        VStack(spacing: 10) {
-            ZStack {
-                Circle().fill(AppColor.raised).frame(width: 52, height: 52)
-                Text(contact.initials)
-                    .font(.system(.title3, weight: .semibold))
-                    .foregroundColor(AppColor.textMuted)
-            }
-
-            Text(contact.name)
-                .font(.system(.subheadline, weight: .medium))
-                .foregroundColor(AppColor.textMain)
-                .lineLimit(1)
-
-            if let referrerID {
-                ShareLink(item: viewModel.inviteMessage(referrerID: referrerID)) {
-                    Text("Invite")
-                        .font(.system(.caption, weight: .semibold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 6)
-                        .background(AppColor.brakeOrange)
-                        .clipShape(Capsule())
-                }
-            }
-        }
-        .padding(.vertical, 14)
-        .padding(.horizontal, 12)
-        .frame(width: 110)
-        .background(AppColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
     }
 }
 
