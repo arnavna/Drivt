@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// Matches the `activity_type` enum in `activities`.
 /// New values (friend_accepted, game_won, game_progress) require

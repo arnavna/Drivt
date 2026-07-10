@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// Static enthusiast facts shown on a car's detail screen. Not persisted —
 /// looked up locally by make/model via `CarInfoService`. All fields

@@ -2,6 +2,7 @@ import SwiftUI
 import Supabase
 
 struct GamesView: View {
+    @EnvironmentObject private var router: AppRouter
     @StateObject private var viewModel = ChallengeViewModel()
     @StateObject private var gamesViewModel = GamesViewModel()
     @StateObject private var groupsViewModel = GroupsViewModel()
@@ -117,6 +118,17 @@ struct GamesView: View {
             async let gamesTask: () = gamesViewModel.load()
             async let groupsTask: () = groupsViewModel.load()
             _ = await (challengeTask, gamesTask, groupsTask)
+        }
+        .onChange(of: router.pendingGameID) { _, gameID in
+            guard let gameID else { return }
+            navigationPath.append(gameID)
+            router.pendingGameID = nil
+        }
+        .onAppear {
+            if let gameID = router.pendingGameID {
+                navigationPath.append(gameID)
+                router.pendingGameID = nil
+            }
         }
         .sheet(isPresented: $isShowingStartGame) {
             StartGameFlowView { game in
@@ -609,4 +621,5 @@ private struct GameInviteCard: View {
 
 #Preview {
     GamesView()
+        .environmentObject(AppRouter())
 }

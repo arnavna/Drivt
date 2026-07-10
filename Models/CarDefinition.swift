@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// A row in `car_definitions` — the catalog entry a spotted car maps to.
 /// Decoded from the `car_definitions_with_points` view (not the bare

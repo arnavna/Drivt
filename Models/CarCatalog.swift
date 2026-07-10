@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// Static option lists backing the make/color searchable pickers in the
 /// spot confirmation flow. Real manufacturers/colors only — never invented

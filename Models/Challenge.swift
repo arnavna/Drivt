@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 enum ChallengeType: String, Codable, Sendable {
     case carSpotting = "car_spotting"

@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// A row in `game_spot_entries` — an append-only record that a specific
 /// spot counted toward a specific game. One spot can have at most one row

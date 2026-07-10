@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// Matches `game_participants.status`. The creator is inserted directly as
 /// `.joined` (they're in from the moment the game exists); everyone else

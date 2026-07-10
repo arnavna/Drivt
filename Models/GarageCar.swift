@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// Matches the `car_type` enum in `cars` — one table holds both a user's
 /// own cars and their dream/favorite cars, distinguished by this field.

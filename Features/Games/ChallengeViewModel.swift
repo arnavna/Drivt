@@ -215,17 +215,6 @@ final class ChallengeViewModel: ObservableObject {
         )
     }
 
-    // MARK: - Computed for ChallengeCard (Home)
-
-    var asHomeChallenge: HomeChallenge? {
-        guard let challenge = activeChallenge else { return nil }
-        return HomeChallenge(
-            title: challenge.title,
-            progress: userProgress?.spotCount ?? 0,
-            total: challenge.effectiveGoal,
-            endsIn: challenge.timeLeftLabel
-        )
-    }
 }
 
 enum ChallengeError: LocalizedError {

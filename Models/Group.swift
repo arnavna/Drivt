@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 enum GroupMemberRole: String, Codable, Sendable {
     case owner

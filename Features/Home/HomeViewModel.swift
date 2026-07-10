@@ -6,7 +6,14 @@ import Supabase
 @MainActor
 final class HomeViewModel: ObservableObject {
     @Published var friendActivities: [ActivityItem] = []
-    @Published var homeChallenge: HomeChallenge?
+    /// The signed-in user's most recently created active Spot Race game, if
+    /// any — drives the Home game banner's Live state. `nil` means the
+    /// banner falls back to its Empty state (see `HomeGameBannerView`).
+    @Published private(set) var activeGame: Game?
+    /// Top rows of `activeGame`'s leaderboard, already mapped to the shape
+    /// `LeaderboardRow`/`LeaderboardCard` render — same mapping
+    /// `GamesViewModel.asLeaderboardEntries` uses for the Games tab.
+    @Published private(set) var activeGameLeaderboard: [LeaderboardEntry] = []
     /// The signed-in user's own profile — powers the header avatar. `nil`
     /// while loading or on a load failure (avatar falls back to a plain
     /// placeholder, never a fake name/initial).
@@ -20,9 +27,9 @@ final class HomeViewModel: ObservableObject {
     @Published var errorMessage: String?
 
     private let activityService  = ActivityService()
-    private let challengeService = ChallengeService()
     private let userService      = UserService()
     private let garageService    = GarageService()
+    private let gameService      = GameService()
 
     private var activitiesChannel: RealtimeChannelV2?
 
@@ -67,28 +74,36 @@ final class HomeViewModel: ObservableObject {
         defer { isLoading = false }
         await runCatchingCancellation {
             async let feedTask      = activityService.fetchHomeFeed()
-            async let challengeTask = challengeService.fetchActiveChallenge()
             async let profileTask   = userService.fetchProfile()
             // Best-effort — the daily-driver strip is secondary to the feed
             // itself, so a hiccup here shouldn't fail the whole Home load.
             async let carsTask: [GarageCar] = (try? await garageService.fetchCars()) ?? []
+            // Best-effort, same reasoning — the game banner falls back to
+            // its Empty state rather than failing the whole Home load.
+            async let gamesTask: [Game] = (try? await gameService.fetchActiveGamesForCurrentUser()) ?? []
 
-            let (entries, challenge, profile, cars) = try await (feedTask, challengeTask, profileTask, carsTask)
+            let (entries, profile, cars, games) = try await (feedTask, profileTask, carsTask, gamesTask)
             try Task.checkCancellation()
             friendActivities = entries.compactMap { toItem($0) }
             self.profile = profile
             dailyDriverCar = cars.first { $0.id == profile.dailyDriverCarID }
 
-            if let challenge {
-                let progress = try await challengeService.fetchUserProgress(for: challenge)
-                homeChallenge = HomeChallenge(
-                    title: challenge.title,
-                    progress: progress.spotCount,
-                    total: challenge.effectiveGoal,
-                    endsIn: challenge.timeLeftLabel
-                )
+            // Most recently created active game — same "featured" pick
+            // `GamesViewModel.featuredGame` uses (fetch is already newest-first).
+            activeGame = games.first
+            if let activeGame {
+                let leaderboard = (try? await gameService.fetchGameLeaderboard(gameID: activeGame.id)) ?? []
+                activeGameLeaderboard = leaderboard.enumerated().map { index, entry in
+                    LeaderboardEntry(
+                        rank: index + 1,
+                        name: entry.userID == profile.id ? "You" : entry.displayLabel,
+                        spots: entry.qualifyingSpotCount,
+                        isCurrentUser: entry.userID == profile.id,
+                        userID: entry.userID
+                    )
+                }
             } else {
-                homeChallenge = nil
+                activeGameLeaderboard = []
             }
             errorMessage = nil
         } onError: { message in

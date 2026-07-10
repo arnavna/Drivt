@@ -15,11 +15,9 @@ struct RootTabView: View {
     // query "my" data without re-reading the session themselves.
     @EnvironmentObject private var auth: AuthService
 
-    private enum Tab: Hashable {
-        case home, crew, camera, games, garage
-    }
-
-    @State private var selection: Tab = .home
+    // Shared across every tab so a view (e.g. Home) can switch tabs and
+    // deep-link into another tab's destination without owning its path.
+    @StateObject private var router = AppRouter()
 
     // One NavigationPath per tab, so each tab keeps its own push history.
     @State private var homePath = NavigationPath()
@@ -36,35 +34,36 @@ struct RootTabView: View {
         TabView(selection: selectionBinding) {
             NavigationStack(path: $homePath) { HomeView() }
                 .tabItem { Label("Home", systemImage: "house.fill") }
-                .tag(Tab.home)
+                .tag(AppRouter.Tab.home)
 
             NavigationStack(path: $crewPath) { CrewView() }
                 .tabItem { Label("Map", systemImage: "map.fill") }
-                .tag(Tab.crew)
+                .tag(AppRouter.Tab.crew)
 
             NavigationStack(path: $cameraPath) { CameraSpottingView() }
                 .tabItem { Label("Camera", systemImage: "camera.fill") }
-                .tag(Tab.camera)
+                .tag(AppRouter.Tab.camera)
 
             NavigationStack(path: $gamesPath) { GamesView() }
                 .tabItem { Label("Games", systemImage: "flag.checkered") }
-                .tag(Tab.games)
+                .tag(AppRouter.Tab.games)
 
             NavigationStack(path: $garagePath) { GarageView() }
                 .tabItem { Label("Garage", systemImage: "car.2.fill") }
-                .tag(Tab.garage)
+                .tag(AppRouter.Tab.garage)
         }
         .tint(AppColor.brakeOrange)
+        .environmentObject(router)
     }
 
     /// TabView calls this binding's setter even when the tapped tab is
     /// already selected, so re-tapping the active tab pops it to root
     /// instead of just no-op'ing.
-    private var selectionBinding: Binding<Tab> {
+    private var selectionBinding: Binding<AppRouter.Tab> {
         Binding(
-            get: { selection },
+            get: { router.selectedTab },
             set: { newValue in
-                if newValue == selection {
+                if newValue == router.selectedTab {
                     switch newValue {
                     case .home: homePath = NavigationPath()
                     case .crew: crewPath = NavigationPath()
@@ -73,7 +72,7 @@ struct RootTabView: View {
                     case .garage: garagePath = NavigationPath()
                     }
                 }
-                selection = newValue
+                router.selectedTab = newValue
             }
         )
     }
