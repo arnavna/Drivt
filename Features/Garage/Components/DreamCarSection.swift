@@ -115,9 +115,12 @@ private struct DreamCarCard: View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .bottomTrailing) {
                 if let car {
+                    // maxHeight: .infinity, same reasoning as GarageCarCard's
+                    // hero — a fixed height under-claimed space and let the
+                    // ZStack's .bottomTrailing alignment drift it off-center.
                     CarSilhouetteView(silhouetteType: silhouetteType)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(12)
 
                     if !modifications.isEmpty {
                         ModificationBadgeRow(modifications: modifications)
