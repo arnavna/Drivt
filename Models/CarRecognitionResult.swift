@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// A single alternate guess, returned when the top identification is uncertain.
 struct CarRecognitionAlternative: Codable, Sendable, Equatable {

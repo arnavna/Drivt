@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// Matches the `notification_type` enum added by
 /// `garage_spotting_migration.sql`. Only one case for now.

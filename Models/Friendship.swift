@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 /// Matches the `friendship_status` enum in `friendships`.
 enum FriendshipStatus: String, Codable, Sendable {

@@ -10,19 +10,6 @@ import Combine
 
 import Foundation
 
-/// Small status card on Home (progress toward the active challenge).
-struct HomeChallenge {
-    let title: String
-    let progress: Int
-    let total: Int
-    let endsIn: String
-
-    var fraction: Double {
-        guard total > 0 else { return 0 }
-        return Double(progress) / Double(total)
-    }
-}
-
 /// Kind of friend activity in the feed.
 enum ActivityKind {
     case spot    // spotted a car (teal)
@@ -92,13 +79,6 @@ struct ActivityCarRef: Identifiable, Hashable {
 /// rendered in production. The daily-driver strip and friend-activity feed
 /// are both backed by real data in `HomeViewModel`.
 enum HomeSampleData {
-    static let challenge = HomeChallenge(
-        title: "Car Spotting",
-        progress: 10,
-        total: 15,
-        endsIn: "5h 12m"
-    )
-
     static let activity: [ActivityItem] = [
         ActivityItem(person: "Rohan", kind: .spot,
                      action: "spotted a Civic Si", place: "Georgia Ave", timeAgo: "12m"),

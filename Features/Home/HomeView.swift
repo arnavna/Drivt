@@ -38,9 +38,10 @@ struct HomeView: View {
                     if let dailyDriverCar = viewModel.dailyDriverCar {
                         CurrentCarStrip(car: dailyDriverCar)
                     }
-                    if let homeChallenge = viewModel.homeChallenge {
-                        ChallengeCard(challenge: homeChallenge)
-                    }
+                    HomeGameBannerView(
+                        game: viewModel.activeGame,
+                        leaderboard: viewModel.activeGameLeaderboard
+                    )
 
                     InviteFriendsSection(
                         viewModel:      social,
@@ -383,5 +384,6 @@ private struct ContactCard: View {
 
 #Preview {
     HomeView()
+        .environmentObject(AppRouter())
         .preferredColorScheme(.dark)
 }
