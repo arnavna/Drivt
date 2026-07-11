@@ -28,24 +28,26 @@ enum ActivityItem: Identifiable {
 }
 
 /// A friend spotting a car in the wild — the feed's star post type. Backed
-/// by a `car_spotted` activity joined to its `car_spots` row.
+/// by a `car_spotted` activity joined to its full `car_spots` row, so
+/// tapping the card can push straight into `CarDetailView` with no second
+/// fetch (see `ActivityService.fetchHomeFeed`'s `spot:car_spots(...)` join).
 struct SpotActivity: Identifiable {
     /// The `activities` row id.
     let id: UUID
-    /// The `car_spots` row id — keys into `SpotLikeService`'s
-    /// `spot_likes` summaries for the card's heart button.
-    let spotID: UUID
+    /// `spot.locationLabel` is already privacy-scrubbed to match the card's
+    /// gating (nil unless the actor opted in via Settings → Activity
+    /// location) — see `HomeViewModel.toItem`. Never re-derive location
+    /// from this without re-checking that gate.
+    let spot: Spot
     let actorID: UUID
     let personName: String
     let avatarURL: String?
-    let make: String
-    let model: String
-    let imageURL: String?
-    let note: String?
-    let place: String
     let timeAgo: String
 
-    var displayTitle: String { "\(make) \(model)" }
+    /// `car_spots.id` — keys into `SpotLikeService`'s `spot_likes`
+    /// summaries for the card's heart button.
+    var spotID: UUID { spot.id }
+    var displayTitle: String { spot.displayTitle }
 }
 
 /// A friend winning a game, with the other participants who played it —
@@ -74,14 +76,22 @@ struct PersonRef: Identifiable, Hashable {
 enum HomeSampleData {
     static let activity: [ActivityItem] = [
         .spot(SpotActivity(
-            id: UUID(), spotID: UUID(), actorID: UUID(), personName: "Rohan", avatarURL: nil,
-            make: "Honda", model: "Civic Si", imageURL: nil, note: "Clean fitment on this one",
-            place: "Georgia Ave", timeAgo: "12m"
+            id: UUID(),
+            spot: Spot(
+                id: UUID(), spotterID: UUID(), make: "Honda", model: "Civic Si",
+                imageURL: nil, locationLabel: "Georgia Ave", note: "Clean fitment on this one",
+                spottedAt: .now
+            ),
+            actorID: UUID(), personName: "Rohan", avatarURL: nil, timeAgo: "12m"
         )),
         .spot(SpotActivity(
-            id: UUID(), spotID: UUID(), actorID: UUID(), personName: "Declan", avatarURL: nil,
-            make: "Porsche", model: "GT3", imageURL: nil, note: nil,
-            place: "Downtown Silver Spring", timeAgo: "3h"
+            id: UUID(),
+            spot: Spot(
+                id: UUID(), spotterID: UUID(), make: "Porsche", model: "GT3",
+                imageURL: nil, locationLabel: "Downtown Silver Spring", note: nil,
+                spottedAt: .now
+            ),
+            actorID: UUID(), personName: "Declan", avatarURL: nil, timeAgo: "3h"
         )),
         .gameWin(GameWinActivity(
             id: UUID(),

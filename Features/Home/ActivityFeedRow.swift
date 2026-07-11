@@ -8,8 +8,6 @@
 //
 
 import SwiftUI
-import NukeUI
-import Nuke
 
 struct ActivityFeedRow: View {
     let item: ActivityItem
@@ -23,153 +21,11 @@ struct ActivityFeedRow: View {
     var body: some View {
         switch item {
         case .spot(let spot):
-            SpotActivityCard(spot: spot, likeCount: likeCount, isLiked: isLiked,
-                              onToggleLike: onToggleLike, onTapPerson: onTapPerson)
+            ActivityCarSpotCard(spot: spot, likeCount: likeCount, isLiked: isLiked,
+                                 onToggleLike: onToggleLike, onTapPerson: onTapPerson)
         case .gameWin(let win):
             GameWinActivityCard(win: win, onTapPerson: onTapPerson)
         }
-    }
-}
-
-// MARK: - Car spot card
-
-/// Large, media-forward card — the feed's star post type. Big photo,
-/// avatar/name + timestamp overlay up top, make/model + note overlay at
-/// the bottom, heart button bottom-trailing.
-private struct SpotActivityCard: View {
-    let spot: SpotActivity
-    let likeCount: Int
-    let isLiked: Bool
-    let onToggleLike: (() -> Void)?
-    let onTapPerson: ((UUID) -> Void)?
-
-    private let cardHeight: CGFloat = 320
-
-    var body: some View {
-        // No detail screen exists for a spot yet (unlike the old
-        // garage/dream-car activity rows) — the card itself is the star of
-        // the feed, so it's not wrapped in a NavigationLink. Tapping the
-        // avatar/name still opens that friend's profile via `onTapPerson`.
-        ZStack(alignment: .bottom) {
-            photo
-
-            LinearGradient(
-                colors: [.clear, .clear, .black.opacity(0.75)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-
-            topOverlay
-                .frame(maxHeight: .infinity, alignment: .top)
-
-            bottomOverlay
-        }
-        .frame(height: cardHeight)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(AppColor.border, lineWidth: 1))
-    }
-
-    @ViewBuilder
-    private var photo: some View {
-        ZStack {
-            AppColor.raised
-            if let urlString = spot.imageURL, let url = URL(string: urlString) {
-                LazyImage(url: url) { state in
-                    if let image = state.image {
-                        image.resizable().scaledToFill()
-                    } else {
-                        Car2DSilhouette(type: .infer(make: spot.make, model: spot.model), tint: AppColor.textFaint)
-                            .padding(48)
-                    }
-                }
-                // Sized to the card's actual on-screen footprint at 3x —
-                // one resize spec means every appearance of this same URL
-                // (feed re-renders, pull-to-refresh, realtime updates)
-                // resolves to the same Nuke cache key instead of re-decoding
-                // or re-downloading, and Nuke's default pipeline honors the
-                // response's Cache-Control headers from Supabase Storage's
-                // CDN, so a re-appear within the object's max-age is a
-                // disk-cache hit rather than a network egress.
-                .processors([ImageProcessors.Resize(size: CGSize(width: 600, height: 900))])
-                .animation(.easeInOut(duration: 0.25))
-            } else {
-                Car2DSilhouette(type: .infer(make: spot.make, model: spot.model), tint: AppColor.textFaint)
-                    .padding(48)
-            }
-        }
-    }
-
-    private var topOverlay: some View {
-        HStack(spacing: 8) {
-            AvatarView(
-                displayName: spot.personName,
-                username: nil,
-                avatarURL: spot.avatarURL,
-                size: 30,
-                onTap: { onTapPerson?(spot.actorID) }
-            )
-            Button {
-                onTapPerson?(spot.actorID)
-            } label: {
-                Text(spot.personName)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(.white)
-            }
-            .buttonStyle(.plain)
-
-            Spacer(minLength: 0)
-
-            Text(spot.timeAgo)
-                .font(.caption.weight(.medium))
-                .foregroundColor(.white.opacity(0.85))
-        }
-        .padding(12)
-    }
-
-    private var bottomOverlay: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(spot.displayTitle)
-                    .font(.title3.weight(.bold))
-                    .foregroundColor(.white)
-                if !spot.place.isEmpty {
-                    Text("· \(spot.place)")
-                        .font(.caption.weight(.medium))
-                        .foregroundColor(.white.opacity(0.75))
-                }
-                Spacer(minLength: 8)
-                if let onToggleLike {
-                    likeButton(action: onToggleLike)
-                }
-            }
-            if let note = spot.note, !note.isEmpty {
-                Text(note)
-                    .font(.subheadline)
-                    .foregroundColor(.white.opacity(0.9))
-                    .lineLimit(2)
-            }
-        }
-        .padding(14)
-    }
-
-    private func likeButton(action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: isLiked ? "heart.fill" : "heart")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(isLiked ? AppColor.brakeOrange : .white)
-                if likeCount > 0 {
-                    Text("\(likeCount)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(.white)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color.black.opacity(0.4))
-            .clipShape(Capsule())
-        }
-        .buttonStyle(.plain)
     }
 }
 

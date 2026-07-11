@@ -13,7 +13,7 @@ struct ActivityFeedEntry: Codable, Identifiable, Sendable {
     let createdAt: Date
     let actor: ActorSummary?
     let car: CarSummary?
-    let spot: SpotSummary?
+    let spot: Spot?
     let drive: DriveSummary?
     let modification: ModificationSummary?
     let game: GameSummary?
@@ -59,20 +59,6 @@ struct ActivityFeedEntry: Codable, Identifiable, Sendable {
         var display: String {
             if let year { return "\(year) \(make) \(model)" }
             return "\(make) \(model)"
-        }
-    }
-
-    struct SpotSummary: Codable, Sendable {
-        let id: UUID
-        let make: String
-        let model: String
-        let imageURL: String?
-        let note: String?
-        let locationLabel: String?
-        enum CodingKeys: String, CodingKey {
-            case id, make, model, note
-            case imageURL      = "image_url"
-            case locationLabel = "location_label"
         }
     }
 
@@ -215,16 +201,20 @@ struct ActivityService {
 
     // MARK: - Read (called by HomeViewModel)
 
-    /// Fetches the signed-in user's home feed: their own activities plus
-    /// activities from accepted friends, newest first, limited to 50 rows.
-    /// Uses PostgREST embedded joins to pull related profile/car/spot/game
-    /// (with participants) in a single round-trip.
+    /// Fetches friends-only Home feed activity, newest first, limited to 50
+    /// rows. Uses PostgREST embedded joins to pull related profile/car/spot/
+    /// game (with participants) in a single round-trip.
     ///
     /// Restricted server-side to the two post types the redesigned Home
     /// feed actually renders (`car_spotted`, `game_won`) — everything else
     /// (car_added, drive_logged, friend_accepted, game_progress,
     /// modification_added) is filtered out in the query itself, not
     /// client-side, so we never pay egress for rows we'd just discard.
+    ///
+    /// Deliberately excludes the signed-in user's own activities — this is
+    /// a *friend* activity feed, so `actorIDs` below is friends only (no
+    /// `+ [me]`, unlike `fetchMapActivities`, which still needs the user's
+    /// own spots for their own map pins).
     func fetchHomeFeed() async throws -> [ActivityFeedEntry] {
         let me = try await requireUserID()
 
@@ -247,7 +237,12 @@ struct ActivityService {
 
         let (sent, received) = try await (sentRows, receivedRows)
         let friendIDs = sent.map(\.addresseeID) + received.map(\.requesterID)
-        let actorIDs  = (friendIDs + [me]).map { $0.uuidString.lowercased() }
+        let actorIDs  = friendIDs.map { $0.uuidString.lowercased() }
+
+        // No friends yet → skip the query entirely rather than sending
+        // `.in("actor_id", values: [])`, which PostgREST would otherwise
+        // have to evaluate against every row just to match nothing.
+        guard !actorIDs.isEmpty else { return [] }
 
         // Single query: activity rows + related data via PostgREST joins.
         // The `actor:profiles(...)` alias works because actor_id is the only
@@ -258,7 +253,7 @@ struct ActivityService {
                 id, actor_id, type, created_at,
                 actor:profiles(display_name, username, avatar_url, activity_location_enabled),
                 car:cars(id, make, model, year, color, nickname, image_url, car_type),
-                spot:car_spots(id, make, model, image_url, note, location_label),
+                spot:car_spots(id, spotter_id, make, model, year, color, trim, image_url, location_label, note, spotted_at),
                 drive:drives(distance_miles),
                 modification:car_modifications(type, car:cars(id, make, model, year, color, nickname, image_url, car_type)),
                 game:games(id, participants:game_participants(user_id, status, profile:profiles!user_id(display_name, username, avatar_url)))

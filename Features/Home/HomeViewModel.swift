@@ -177,21 +177,22 @@ final class HomeViewModel: ObservableObject {
 
         switch entry.type {
         case .carSpotted:
-            guard let spot = entry.spot else { return nil }
+            guard var spot = entry.spot else { return nil }
             // Only show the (already-vague, never-exact) location if the
-            // actor has opted in via Settings → Activity location.
+            // actor has opted in via Settings → Activity location — scrub
+            // it out of the joined Spot itself so nothing downstream (the
+            // card, or a tap into CarDetailView) can leak it by accident.
+            // `latitude`/`longitude` were never selected by the query in
+            // the first place (see fetchHomeFeed), so they're already nil
+            // regardless of this flag.
             let showsLocation = entry.actor?.activityLocationEnabled == true
+            if !showsLocation { spot.locationLabel = nil }
             return .spot(SpotActivity(
                 id: entry.id,
-                spotID: spot.id,
+                spot: spot,
                 actorID: entry.actorID,
                 personName: name,
                 avatarURL: avatarURL,
-                make: spot.make,
-                model: spot.model,
-                imageURL: spot.imageURL,
-                note: spot.note,
-                place: showsLocation ? (spot.locationLabel ?? "nearby") : "",
                 timeAgo: time
             ))
         case .gameWon:
