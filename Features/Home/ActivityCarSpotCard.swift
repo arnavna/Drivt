@@ -30,9 +30,11 @@ struct ActivityCarSpotCard: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             captionRow
-            photo
-                .onTapGesture { showFullPhoto = true }
-            noteText
+            HStack(alignment: .top, spacing: 12) {
+                thumbnail
+                    .onTapGesture { showFullPhoto = true }
+                noteText
+            }
             footer
         }
         .padding(14)
@@ -47,34 +49,33 @@ struct ActivityCarSpotCard: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .top, spacing: 10) {
             avatar
 
-            HStack(spacing: 4) {
-                Button {
-                    onTapPerson?(spot.actorID)
-                } label: {
-                    Text(spot.personName)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundColor(AppColor.textMain)
-                }
-                .buttonStyle(.plain)
+            // One wrapping Text rather than separate name/action/model
+            // pieces in an HStack — an HStack never wraps regardless of
+            // lineLimit, so a long name ("Stealth Startup") or model would
+            // just get clipped at the trailing edge. This lets the whole
+            // phrase flow across up to two lines instead. The name isn't
+            // its own tap target here (the avatar already opens the
+            // profile) so concatenation doesn't need a per-segment tap
+            // like the game-win card's FlowLayout does.
+            (
+                Text(spot.personName).font(.subheadline.weight(.bold)).foregroundColor(AppColor.textMain)
+                + Text(" spotted a ").font(.subheadline).foregroundColor(AppColor.textMuted)
+                + Text(spot.displayTitle).font(.subheadline.weight(.bold)).foregroundColor(AppColor.brakeOrange)
+            )
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
 
-                Text("spotted a")
-                    .font(.subheadline)
-                    .foregroundColor(AppColor.textMuted)
+            Spacer(minLength: 8)
 
-                Text(spot.displayTitle)
-                    .font(.subheadline.weight(.bold))
-                    .foregroundColor(AppColor.brakeOrange)
-                    .lineLimit(1)
+            Button(action: {}) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(AppColor.textFaint)
             }
-
-            Spacer(minLength: 0)
-
-            Image(systemName: "ellipsis")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(AppColor.textFaint)
+            .buttonStyle(.plain)
         }
     }
 
@@ -132,38 +133,46 @@ struct ActivityCarSpotCard: View {
         .foregroundColor(AppColor.textFaint)
     }
 
-    // MARK: - Photo
+    // MARK: - Thumbnail
 
+    private let thumbnailSide: CGFloat = 76
+
+    /// Small square thumbnail (Beli-style row layout) rather than a
+    /// full-width hero photo — the feed is a list of spots, not a single
+    /// photo per screen, so a big image per row was overkill both visually
+    /// and for egress.
     @ViewBuilder
-    private var photo: some View {
+    private var thumbnail: some View {
         ZStack {
-            if let urlString = spot.spot.imageURL, let url = URL(string: urlString) {
+            if let urlString = spot.spot.imageURL,
+               let url = URL(string: urlString)?.supabaseThumbnail(width: 160, height: 160) {
                 LazyImage(url: url) { state in
                     if let image = state.image {
                         image.resizable().scaledToFill()
                     } else {
-                        SpotPhotoPlaceholder(caption: "SPOTTED PHOTO")
+                        SpotPhotoPlaceholder(caption: "SPOT", uppercased: true)
                     }
                 }
-                // Sized to the card's actual on-screen footprint at ~2x —
-                // one resize spec means every appearance of this same URL
-                // (feed re-renders, pull-to-refresh, realtime updates)
-                // resolves to the same Nuke cache key instead of re-decoding
-                // or re-downloading, and Nuke's default pipeline honors the
-                // response's Cache-Control headers from Supabase Storage's
-                // CDN, so a re-appear within the object's max-age is a
-                // disk-cache hit rather than a network egress.
-                .processors([ImageProcessors.Resize(size: CGSize(width: 700, height: 700))])
+                // The URL itself now points at Supabase Storage's
+                // `render/image` endpoint with width/height/quality params
+                // (see `URL.supabaseThumbnail`), so the CDN sends an
+                // already-downsized file — this cuts egress at the network
+                // layer, unlike an `ImageProcessors.Resize` alone, which
+                // only shrinks the image *after* the full-resolution bytes
+                // have already been downloaded. The resize processor here
+                // just matches the decode target to the thumbnail's actual
+                // on-screen size (2x of 76pt) so nothing is decoded larger
+                // than it's ever displayed.
+                .processors([ImageProcessors.Resize(size: CGSize(width: thumbnailSide * 2, height: thumbnailSide * 2))])
                 .animation(.easeInOut(duration: 0.25))
             } else {
-                SpotPhotoPlaceholder(caption: "SPOTTED PHOTO")
+                SpotPhotoPlaceholder(caption: "SPOT", uppercased: true)
             }
         }
-        .frame(height: 320)
-        .frame(maxWidth: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(AppColor.border, lineWidth: 1))
-        .contentShape(RoundedRectangle(cornerRadius: 16))
+        .frame(width: thumbnailSide, height: thumbnailSide)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
+        .contentShape(RoundedRectangle(cornerRadius: 12))
     }
 
     // MARK: - Note
@@ -172,13 +181,15 @@ struct ActivityCarSpotCard: View {
     /// closest existing field (optional, spotter-authored), so it fills
     /// this slot; falls back to a placeholder so the caption line's
     /// typography stays visually anchored even when the spotter didn't
-    /// write one.
+    /// write one. Wraps (no truncation) up to two lines, matching the
+    /// header's wrapping behavior rather than clipping with an ellipsis.
     private var noteText: some View {
         Text(spot.spot.note?.isEmpty == false ? spot.spot.note! : "No notes added for this spot.")
             .font(.subheadline)
             .italic(spot.spot.note?.isEmpty != false)
             .foregroundColor(spot.spot.note?.isEmpty == false ? AppColor.textMuted : AppColor.textFaint)
             .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - Footer
@@ -214,60 +225,84 @@ struct ActivityCarSpotCard: View {
 
 // MARK: - Full-screen photo viewer
 
-/// The "detailed spot view" opened by tapping the card's photo — a plain
-/// full-bleed photo with a bottom identity bar and a close button, not
-/// Garage's `CarDetailView` info page (that one has make/model/location
-/// sections; this is a quick-look, matching the redesign's second screen).
+/// The "detailed spot view" opened by tapping the card's thumbnail — the
+/// full-resolution photo centered on screen with its caption directly
+/// underneath, a top-right close button, and a tap-anywhere-outside-the-
+/// photo-to-dismiss background. Not Garage's `CarDetailView` info page
+/// (that one has make/model/location sections; this is a quick-look).
 struct ActivitySpotPhotoViewer: View {
     let spot: SpotActivity
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack {
+            // Tapping anywhere on the black background dismisses; `photo`
+            // below adds its own no-op tap gesture so a tap that lands on
+            // the photo itself doesn't fall through to this one.
             Color.black.ignoresSafeArea()
-            photo.ignoresSafeArea()
-            bottomBar
+                .onTapGesture { dismiss() }
+
+            VStack(spacing: 14) {
+                Spacer(minLength: 0)
+
+                photo
+                    .onTapGesture {}
+
+                captionText
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+
+                Spacer(minLength: 0)
+            }
+
+            closeButton
         }
         .statusBarHidden()
     }
 
     @ViewBuilder
     private var photo: some View {
-        if let urlString = spot.spot.imageURL, let url = URL(string: urlString) {
-            LazyImage(url: url) { state in
-                if let image = state.image {
-                    image.resizable().scaledToFit()
-                } else {
-                    SpotPhotoPlaceholder(caption: "full spotted photo", uppercased: false)
+        ZStack {
+            if let urlString = spot.spot.imageURL, let url = URL(string: urlString) {
+                LazyImage(url: url) { state in
+                    if let image = state.image {
+                        image.resizable().scaledToFit()
+                    } else {
+                        SpotPhotoPlaceholder(caption: "full spotted photo", uppercased: false)
+                    }
                 }
+                .animation(.easeInOut(duration: 0.25))
+            } else {
+                SpotPhotoPlaceholder(caption: "full spotted photo", uppercased: false)
             }
-            .animation(.easeInOut(duration: 0.25))
-        } else {
-            SpotPhotoPlaceholder(caption: "full spotted photo", uppercased: false)
         }
+        .frame(height: 420)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .clipShape(RoundedRectangle(cornerRadius: 20))
     }
 
-    private var bottomBar: some View {
-        HStack(spacing: 12) {
-            captionText
-                .lineLimit(2)
-
-            Spacer(minLength: 8)
-
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(.white)
-                    .frame(width: 30, height: 30)
-                    .background(Color.white.opacity(0.15))
-                    .clipShape(Circle())
+    private var closeButton: some View {
+        VStack {
+            HStack {
+                Spacer()
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(width: 30, height: 30)
+                        .background(Color.white.opacity(0.15))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
+            Spacer()
         }
-        .padding(16)
-        .background(Color.black.opacity(0.85))
+        .padding(.top, 12)
+        .padding(.trailing, 16)
     }
 
     private var captionText: Text {
@@ -278,6 +313,41 @@ struct ActivitySpotPhotoViewer: View {
             text = text + Text(" in \(place)").font(.subheadline).foregroundColor(.white.opacity(0.7))
         }
         return text
+    }
+}
+
+// MARK: - Supabase Storage thumbnail transform
+
+private extension URL {
+    /// Rewrites a Supabase Storage public object URL into its `render/image`
+    /// counterpart with `width`/`height`/`resize`/`quality` query params, so
+    /// the CDN serves an already-downsized file instead of the full-res
+    /// upload. This is what actually cuts *network* egress for the feed's
+    /// thumbnail — `ImageProcessors.Resize` alone only shrinks the image
+    /// client-side *after* the full-resolution bytes have already been
+    /// downloaded, so it saves decode/memory cost but not bandwidth.
+    ///
+    /// Requires Supabase Storage's Image Transformation to be enabled on
+    /// the project (a paid add-on, not something verifiable from this
+    /// session — no Supabase MCP connection here). If it isn't enabled,
+    /// the `render/image` request fails and `LazyImage` falls back to
+    /// `SpotPhotoPlaceholder` exactly like any other failed load, so this
+    /// degrades gracefully rather than breaking the feed — but the
+    /// thumbnail won't actually show a photo until it's turned on.
+    ///
+    /// Falls back to the original URL untouched if it doesn't match
+    /// Supabase's `/storage/v1/object/public/...` shape.
+    func supabaseThumbnail(width: Int, height: Int, quality: Int = 65) -> URL {
+        guard let range = absoluteString.range(of: "/storage/v1/object/public/") else { return self }
+        let transformed = absoluteString.replacingCharacters(in: range, with: "/storage/v1/render/image/public/")
+        guard var components = URLComponents(string: transformed) else { return self }
+        components.queryItems = [
+            URLQueryItem(name: "width", value: String(width)),
+            URLQueryItem(name: "height", value: String(height)),
+            URLQueryItem(name: "resize", value: "cover"),
+            URLQueryItem(name: "quality", value: String(quality))
+        ]
+        return components.url ?? self
     }
 }
 
