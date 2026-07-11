@@ -3,18 +3,47 @@ import SwiftUI
 // MARK: - Local theme colors
 
 enum GC {
-    static let bg       = Color(hex: "0D0C0A")
+    // Screen background — exact match to "Games Screen"/"New Game" reference.
+    static let bg       = Color(hex: "0A0A0C")
     static let surface  = Color(hex: "18140F")
     static let raised   = Color(hex: "211B14")
     static let border   = Color(hex: "33281E")
-    static let orange   = Color(hex: "FF5538")
-    static let textMain = Color(hex: "F7F2EA")
+
+    // Two-tone accent, per the reference: `orange` is for fills (buttons,
+    // live dot, radio dots), `orangeText` is a lighter shade used only for
+    // on-dark accent *text* (LIVE label, "View full leaderboard", winner
+    // pill, "Create New Group"/"Invite Friends" copy). Using one shade for
+    // both, like the old palette did, is visibly flatter than the reference.
+    static let orange     = Color(hex: "FF5B3C")
+    static let orangeText = Color(hex: "FF7955")
+
+    static let textMain = Color(hex: "F6F3EF")
     static let textMuted = Color(hex: "A69A8D")
     static let textFaint = Color(hex: "6F665E")
     static let amber    = Color(hex: "FFB84D")
-    static let teal     = Color(hex: "18BFA3")
+    static let teal     = Color(hex: "2DD9C4")
     static let blue     = Color(hex: "4A8DFF")
     static let green    = Color(hex: "4CC96F")
+
+    // Rank-1 leaderboard badge — gold, distinct from every other accent.
+    static let gold     = Color(hex: "FFC94A")
+    static let goldText = Color(hex: "3A2200")
+
+    /// On-dark text at a given reference opacity — the reference expresses
+    /// nearly all secondary/tertiary text as one base color
+    /// (rgba(245,241,236,·)) at different alphas rather than discrete named
+    /// colors. Pass the exact alpha from the spec (e.g. 0.4, 0.45, 0.85)
+    /// instead of picking the nearest named swatch.
+    static func textOnDark(_ opacity: Double) -> Color {
+        Color(hex: "F5F1EC").opacity(opacity)
+    }
+
+    /// Translucent white card/border overlay at a given reference opacity —
+    /// same rationale as `textOnDark`, for the 0.035–0.14 surface/border
+    /// values used throughout instead of the old fixed `surface`/`raised`.
+    static func overlay(_ opacity: Double) -> Color {
+        Color.white.opacity(opacity)
+    }
 }
 
 extension Color {

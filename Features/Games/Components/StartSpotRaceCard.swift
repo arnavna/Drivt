@@ -1,57 +1,73 @@
 import SwiftUI
 
-/// Big hero card shown when the signed-in user has no active Spot Race
-/// game — the primary "start one" entry point, matching the reference
-/// design. `onStart` opens the real game-creation flow
-/// (`StartGameFlowView`); nothing here is mock data, it's just a static
-/// promo card for a real action.
+/// "Start a Spot Race" hero, shown when the signed-in user has no active
+/// game — matches the corresponding block in `Games Screen.dc.html`
+/// exactly (gradient card, blurred orange glow, gradient icon square).
+/// `onStart` opens the real game-creation flow; nothing here is mock
+/// data, it's a static promo card for a real action.
 struct StartSpotRaceCard: View {
     var onStart: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 0) {
             ZStack {
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(GC.orange)
-                    .frame(width: 44, height: 44)
+                LinearGradient(
+                    colors: [GC.orange, Color(hex: "B5372B")],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                )
                 Image(systemName: "flag.fill")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(GC.bg)
+                    .foregroundColor(.white)
             }
+            .frame(width: 46, height: 46)
+            .cornerRadius(14)
+            .padding(.bottom, 16)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Start a Spot Race")
-                    .font(.title3.bold())
-                    .foregroundColor(GC.textMain)
-                Text("Race friends to points or a specific car. First one there wins!")
-                    .font(.subheadline)
-                    .foregroundColor(GC.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text("Start a Spot Race")
+                .font(.system(size: 24, weight: .heavy))
+                .foregroundColor(GC.textMain)
+
+            Text("Race friends to points or a specific car. First one there wins!")
+                .font(.system(size: 14))
+                .foregroundColor(GC.textOnDark(0.6))
+                .padding(.top, 6)
+                .fixedSize(horizontal: false, vertical: true)
 
             Button(action: onStart) {
-                HStack {
+                HStack(spacing: 8) {
                     Text("Start a Game")
-                        .font(.subheadline.weight(.semibold))
-                    Spacer()
+                        .font(.system(size: 16, weight: .heavy))
                     Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
+                        .font(.system(size: 13, weight: .bold))
                 }
-                .foregroundColor(GC.bg)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
                 .background(GC.orange)
-                .cornerRadius(12)
+                .cornerRadius(16)
             }
             .buttonStyle(.plain)
+            .padding(.top, 20)
         }
-        .padding(18)
-        .background(GC.raised)
-        .cornerRadius(14)
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(GC.border, lineWidth: 1)
+        .padding(.horizontal, 22)
+        .padding(.vertical, 26)
+        .background(
+            ZStack {
+                Color(hex: "17110C")
+                LinearGradient(
+                    colors: [GC.orange.opacity(0.22), Color.white.opacity(0.02)],
+                    startPoint: .topLeading, endPoint: .bottom
+                )
+                Circle()
+                    .fill(GC.orange)
+                    .frame(width: 200, height: 200)
+                    .blur(radius: 55)
+                    .opacity(0.3)
+                    .offset(x: 60, y: -80)
+            }
         )
+        .clipShape(RoundedRectangle(cornerRadius: 28))
+        .overlay(RoundedRectangle(cornerRadius: 28).stroke(GC.overlay(0.08), lineWidth: 1))
     }
 }
 

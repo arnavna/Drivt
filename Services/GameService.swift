@@ -15,6 +15,19 @@ struct GameDetails {
     }
 }
 
+/// Thrown by `GameService` for expected, user-facing failure conditions
+/// (as opposed to network/decode errors, which just propagate as-is).
+enum GameServiceError: LocalizedError {
+    case alreadyInActiveGame
+
+    var errorDescription: String? {
+        switch self {
+        case .alreadyInActiveGame:
+            return "You're already in an active Spot Race game. Finish it or wait for it to end before starting another."
+        }
+    }
+}
+
 /// Creates and reads `games`/`game_participants` and their aggregate
 /// views. Does not decide *whether* a spot qualifies for a game — that's
 /// `GameProgressService`, called after a spot is successfully submitted.
@@ -27,9 +40,13 @@ struct GameService {
     // MARK: - Create
 
     /// Creates a `spot_race` game, auto-joins the creator (at 0, from
-    /// right now), and invites the given friends and/or every member of
-    /// `groupID` (both may be combined). Invitees start `invited`, not
-    /// `joined` — see `joinGame`.
+    /// right now), and invites every member of `groupID`. Invitees start
+    /// `invited`, not `joined` — see `joinGame`.
+    ///
+    /// Enforces one active game per user: this is also gated in the UI
+    /// (the "Start a Game" entry point only renders when the user has no
+    /// active game), but that alone can't stop a double-tap/race, so this
+    /// re-checks right before inserting.
     @discardableResult
     func createSpotRaceGame(
         title: String,
@@ -37,10 +54,13 @@ struct GameService {
         durationDays: Int? = nil,
         targetCarMake: String? = nil,
         targetCarModel: String? = nil,
-        groupID: UUID? = nil,
-        invitedFriendIDs: [UUID] = []
+        groupID: UUID? = nil
     ) async throws -> Game {
         let userID = try await requireUserID()
+
+        guard try await fetchActiveGamesForCurrentUser().isEmpty else {
+            throw GameServiceError.alreadyInActiveGame
+        }
 
         let endsAt: Date?
         if winCondition == .mostPointsByEndTime, let durationDays {
@@ -78,7 +98,11 @@ struct GameService {
         // Creator is in immediately, at 0, from this exact moment.
         try await addParticipant(gameID: game.id, userID: userID, invitedBy: userID, autoJoin: true)
 
-        var inviteeIDs = Set(invitedFriendIDs)
+        // Games are always played through a group now — every member of
+        // `groupID` gets invited. `groupID` is non-nil here in practice
+        // (the New Game screen requires picking a group before Create
+        // enables), but this stays a no-op rather than a hard error if not.
+        var inviteeIDs = Set<UUID>()
         if let groupID {
             let members = try? await GroupService().fetchGroupMembers(groupID: groupID)
             inviteeIDs.formUnion((members ?? []).map(\.userID))
@@ -311,5 +335,42 @@ struct GameService {
             .order("completed_at", ascending: false)
             .execute()
             .value
+    }
+
+    /// The most recent game's `created_at` per group, for the given group
+    /// IDs — used to rank the New Game screen's "Who's Playing" list by
+    /// actual recent use rather than group creation date. A group absent
+    /// from the result has never had a game created against it; callers
+    /// fall back to the group's own `createdAt` in that case.
+    ///
+    /// Relying on `games` RLS ("select creator or participant") to scope
+    /// this is safe here specifically because `createSpotRaceGame` always
+    /// invites every member of a game's `groupID` — so any member of a
+    /// group is always at least an invited participant on every game ever
+    /// created against it, regardless of whether they joined.
+    func fetchMostRecentGameDates(forGroupIDs groupIDs: [UUID]) async throws -> [UUID: Date] {
+        guard !groupIDs.isEmpty else { return [:] }
+
+        struct Row: Decodable {
+            let groupID: UUID
+            let createdAt: Date
+            enum CodingKeys: String, CodingKey {
+                case groupID = "group_id"
+                case createdAt = "created_at"
+            }
+        }
+        let rows: [Row] = try await supabase
+            .from("games")
+            .select("group_id, created_at")
+            .in("group_id", values: groupIDs)
+            .order("created_at", ascending: false)
+            .execute()
+            .value
+
+        var result: [UUID: Date] = [:]
+        for row in rows where result[row.groupID] == nil {
+            result[row.groupID] = row.createdAt
+        }
+        return result
     }
 }

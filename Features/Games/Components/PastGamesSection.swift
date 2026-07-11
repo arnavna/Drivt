@@ -1,9 +1,12 @@
 import SwiftUI
 
-/// "Past Games" section — real completed games the user played in, newest
-/// first. Each row is collapsed by default; tapping one lazily fetches and
-/// shows a short real leaderboard summary inline. Fed entirely from
-/// `PastGame`/`GamesViewModel.fetchPastGameLeaderboard`, never mock data.
+/// "Past Games" — matches the "Game history" block in
+/// `Games Screen.dc.html` exactly. Only shown when the user has no active
+/// game (same nesting as the reference). Each row is collapsed by
+/// default; tapping one lazily fetches and shows the real top-3
+/// leaderboard inline. Fed entirely from `PastGame`/
+/// `GamesViewModel.fetchPastGameLeaderboard`, never mock data — the
+/// winner pill is omitted (not faked) when a game has no winner.
 struct PastGamesSection: View {
     let games: [PastGame]
     let currentUserID: UUID?
@@ -12,14 +15,22 @@ struct PastGamesSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Past Games")
-                .font(.subheadline.bold())
-                .foregroundColor(GC.textMain)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(GC.textOnDark(0.4))
+                .textCase(.uppercase)
+                .kerning(0.6)
 
-            VStack(spacing: 10) {
-                ForEach(games) { game in
+            VStack(spacing: 0) {
+                ForEach(Array(games.enumerated()), id: \.element.id) { index, game in
                     PastGameRow(game: game, currentUserID: currentUserID, onExpand: onExpand)
+                    if index < games.count - 1 {
+                        Divider().background(GC.overlay(0.05))
+                    }
                 }
             }
+            .background(GC.overlay(0.035))
+            .cornerRadius(18)
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(GC.overlay(0.07), lineWidth: 1))
         }
     }
 }
@@ -35,8 +46,7 @@ private struct PastGameRow: View {
 
     private var winnerLabel: String? {
         guard let winner = game.winner else { return nil }
-        if game.winnerUserID == currentUserID { return "You won" }
-        return "\(winner.label) won"
+        return game.winnerUserID == currentUserID ? "You" : winner.label
     }
 
     var body: some View {
@@ -58,54 +68,59 @@ private struct PastGameRow: View {
             } label: {
                 HStack(spacing: 12) {
                     ZStack {
-                        Circle().fill(GC.surface).frame(width: 36, height: 36)
-                        Image(systemName: "flag.checkered")
-                            .font(.system(size: 14))
-                            .foregroundColor(GC.textFaint)
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(GC.overlay(0.06))
+                            .frame(width: 34, height: 34)
+                        Image(systemName: "flag.fill")
+                            .font(.system(size: 13))
+                            .foregroundColor(GC.textOnDark(0.7))
                     }
 
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(game.title)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.system(size: 14.5, weight: .semibold))
                             .foregroundColor(GC.textMain)
-                        HStack(spacing: 6) {
-                            if let completedAt = game.completedAt {
-                                Text(completedAt.formatted(.relative(presentation: .named)))
-                                    .font(.caption)
-                                    .foregroundColor(GC.textMuted)
-                            }
-                            if let winnerLabel {
-                                Text("·").font(.caption).foregroundColor(GC.textFaint)
-                                HStack(spacing: 3) {
-                                    Image(systemName: "trophy.fill")
-                                        .font(.system(size: 9))
-                                    Text(winnerLabel)
-                                }
-                                .font(.caption.weight(.semibold))
-                                .foregroundColor(GC.amber)
-                            }
+                        if let completedAt = game.completedAt {
+                            Text(completedAt.formatted(.relative(presentation: .named)))
+                                .font(.system(size: 12.5))
+                                .foregroundColor(GC.textOnDark(0.4))
                         }
                     }
 
-                    Spacer()
+                    Spacer(minLength: 8)
+
+                    if let winnerLabel {
+                        HStack(spacing: 5) {
+                            Text(winnerLabel)
+                            Image(systemName: "trophy.fill")
+                                .font(.system(size: 11))
+                        }
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(GC.orangeText)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(GC.orange.opacity(0.12))
+                        .clipShape(Capsule())
+                        .fixedSize()
+                    }
 
                     Image(systemName: "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(GC.textFaint)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(GC.textOnDark(0.4))
                         .rotationEffect(.degrees(isExpanded ? 180 : 0))
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
             }
             .buttonStyle(.plain)
 
             if isExpanded {
                 expandedContent
-                    .padding(.top, 12)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+                    .padding(.top, 4)
             }
         }
-        .padding(14)
-        .background(GC.raised)
-        .cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
     }
 
     @ViewBuilder
@@ -113,34 +128,45 @@ private struct PastGameRow: View {
         if isLoading {
             HStack {
                 Spacer()
-                ProgressView().tint(GC.textFaint)
+                ProgressView().tint(GC.textOnDark(0.5))
                 Spacer()
             }
             .padding(.vertical, 8)
         } else if let leaderboard, !leaderboard.isEmpty {
-            VStack(spacing: 0) {
-                Divider().background(GC.border).padding(.bottom, 6)
+            VStack(spacing: 6) {
                 ForEach(Array(leaderboard.prefix(3).enumerated()), id: \.element.id) { index, entry in
+                    let isFirst = index == 0
                     HStack(spacing: 10) {
-                        Text("\(index + 1)")
-                            .font(.caption.weight(.semibold))
-                            .foregroundColor(index == 0 ? GC.amber : GC.textFaint)
-                            .frame(width: 16, alignment: .center)
+                        ZStack {
+                            Circle()
+                                .fill(isFirst ? GC.gold : GC.overlay(0.12))
+                                .frame(width: 22, height: 22)
+                            Text("\(index + 1)")
+                                .font(.system(size: 11, weight: .heavy))
+                                .foregroundColor(isFirst ? GC.goldText : GC.textOnDark(0.8))
+                        }
+                        AvatarView(
+                            displayName: entry.userID == currentUserID ? "You" : entry.displayLabel,
+                            username: nil, avatarURL: nil, size: 26
+                        )
                         Text(entry.userID == currentUserID ? "You" : entry.displayLabel)
-                            .font(.caption.weight(entry.userID == currentUserID ? .semibold : .regular))
-                            .foregroundColor(entry.userID == currentUserID ? GC.textMain : GC.textMuted)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(GC.textOnDark(0.85))
                         Spacer()
-                        Text("\(entry.totalPoints) pts")
-                            .font(.caption.weight(.medium))
-                            .foregroundColor(GC.textMuted)
+                        Text("\(entry.totalPoints)")
+                            .font(.system(size: 13.5, weight: .bold))
+                            .foregroundColor(GC.textOnDark(0.85))
                     }
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(GC.overlay(0.03))
+                    .cornerRadius(12)
                 }
             }
         } else {
             Text("No one scored in this game.")
                 .font(.caption)
-                .foregroundColor(GC.textFaint)
+                .foregroundColor(GC.textOnDark(0.4))
                 .padding(.vertical, 4)
         }
     }
@@ -150,11 +176,11 @@ private struct PastGameRow: View {
     PastGamesSection(
         games: [
             PastGame(
-                id: UUID(), title: "Weekend Spot Race", completedAt: .now.addingTimeInterval(-86400 * 14),
+                id: UUID(), title: "Spot Race", completedAt: .now.addingTimeInterval(-86400 * 14),
                 winnerUserID: UUID(), winner: .init(displayName: "Declan", username: nil)
             ),
             PastGame(
-                id: UUID(), title: "Downtown Rally", completedAt: .now.addingTimeInterval(-86400 * 30),
+                id: UUID(), title: "Spot Race", completedAt: .now.addingTimeInterval(-86400 * 30),
                 winnerUserID: nil, winner: nil
             ),
         ],

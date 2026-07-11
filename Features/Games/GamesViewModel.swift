@@ -1,11 +1,10 @@
 import Foundation
 import Combine
 
-/// Backs the real "Spot Race" games section of the Games page.
-/// `featuredGame` (the most recently created active game) drives the Now
-/// Playing card and the Leaderboard card whenever one exists — the older
-/// `ChallengeViewModel`-driven weekly-challenge card only shows as a
-/// fallback when the signed-in user has no active Spot Race game.
+/// Backs the Games page's real "Spot Race" system. `featuredGame` (the
+/// user's one allowed active game — see `GameService.createSpotRaceGame`'s
+/// one-game guard) drives the active-game hero whenever one exists;
+/// otherwise the page shows the "start one" hero plus `completedGames`.
 @MainActor
 final class GamesViewModel: ObservableObject {
     @Published private(set) var activeGames: [Game] = []
@@ -13,8 +12,8 @@ final class GamesViewModel: ObservableObject {
     /// Real recent qualifying spots for the featured game, newest first —
     /// what the Now Playing card's "latest spot" section shows.
     @Published private(set) var featuredRecentSpots: [GameQualifyingSpot] = []
-    /// The signed-in user's pending game invites — drives the bell badge
-    /// and invite sheet on `GamesView`.
+    /// The signed-in user's pending game invites — rendered as inline
+    /// cards at the top of `GamesView`, always visible (no bell/sheet).
     @Published private(set) var pendingInvites: [GameInvite] = []
     /// Completed games the user played in, newest-completed first —
     /// backs the Past Games section.

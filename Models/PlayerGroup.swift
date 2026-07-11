@@ -12,15 +12,13 @@ import Combine
 /// require per-file imports between files in the same module, a bare
 /// `Group` type here would collide with it everywhere, not just in this
 /// feature's own files.
-struct PlayerGroup: Codable, Identifiable, Sendable, Equatable {
+struct PlayerGroup: Identifiable, Sendable, Equatable {
     let id: UUID
     var name: String
     let creatorID: UUID
     let createdAt: Date
-
-    enum CodingKeys: String, CodingKey {
-        case id, name
-        case creatorID = "creator_id"
-        case createdAt = "created_at"
-    }
+    /// Not decoded from `groups` directly — always constructed alongside a
+    /// `GroupService.fetchMyGroups()` row, which already computes this via
+    /// a separate `group_members` count query.
+    var memberCount: Int
 }

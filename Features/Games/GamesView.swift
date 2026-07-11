@@ -3,7 +3,6 @@ import Supabase
 
 struct GamesView: View {
     @EnvironmentObject private var router: AppRouter
-    @StateObject private var viewModel = ChallengeViewModel()
     @StateObject private var gamesViewModel = GamesViewModel()
     @StateObject private var groupsViewModel = GroupsViewModel()
 
@@ -21,29 +20,37 @@ struct GamesView: View {
                 GC.bg.ignoresSafeArea()
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
+                    // No shared inter-section spacing — each block below owns
+                    // its own top padding, matching that block's exact
+                    // margin-top in the reference, rather than one uniform
+                    // gap approximating several different spec values.
+                    VStack(alignment: .leading, spacing: 0) {
 
                         // Header — no bell: nothing real for it to open once
                         // invites live inline below (see NotificationService,
                         // which only ever writes rows today, never reads them).
                         HStack {
                             Text("Games")
-                                .font(.title2.bold())
+                                .font(.system(size: 32, weight: .heavy))
+                                .tracking(-0.6)
                                 .foregroundColor(GC.textMain)
                             Spacer()
                             AvatarView(
                                 displayName: gamesViewModel.profile?.displayName,
                                 username: gamesViewModel.profile?.username,
                                 avatarURL: gamesViewModel.profile?.avatarURL,
-                                size: 34,
+                                size: 40,
                                 onTap: { showSettings = true }
                             )
                         }
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 20)
                         .padding(.top, 6)
+                        .padding(.bottom, 20)
 
                         // Pending game invites — always visible above
-                        // everything else, never buried behind a tap.
+                        // everything else, never buried behind a tap. Not
+                        // part of the reference (no backing state to show
+                        // it), so there's no spec gap to match here.
                         if !gamesViewModel.pendingInvites.isEmpty {
                             VStack(spacing: 10) {
                                 ForEach(gamesViewModel.pendingInvites) { invite in
@@ -54,19 +61,14 @@ struct GamesView: View {
                                     )
                                 }
                             }
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 20)
                         }
 
-                        // Active challenge section (older weekly-challenge system).
+                        // Featured/no-game hero — margin-top: 4px in the reference.
                         nowPlayingSection
-                            .padding(.horizontal, 16)
-
-                        // Other real Spot Race games this user is playing,
-                        // beyond the one already shown as the hero above.
-                        if gamesViewModel.activeGames.count > 1 {
-                            yourGamesSection
-                                .padding(.horizontal, 16)
-                        }
+                            .padding(.horizontal, 20)
+                            .padding(.top, 4)
 
                         if !groupsViewModel.groupInvites.isEmpty {
                             GroupInviteSection(
@@ -74,27 +76,18 @@ struct GamesView: View {
                                 onAccept:  { i in Task { await groupsViewModel.acceptGroupInvite(i) } },
                                 onDecline: { i in Task { await groupsViewModel.declineGroupInvite(i) } }
                             )
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 22)
                         }
 
-                        // Completed games this user played in — real data,
-                        // omitted entirely (not a placeholder) if there are none.
-                        if !gamesViewModel.completedGames.isEmpty {
-                            PastGamesSection(
-                                games: gamesViewModel.completedGames,
-                                currentUserID: currentUserID,
-                                onExpand: { gameID in await gamesViewModel.fetchPastGameLeaderboard(gameID: gameID) }
-                            )
-                            .padding(.horizontal, 16)
-                        }
-
+                        // "Your Groups" label — margin-top: 26px in the reference.
                         GroupsSection(
-                            items:       groupsViewModel.groups,
-                            friendCount: groupsViewModel.acceptedFriends.count,
-                            onTap:       { selectedGroup = $0 },
-                            onCreate:    { showCreateGroup = true }
+                            items:    groupsViewModel.groups,
+                            onTap:    { selectedGroup = $0 },
+                            onCreate: { showCreateGroup = true }
                         )
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 26)
 
                         Spacer(minLength: 40)
                     }
@@ -107,10 +100,9 @@ struct GamesView: View {
         }
         .task {
             currentUserID = try? await supabase.auth.session.user.id
-            async let challengeTask: () = viewModel.loadActiveChallenge()
             async let gamesTask: () = gamesViewModel.load()
             async let groupsTask: () = groupsViewModel.load()
-            _ = await (challengeTask, gamesTask, groupsTask)
+            _ = await (gamesTask, groupsTask)
         }
         .onChange(of: router.pendingGameID) { _, gameID in
             guard let gameID else { return }
@@ -149,12 +141,12 @@ struct GamesView: View {
             SettingsView()
         }
         .alert("Error", isPresented: Binding(
-            get:  { viewModel.errorMessage != nil },
-            set:  { if !$0 { viewModel.errorMessage = nil } }
+            get:  { gamesViewModel.errorMessage != nil },
+            set:  { if !$0 { gamesViewModel.errorMessage = nil } }
         )) {
-            Button("OK", role: .cancel) { viewModel.errorMessage = nil }
+            Button("OK", role: .cancel) { gamesViewModel.errorMessage = nil }
         } message: {
-            Text(viewModel.errorMessage ?? "")
+            Text(gamesViewModel.errorMessage ?? "")
         }
         .alert("Error", isPresented: Binding(
             get:  { groupsViewModel.errorMessage != nil },
@@ -166,90 +158,26 @@ struct GamesView: View {
         }
     }
 
-    private var yourGamesSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Your other Spot Race games")
-                .font(.subheadline.bold())
-                .foregroundColor(GC.textMain)
-
-            // Skips index 0 — that's `featuredGame`, already shown as the
-            // hero card above, so it doesn't need to appear twice.
-            ForEach(gamesViewModel.activeGames.dropFirst()) { game in
-                NavigationLink(value: game.id) {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(game.title)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundColor(GC.textMain)
-                            Text(game.winConditionTargetLabel)
-                                .font(.caption)
-                                .foregroundColor(GC.textMuted)
-                        }
-                        Spacer()
-                        if let timeRemainingLabel = game.timeRemainingLabel {
-                            Text(timeRemainingLabel)
-                                .font(.caption.weight(.medium))
-                                .foregroundColor(GC.amber)
-                        }
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundColor(GC.textFaint)
-                    }
-                    .padding(14)
-                    .background(GC.raised)
-                    .cornerRadius(12)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var leaderboardSection: some View {
-        if viewModel.isLoadingLeaderboard {
-            HStack(spacing: 10) {
-                ProgressView().tint(GC.textFaint)
-                Text("Loading leaderboard…")
-                    .font(.subheadline)
-                    .foregroundColor(GC.textFaint)
-            }
-            .padding(.vertical, 16)
-
-        } else if let err = viewModel.leaderboardError {
-            ChallengeStatusCard(
-                icon: "exclamationmark.triangle",
-                title: "Couldn't load leaderboard",
-                subtitle: err
-            )
-
-        } else if viewModel.leaderboardEntries.isEmpty {
-            ChallengeStatusCard(
-                icon: "list.number",
-                title: "No scores yet",
-                subtitle: "Be the first to spot a car and get on the board."
-            )
-
-        } else {
-            LeaderboardCard(entries: viewModel.leaderboardEntries, group: "All Players")
-        }
-    }
-
+    /// Strictly binary, matching `Games Screen.dc.html`: has an active
+    /// Spot Race game, or doesn't. The old weekly-Challenge fallback
+    /// (`ChallengeViewModel`/`NowPlayingCard`/`ChallengeStatusCard`) no
+    /// longer shows here — the reference has no room for a third state,
+    /// and product decision was to drop it from this page rather than
+    /// force it in. Those files are untouched, just no longer referenced.
     @ViewBuilder
     private var nowPlayingSection: some View {
-        if viewModel.isLoading || gamesViewModel.isLoading {
+        if gamesViewModel.isLoading {
             HStack(spacing: 10) {
-                ProgressView().tint(GC.textFaint)
+                ProgressView().tint(GC.textOnDark(0.5))
                 Text("Loading…")
                     .font(.subheadline)
-                    .foregroundColor(GC.textFaint)
+                    .foregroundColor(GC.textOnDark(0.5))
             }
             .padding(.vertical, 20)
 
         } else if let featured = gamesViewModel.featuredGame {
-            // A real Spot Race game takes priority over the older
-            // weekly-challenge card when one is active.
-            VStack(spacing: 14) {
+            // 26pt gap — "Most Recent Spot" label's own margin-top in the reference.
+            VStack(spacing: 26) {
                 SpotRaceActiveGameCard(
                     game: featured,
                     leaderboardEntries: gamesViewModel.asLeaderboardEntries(currentUserID: currentUserID),
@@ -261,48 +189,20 @@ struct GamesView: View {
                 }
             }
 
-        } else if let game = viewModel.asActiveGame {
-            NowPlayingCard(game: game)
-
-        } else if let challenge = viewModel.activeChallenge, challenge.isExpired {
-            ChallengeStatusCard(
-                icon: "flag.checkered",
-                title: "Challenge ended",
-                subtitle: "\(challenge.title) wrapped up. New one coming soon."
-            )
-
         } else {
-            StartSpotRaceCard(onStart: { isShowingStartGame = true })
-        }
-    }
-}
-
-// MARK: - Empty / expired state card
-
-private struct ChallengeStatusCard: View {
-    let icon: String
-    let title: String
-    let subtitle: String
-
-    var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 22))
-                .foregroundColor(GC.textFaint)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(GC.textMain)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundColor(GC.textMuted)
+            // Same nesting as the reference: Past Games lives directly
+            // under the "start one" hero, only in the no-active-game state.
+            VStack(alignment: .leading, spacing: 22) {
+                StartSpotRaceCard(onStart: { isShowingStartGame = true })
+                if !gamesViewModel.completedGames.isEmpty {
+                    PastGamesSection(
+                        games: gamesViewModel.completedGames,
+                        currentUserID: currentUserID,
+                        onExpand: { gameID in await gamesViewModel.fetchPastGameLeaderboard(gameID: gameID) }
+                    )
+                }
             }
-            Spacer()
         }
-        .padding(16)
-        .background(GC.raised)
-        .cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
     }
 }
 
@@ -312,8 +212,10 @@ private struct SectionHeader: View {
     let title: String
     var body: some View {
         Text(title)
-            .font(.system(.headline, weight: .semibold))
-            .foregroundColor(AppColor.textMain)
+            .font(.system(size: 13, weight: .bold))
+            .foregroundColor(GC.textOnDark(0.4))
+            .textCase(.uppercase)
+            .kerning(0.6)
     }
 }
 
@@ -330,9 +232,9 @@ private struct GroupInviteSection: View {
                 SectionHeader(title: "Group Invites")
                 Text("\(invites.count)")
                     .font(.system(.caption, weight: .semibold))
-                    .foregroundColor(AppColor.teal)
+                    .foregroundColor(GC.teal)
                     .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(AppColor.teal.opacity(0.15))
+                    .background(GC.teal.opacity(0.15))
                     .clipShape(Capsule())
             }
 
@@ -344,13 +246,13 @@ private struct GroupInviteSection: View {
                         onDecline: { onDecline(invite) }
                     )
                     if index < invites.count - 1 {
-                        Divider().background(AppColor.border).padding(.leading, 54)
+                        Divider().background(GC.overlay(0.07)).padding(.leading, 54)
                     }
                 }
             }
-            .background(AppColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
+            .background(GC.overlay(0.035))
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(GC.overlay(0.07), lineWidth: 1))
         }
     }
 }
@@ -363,18 +265,18 @@ private struct GroupInviteRow: View {
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
-                Circle().fill(AppColor.raised).frame(width: 36, height: 36)
-                Image(systemName: "person.3.fill")
+                Circle().fill(GC.overlay(0.06)).frame(width: 36, height: 36)
+                Image(systemName: "person.2.fill")
                     .font(.system(.caption))
-                    .foregroundColor(AppColor.teal)
+                    .foregroundColor(GC.teal)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(invite.group?.name ?? "Group")
                     .font(.system(.subheadline, weight: .semibold))
-                    .foregroundColor(AppColor.textMain)
+                    .foregroundColor(GC.textMain)
                 Text("Invited by \(invite.inviter?.label ?? "someone")")
                     .font(.system(.caption))
-                    .foregroundColor(AppColor.textFaint)
+                    .foregroundColor(GC.textOnDark(0.4))
                     .lineLimit(1)
             }
             Spacer()
@@ -382,9 +284,9 @@ private struct GroupInviteRow: View {
                 Button(action: onDecline) {
                     Text("Decline")
                         .font(.system(.caption, weight: .semibold))
-                        .foregroundColor(AppColor.textFaint)
+                        .foregroundColor(GC.textOnDark(0.4))
                         .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(AppColor.raised)
+                        .background(GC.overlay(0.06))
                         .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -392,9 +294,9 @@ private struct GroupInviteRow: View {
                 Button(action: onAccept) {
                     Text("Join")
                         .font(.system(.caption, weight: .semibold))
-                        .foregroundColor(AppColor.background)
+                        .foregroundColor(GC.bg)
                         .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(AppColor.teal)
+                        .background(GC.teal)
                         .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -404,84 +306,46 @@ private struct GroupInviteRow: View {
     }
 }
 
-// MARK: - Groups section (real data)
+// MARK: - Groups section (real data) — matches "Your Groups" in the reference
 
 private struct GroupsSection: View {
-    let items:       [GroupDisplayItem]
-    let friendCount: Int
-    let onTap:       (GroupDisplayItem) -> Void
-    let onCreate:    () -> Void
-
-    private var hasFriends: Bool { friendCount > 0 }
+    let items:    [GroupDisplayItem]
+    let onTap:    (GroupDisplayItem) -> Void
+    let onCreate: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "Your Groups")
 
-            if items.isEmpty {
-                groupsEmptyState
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        GroupRow(item: item)
-                            .contentShape(Rectangle())
-                            .onTapGesture { onTap(item) }
-                        if index < items.count - 1 {
-                            Divider().background(AppColor.border).padding(.leading, 54)
-                        }
-                    }
-                }
-                .background(AppColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
+            ForEach(items) { item in
+                GroupRow(item: item)
+                    .contentShape(Rectangle())
+                    .onTapGesture { onTap(item) }
             }
 
             Button(action: onCreate) {
-                HStack(spacing: 8) {
-                    Image(systemName: "plus").font(.system(.subheadline, weight: .semibold))
-                    Text("Create New Group").font(.system(.subheadline, weight: .semibold))
+                HStack(spacing: 14) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(GC.orange.opacity(0.14))
+                            .frame(width: 40, height: 40)
+                        Image(systemName: "plus")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundColor(GC.orangeText)
+                    }
+                    Text("Create New Group")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(GC.orangeText)
+                    Spacer()
                 }
-                .foregroundColor(AppColor.brakeOrange)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(AppColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.brakeOrange.opacity(0.3), lineWidth: 1))
+                .padding(.horizontal, 16)
+                .frame(height: 52)
+                .background(GC.overlay(0.035))
+                .cornerRadius(18)
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(GC.overlay(0.07), lineWidth: 1))
             }
+            .buttonStyle(.plain)
         }
-    }
-
-    private var groupsEmptyState: some View {
-        VStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(hasFriends ? AppColor.teal.opacity(0.12) : AppColor.raised)
-                    .frame(width: 52, height: 52)
-                Image(systemName: "person.3.fill")
-                    .font(.system(.headline))
-                    .foregroundColor(hasFriends ? AppColor.teal : AppColor.textFaint)
-            }
-            VStack(spacing: 4) {
-                Text(hasFriends ? "Start a Group" : "Groups")
-                    .font(.system(.subheadline, weight: .semibold))
-                    .foregroundColor(AppColor.textMain)
-                Text(hasFriends
-                    ? "You have \(friendCount) friend\(friendCount == 1 ? "" : "s") on Apex. Create a group to run challenges and share activity together."
-                    : "Add some friends first, then create a group to run challenges and track activity together.")
-                    .font(.caption)
-                    .foregroundColor(AppColor.textFaint)
-                    .multilineTextAlignment(.center)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 20)
-        .padding(.horizontal, 16)
-        .background(AppColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(hasFriends ? AppColor.teal.opacity(0.25) : AppColor.border, lineWidth: 1)
-        )
     }
 }
 
@@ -489,32 +353,34 @@ private struct GroupRow: View {
     let item: GroupDisplayItem
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             ZStack {
-                RoundedRectangle(cornerRadius: 8).fill(AppColor.raised).frame(width: 36, height: 36)
-                Image(systemName: "person.3.fill").font(.system(.caption)).foregroundColor(AppColor.textMuted)
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(GC.overlay(0.06))
+                    .frame(width: 40, height: 40)
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: 16))
+                    .foregroundColor(GC.textOnDark(0.6))
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.group.name)
-                    .font(.system(.subheadline, weight: .semibold))
-                    .foregroundColor(AppColor.textMain)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(GC.textMain)
                 Text("\(item.memberCount) member\(item.memberCount == 1 ? "" : "s")")
-                    .font(.system(.caption))
-                    .foregroundColor(AppColor.textFaint)
+                    .font(.system(size: 13))
+                    .foregroundColor(GC.textOnDark(0.5))
                     .lineLimit(1)
             }
             Spacer()
-            if item.role == .owner {
-                Text("Owner")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundColor(AppColor.brakeOrange)
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(AppColor.brakeOrange.opacity(0.12))
-                    .cornerRadius(4)
-            }
-            Image(systemName: "chevron.right").font(.system(.caption, weight: .medium)).foregroundColor(AppColor.textFaint)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(GC.textOnDark(0.3))
         }
-        .padding(.horizontal, 12).padding(.vertical, 12)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(GC.overlay(0.035))
+        .cornerRadius(18)
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(GC.overlay(0.07), lineWidth: 1))
     }
 }
 
@@ -533,17 +399,17 @@ private struct GameInviteCard: View {
 
             Text(subtitle)
                 .font(.caption)
-                .foregroundColor(GC.textMuted)
+                .foregroundColor(GC.textOnDark(0.5))
 
             Text(invite.game.winConditionSummary)
                 .font(.caption.weight(.medium))
-                .foregroundColor(GC.amber)
+                .foregroundColor(GC.orangeText)
 
             HStack(spacing: 10) {
                 Button(action: onDecline) {
                     Text("Decline")
                         .font(.caption.weight(.semibold))
-                        .foregroundColor(GC.textFaint)
+                        .foregroundColor(GC.textOnDark(0.4))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                         .background(GC.bg)
@@ -554,7 +420,7 @@ private struct GameInviteCard: View {
                 Button(action: onAccept) {
                     Text("Accept")
                         .font(.caption.weight(.semibold))
-                        .foregroundColor(GC.bg)
+                        .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                         .background(GC.orange)
@@ -564,9 +430,9 @@ private struct GameInviteCard: View {
             }
         }
         .padding(14)
-        .background(GC.raised)
-        .cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
+        .background(GC.overlay(0.035))
+        .cornerRadius(18)
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(GC.overlay(0.07), lineWidth: 1))
     }
 
     private var subtitle: String {
