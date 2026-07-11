@@ -1,8 +1,12 @@
 import SwiftUI
+import NukeUI
+import Nuke
 
 struct ActiveGameView: View {
     @StateObject private var viewModel: ActiveGameViewModel
     @State private var previewedUserID: UUID?
+    @State private var showActionConfirmation = false
+    @Environment(\.dismiss) private var dismiss
 
     init(gameID: UUID) {
         _viewModel = StateObject(wrappedValue: ActiveGameViewModel(gameID: gameID))
@@ -32,11 +36,18 @@ struct ActiveGameView: View {
                         }
 
                         leaderboardSection(details.leaderboard)
-                        participantsSection(details.participants)
                         recentSpotsSection(details.recentSpots)
+                        participantsSection(details.participants)
 
-                        if !details.topSpots.isEmpty {
-                            topSpotsSection(details.topSpots)
+                        if let errorMessage = viewModel.errorMessage {
+                            Text(errorMessage)
+                                .font(.caption)
+                                .foregroundColor(GC.orange)
+                        }
+
+                        if let participant = viewModel.myParticipant,
+                           participant.participant.status == .joined {
+                            actionButton
                         }
 
                         Spacer(minLength: 24)
@@ -57,35 +68,40 @@ struct ActiveGameView: View {
         .sheet(item: $previewedUserID) { userID in
             ProfilePreviewView(userID: userID)
         }
+        .onChange(of: viewModel.didLeaveOrDeleteGame) { _, didLeaveOrDelete in
+            if didLeaveOrDelete { dismiss() }
+        }
     }
 
     // MARK: - Header
 
     private func header(_ game: Game) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(game.status == .active ? GC.orange : GC.textFaint)
-                    .frame(width: 7, height: 7)
-                Text(game.status == .active ? "Active" : game.status.rawValue.capitalized)
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(game.status == .active ? GC.orange : GC.textFaint)
-                    .kerning(0.4)
-                Spacer()
-                if let timeRemainingLabel = game.timeRemainingLabel {
-                    Text("Ends in \(timeRemainingLabel)")
-                        .font(.caption.weight(.medium))
-                        .foregroundColor(GC.amber)
-                }
+        HStack(alignment: .center) {
+            Text(game.title)
+                .font(.largeTitle.bold())
+                .foregroundColor(GC.textMain)
+            Spacer()
+            if game.status == .active {
+                liveBadge
             }
-            Text(game.winConditionTargetLabel)
-                .font(.caption)
-                .foregroundColor(GC.textMuted)
         }
-        .padding(14)
-        .background(GC.raised)
-        .cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
+    }
+
+    private var liveBadge: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(GC.orange)
+                .frame(width: 7, height: 7)
+            Text("LIVE")
+                .font(.caption.weight(.bold))
+                .foregroundColor(GC.textMain)
+                .kerning(0.4)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(GC.orange.opacity(0.16))
+        .clipShape(Capsule())
+        .overlay(Capsule().stroke(GC.orange.opacity(0.4), lineWidth: 1))
     }
 
     private func completedBanner(_ game: Game) -> some View {
@@ -154,23 +170,41 @@ struct ActiveGameView: View {
     // MARK: - Your progress
 
     private func yourProgressCard(_ entry: GameLeaderboardEntry, game: Game) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
                 Text("Your progress")
                     .font(.caption.weight(.semibold))
                     .foregroundColor(GC.textFaint)
                     .textCase(.uppercase)
                     .kerning(0.4)
-                Text("\(entry.totalPoints) pts · \(entry.qualifyingSpotCount) qualifying spots")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(GC.textMain)
+                Spacer()
+                if let timeRemainingLabel = game.timeRemainingLabel {
+                    Text("Ends in \(timeRemainingLabel)")
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(GC.amber)
+                }
             }
-            Spacer()
+
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(entry.totalPoints)")
+                    .font(.system(size: 40, weight: .bold))
+                    .foregroundColor(GC.orange)
+                Text("pts")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundColor(GC.textMuted)
+            }
+
+            if let endsAt = game.endsAt {
+                Divider().background(GC.border)
+                Text("Ends \(endsAt.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption)
+                    .foregroundColor(GC.textFaint)
+            }
         }
-        .padding(14)
-        .background(GC.surface)
-        .cornerRadius(10)
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(GC.border, lineWidth: 1))
+        .padding(16)
+        .background(GC.raised)
+        .cornerRadius(14)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(GC.border, lineWidth: 1))
     }
 
     // MARK: - Leaderboard
@@ -178,12 +212,9 @@ struct ActiveGameView: View {
     private func leaderboardSection(_ entries: [GameLeaderboardEntry]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Leaderboard")
-            VStack(spacing: 0) {
+            VStack(spacing: 8) {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                     gameLeaderboardRow(entry, rank: index + 1)
-                    if index < entries.count - 1 {
-                        Divider().background(GC.border)
-                    }
                 }
                 if entries.isEmpty {
                     Text("No participants yet.")
@@ -192,52 +223,52 @@ struct ActiveGameView: View {
                         .padding(.vertical, 8)
                 }
             }
-            .padding(14)
-            .background(GC.raised)
-            .cornerRadius(12)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
         }
     }
 
     private func gameLeaderboardRow(_ entry: GameLeaderboardEntry, rank: Int) -> some View {
         let isMe = entry.userID == viewModel.currentUserID
         return HStack(spacing: 12) {
-            Text("\(rank)")
-                .font(.caption.weight(.semibold))
-                .foregroundColor(rank == 1 ? GC.amber : GC.textFaint)
-                .frame(width: 18, alignment: .center)
+            ZStack {
+                Circle()
+                    .fill(rank == 1 ? GC.gold : GC.surface)
+                    .frame(width: 28, height: 28)
+                Text("\(rank)")
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(rank == 1 ? GC.goldText : GC.textFaint)
+            }
             AvatarView(
                 displayName: entry.displayName,
                 username: entry.username,
                 avatarURL: nil,
-                size: 30,
+                size: 32,
                 onTap: { previewedUserID = entry.userID }
             )
-            Text(entry.displayLabel)
-                .font(.subheadline.weight(isMe ? .semibold : .regular))
-                .foregroundColor(isMe ? GC.textMain : GC.textMuted)
-            if entry.participantStatus == .invited {
-                Text("invited")
-                    .font(.caption2.weight(.medium))
-                    .foregroundColor(GC.textFaint)
+            HStack(spacing: 4) {
+                Text(entry.displayLabel)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(GC.textMain)
+                if isMe {
+                    Text("You")
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(GC.textFaint)
+                }
+                if entry.participantStatus == .invited {
+                    Text("invited")
+                        .font(.caption2.weight(.medium))
+                        .foregroundColor(GC.textFaint)
+                }
             }
             Spacer()
-            Text("\(entry.totalPoints) pts")
-                .font(.subheadline.weight(.medium))
-                .foregroundColor(isMe ? GC.orange : GC.textMuted)
+            Text("\(entry.totalPoints)")
+                .font(.title3.weight(.bold))
+                .foregroundColor(GC.textMain)
         }
-        .padding(.vertical, 8)
-    }
-
-    // MARK: - Participants
-
-    private func participantsSection(_ participants: [GameParticipantProfile]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Participants (\(participants.count))")
-            FlowWrapText(participants.map { participant in
-                participant.displayLabel + (participant.participant.status == .invited ? " (invited)" : "")
-            })
-        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(rank == 1 ? GC.orange.opacity(0.14) : GC.raised)
+        .cornerRadius(12)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(rank == 1 ? GC.orange.opacity(0.35) : GC.border, lineWidth: 1))
     }
 
     // MARK: - Recent qualifying spots
@@ -248,7 +279,7 @@ struct ActiveGameView: View {
             if spots.isEmpty {
                 emptySpotsCard("No qualifying spots yet — go spot something!")
             } else {
-                VStack(spacing: 8) {
+                VStack(spacing: 10) {
                     ForEach(spots.prefix(10)) { spot in
                         qualifyingSpotRow(spot)
                     }
@@ -257,36 +288,70 @@ struct ActiveGameView: View {
         }
     }
 
-    private func topSpotsSection(_ spots: [GameQualifyingSpot]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Top spots")
-            VStack(spacing: 8) {
-                ForEach(spots.prefix(5)) { spot in
-                    qualifyingSpotRow(spot)
-                }
-            }
-        }
-    }
-
     private func qualifyingSpotRow(_ spot: GameQualifyingSpot) -> some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
+            spotThumbnail(spot)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("+\(spot.pointsCounted) POINT\(spot.pointsCounted == 1 ? "" : "S")")
+                    .font(.caption2.weight(.bold))
+                    .foregroundColor(GC.green)
+                    .kerning(0.3)
                 Text(spot.displayTitle)
-                    .font(.subheadline.weight(.medium))
+                    .font(.headline.weight(.semibold))
                     .foregroundColor(GC.textMain)
-                Text("\(spot.spotterLabel) · \(spot.locationLabel ?? "Unknown area")")
+                Text("Spotted by \(spot.spotterLabel) · \(timeAgoLabel(spot.createdAt)) · \(spot.locationLabel ?? "Unknown area")")
                     .font(.caption)
                     .foregroundColor(GC.textFaint)
             }
+
             Spacer()
-            Text("+\(spot.pointsCounted)")
-                .font(.subheadline.weight(.semibold))
-                .foregroundColor(GC.orange)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundColor(GC.textFaint)
         }
         .padding(12)
         .background(GC.raised)
-        .cornerRadius(10)
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(GC.border, lineWidth: 1))
+        .cornerRadius(12)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func spotThumbnail(_ spot: GameQualifyingSpot) -> some View {
+        let size: CGFloat = 56
+        ZStack {
+            RoundedRectangle(cornerRadius: 10)
+                .fill(GC.surface)
+
+            if let urlString = spot.imageURL, let url = URL(string: urlString) {
+                LazyImage(url: url) { state in
+                    if let image = state.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "car.fill")
+                            .foregroundColor(GC.textFaint)
+                    }
+                }
+                .processors([ImageProcessors.Resize(size: CGSize(width: size * 2, height: size * 2))])
+                .animation(.easeInOut(duration: 0.2))
+            } else {
+                Image(systemName: "car.fill")
+                    .foregroundColor(GC.textFaint)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func timeAgoLabel(_ date: Date) -> String {
+        let seconds = max(0, Date().timeIntervalSince(date))
+        let minutes = Int(seconds / 60)
+        let hours = minutes / 60
+        let days = hours / 24
+        if days > 0 { return "\(days)d ago" }
+        if hours > 0 { return "\(hours)h ago" }
+        if minutes > 0 { return "\(minutes)m ago" }
+        return "just now"
     }
 
     private func emptySpotsCard(_ text: String) -> some View {
@@ -300,6 +365,61 @@ struct ActiveGameView: View {
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(GC.border, lineWidth: 1))
     }
 
+    // MARK: - Participants
+
+    private func participantsSection(_ participants: [GameParticipantProfile]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("Participants · \(participants.count)")
+            ParticipantsRow(participants: participants) { userID in
+                previewedUserID = userID
+            }
+        }
+    }
+
+    // MARK: - Action button
+
+    private var actionButton: some View {
+        Button {
+            showActionConfirmation = true
+        } label: {
+            if viewModel.isLeavingOrDeleting {
+                ProgressView().tint(GC.bg)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(GC.orange)
+                    .cornerRadius(12)
+            } else {
+                Text(viewModel.isOwner ? "Delete Game" : "Leave Game")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundColor(GC.bg)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(GC.orange)
+                    .cornerRadius(12)
+            }
+        }
+        .disabled(viewModel.isLeavingOrDeleting)
+        .alert(
+            viewModel.isOwner ? "Delete this game?" : "Leave this game?",
+            isPresented: $showActionConfirmation
+        ) {
+            Button("Cancel", role: .cancel) {}
+            Button(viewModel.isOwner ? "Delete" : "Leave", role: .destructive) {
+                Task {
+                    if viewModel.isOwner {
+                        await viewModel.deleteGame()
+                    } else {
+                        await viewModel.leaveGame()
+                    }
+                }
+            }
+        } message: {
+            Text(viewModel.isOwner
+                 ? "This deletes the game for everyone and can't be undone."
+                 : "You'll stop appearing on the leaderboard and can't rejoin.")
+        }
+    }
+
     private func sectionTitle(_ text: String) -> some View {
         Text(text)
             .font(.subheadline.bold())
@@ -307,25 +427,58 @@ struct ActiveGameView: View {
     }
 }
 
-/// Small wrapping tag list — participants don't need a full list/row
-/// treatment, just a readable, wrapping summary.
-private struct FlowWrapText: View {
-    let items: [String]
-    init(_ items: [String]) { self.items = items }
+/// Participant chips (avatar + name) for the Participants section — a
+/// tight horizontal row of small, uniform capsules. Only the first 3 are
+/// shown; anything past that collapses into a single non-interactive
+/// "+X more" capsule rather than letting the row grow unbounded.
+private struct ParticipantsRow: View {
+    let participants: [GameParticipantProfile]
+    let onTapAvatar: (UUID) -> Void
 
-    private let columns = [GridItem(.adaptive(minimum: 100), spacing: 8)]
+    private let visibleLimit = 3
+
+    private var visible: [GameParticipantProfile] { Array(participants.prefix(visibleLimit)) }
+    private var overflowCount: Int { max(0, participants.count - visibleLimit) }
 
     var body: some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-            ForEach(items, id: \.self) { item in
-                Text(item)
-                    .font(.caption.weight(.medium))
-                    .foregroundColor(GC.textMuted)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(visible) { participant in
+                    HStack(spacing: 6) {
+                        AvatarView(
+                            displayName: participant.profile.displayName,
+                            username: participant.profile.username,
+                            avatarURL: nil,
+                            size: 20,
+                            onTap: { onTapAvatar(participant.participant.userID) }
+                        )
+                        Text(participant.displayLabel)
+                            .font(.caption.weight(.medium))
+                            .foregroundColor(GC.textMuted)
+                            .lineLimit(1)
+                        if participant.participant.status == .invited {
+                            Text("invited")
+                                .font(.caption2.weight(.medium))
+                                .foregroundColor(GC.textFaint)
+                        }
+                    }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(GC.raised)
-                    .cornerRadius(8)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(GC.border, lineWidth: 1))
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(GC.border, lineWidth: 1))
+                }
+
+                if overflowCount > 0 {
+                    Text("+\(overflowCount) more")
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(GC.textFaint)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(GC.surface)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(GC.border, lineWidth: 1))
+                }
             }
         }
     }
