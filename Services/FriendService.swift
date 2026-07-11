@@ -100,8 +100,14 @@ final class FriendService {
 
     // MARK: - Send request
 
-    /// Inserts a `pending` friendship row. The unique constraint on
-    /// (requester_id, addressee_id) prevents duplicates at the DB level.
+    /// Upserts a `pending` friendship row, keyed on (requester_id,
+    /// addressee_id). A plain INSERT would violate the unique constraint on
+    /// that pair if this user already sent (and had declined) a request to
+    /// the same addressee — `declineRequest` only flips `status`, it never
+    /// deletes the row, and `fetchSuggestedFriends`/`hasPendingRequest`
+    /// deliberately still surface a declined target as available to
+    /// re-request. Upserting resets that row back to `pending` instead of
+    /// colliding with it.
     func sendFriendRequest(to addresseeID: UUID) async throws {
         let userID = try await requireUserID()
         guard userID != addresseeID else { return }
@@ -114,11 +120,14 @@ final class FriendService {
 
         try await supabase
             .from("friendships")
-            .insert(NewFriendship(
-                requester_id: userID,
-                addressee_id: addresseeID,
-                status: FriendshipStatus.pending.rawValue
-            ))
+            .upsert(
+                NewFriendship(
+                    requester_id: userID,
+                    addressee_id: addresseeID,
+                    status: FriendshipStatus.pending.rawValue
+                ),
+                onConflict: "requester_id,addressee_id"
+            )
             .execute()
     }
 

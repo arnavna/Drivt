@@ -190,6 +190,35 @@ struct GameService {
             .execute()
     }
 
+    // MARK: - Delete / Leave
+
+    /// Deletes a game outright — only the creator's RLS policy
+    /// (`games: creator deletes`) allows this to succeed.
+    /// `game_participants`/`game_spot_entries` cascade-delete off
+    /// `games(id)`, and `activities.game_id` sets to null, so no
+    /// follow-up cleanup is needed here.
+    func deleteGame(gameID: UUID) async throws {
+        try await supabase
+            .from("games")
+            .delete()
+            .eq("id", value: gameID)
+            .execute()
+    }
+
+    /// Removes the signed-in user's own `game_participants` row — used
+    /// for "Leave Game." A delete, not a status update, since
+    /// `game_participants.status` has no "left" value in its check
+    /// constraint (only invited/accepted/declined/joined).
+    func leaveGame(gameID: UUID) async throws {
+        let userID = try await requireUserID()
+        try await supabase
+            .from("game_participants")
+            .delete()
+            .eq("game_id", value: gameID)
+            .eq("user_id", value: userID)
+            .execute()
+    }
+
     // MARK: - Fetch
 
     /// Active games (any status *now*, after lazily completing any

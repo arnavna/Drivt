@@ -11,6 +11,11 @@ final class ActiveGameViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published private(set) var isJoining = false
+    @Published private(set) var isLeavingOrDeleting = false
+    /// Flipped to `true` once a delete/leave call succeeds — the view
+    /// observes this to pop itself, since the game record (or this
+    /// user's participant row) is gone and there's nothing left to show.
+    @Published private(set) var didLeaveOrDeleteGame = false
 
     private let gameService = GameService()
 
@@ -45,12 +50,41 @@ final class ActiveGameViewModel: ObservableObject {
         return details?.leaderboard.first { $0.userID == currentUserID }
     }
 
+    /// Drives the bottom action button's label/behavior — the creator
+    /// deletes the whole game, everyone else just leaves it.
+    var isOwner: Bool {
+        guard let currentUserID, let details else { return false }
+        return details.game.creatorID == currentUserID
+    }
+
     func join() async {
         isJoining = true
         defer { isJoining = false }
         do {
             try await gameService.joinGame(gameID: gameID)
             await load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func deleteGame() async {
+        isLeavingOrDeleting = true
+        defer { isLeavingOrDeleting = false }
+        do {
+            try await gameService.deleteGame(gameID: gameID)
+            didLeaveOrDeleteGame = true
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func leaveGame() async {
+        isLeavingOrDeleting = true
+        defer { isLeavingOrDeleting = false }
+        do {
+            try await gameService.leaveGame(gameID: gameID)
+            didLeaveOrDeleteGame = true
         } catch {
             errorMessage = error.localizedDescription
         }
