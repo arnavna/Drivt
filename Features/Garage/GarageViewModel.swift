@@ -247,15 +247,23 @@ final class GarageViewModel: ObservableObject {
         case .owned:
             if let index = ownedCars.firstIndex(where: { $0.id == car.id }) {
                 ownedCars[index] = car
-            } else {
+            } else if ownedCars.isEmpty {
+                // Daily driver status is positional (index 0) — only claim
+                // it when there's no existing daily driver to bump.
                 ownedCars.insert(car, at: 0)
+            } else {
+                ownedCars.append(car)
             }
             dreamCars.removeAll { $0.id == car.id }
         case .dream:
             if let index = dreamCars.firstIndex(where: { $0.id == car.id }) {
                 dreamCars[index] = car
-            } else {
+            } else if dreamCars.isEmpty {
+                // "The big one" hero status is positional (index 0) — only
+                // claim it when there's no existing dream hero to bump.
                 dreamCars.insert(car, at: 0)
+            } else {
+                dreamCars.append(car)
             }
             ownedCars.removeAll { $0.id == car.id }
         }

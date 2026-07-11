@@ -36,8 +36,6 @@ struct DreamCarSection: View {
     private var gridCars: [GarageCar] { Array(dreamCars.dropFirst()) }
 
     var body: some View {
-        // No gap between the hero card and the grid below it — they read
-        // as one continuous "Dream" block, matching the Cars tab.
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 sectionLabel("The big one")
@@ -55,6 +53,7 @@ struct DreamCarSection: View {
                 .frame(height: 234)
                 .padding(.horizontal, 16)
             }
+            .padding(.bottom, 24)
 
             VStack(alignment: .leading, spacing: 10) {
                 sectionLabel("Also chasing")
@@ -63,7 +62,7 @@ struct DreamCarSection: View {
                         GarageCarGridCell(
                             car: car,
                             silhouetteType: silhouetteType(car),
-                            subtitle: car.notes ?? "Someday car",
+                            subtitle: car.color ?? "",
                             onTap: { onTap(car) }
                         )
                     }
@@ -143,7 +142,10 @@ private struct DreamCarCard: View {
             }
             .overlay(alignment: .topLeading) {
                 if car != nil {
-                    GarageHeroBadge(text: "Dream #1", color: GAC.amber)
+                    // `GarageHeroBadge` picks WCAG-contrasting text color
+                    // against `accentColor` itself — see GarageCarCard's
+                    // hero for the same fix.
+                    GarageHeroBadge(text: "Dream #1", color: accentColor)
                         .padding(10)
                 }
             }
@@ -160,6 +162,10 @@ private struct DreamCarCard: View {
                             .font(.system(size: 14, weight: .medium))
                             .foregroundColor(GAC.textMuted)
                             .lineLimit(2)
+                            // Locks the title's position regardless of
+                            // whether this line has content — see
+                            // GarageCarCard's hero for the same fix.
+                            .frame(minHeight: 18, alignment: .top)
                     }
                     Spacer()
 
@@ -176,6 +182,15 @@ private struct DreamCarCard: View {
                     }
                 }
                 .padding(.top, 12)
+
+                if let notes = car?.notes, !notes.isEmpty {
+                    Divider().background(GAC.border).padding(.top, 4)
+                    Text(notes)
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundColor(GAC.textMuted)
+                        .lineLimit(3)
+                        .padding(.top, 6)
+                }
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 12)
@@ -194,24 +209,36 @@ private struct DreamCarCard: View {
         }
     }
 
+    /// Same nickname/color join as `GarageCarCard`'s hero subtitle, instead
+    /// of the old notes-or-"Someday car" fallback — shows this specific
+    /// car's actual color rather than generic placeholder copy.
     private var subtitle: String {
         guard let car else { return emptySubtitle }
-        return car.notes ?? "\(car.nickname.map { "\($0) · " } ?? "")Someday car"
+        return [car.nickname, car.color].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// Same sharp accent-fade treatment as `GarageCarCard`'s hero, tinted
-    /// amber to match the "Dream #1" badge instead of blue. Same gradient
-    /// whether the card holds a real car or is the empty-state prompt, per
-    /// the "reuse the exact card" rule.
+    /// Same sharp accent-fade treatment as `GarageCarCard`'s hero. Tinted by
+    /// the car's own paint color when recognized, falling back to amber (the
+    /// "Dream #1" badge's existing color) instead of `GarageCarCard`'s blue,
+    /// so an unrecognized/empty dream hero still reads as "Dream" not
+    /// "Cars". Same gradient whether the card holds a real car or is the
+    /// empty-state prompt, per the "reuse the exact card" rule.
     private var heroGradient: LinearGradient {
         LinearGradient(
             gradient: Gradient(stops: [
-                .init(color: GAC.amber.opacity(car != nil ? 0.38 : 0.16), location: 0),
+                .init(color: accentColor.opacity(car != nil ? 0.38 : 0.16), location: 0),
                 .init(color: GAC.raised, location: 0.65),
             ]),
             startPoint: UnitPoint(x: 0.2, y: 0),
             endPoint: UnitPoint(x: 0.8, y: 1)
         )
+    }
+
+    /// The car's mapped paint color (see `GarageCar.mappedColor`), falling
+    /// back to `GAC.amber` — this hero's existing default accent — when
+    /// there's no car or no recognizable color keyword.
+    private var accentColor: Color {
+        car?.mappedColor ?? GAC.amber
     }
 }
 
