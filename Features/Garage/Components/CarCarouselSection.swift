@@ -42,8 +42,6 @@ struct CarCarouselSection: View {
     private var gridCars: [GarageCar] { Array(cars.dropFirst()) }
 
     var body: some View {
-        // No gap between the hero card and the grid below it — they read
-        // as one continuous "Cars" block rather than two separate sections.
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 sectionLabel("Daily driver")
@@ -61,6 +59,7 @@ struct CarCarouselSection: View {
                 .frame(height: 234)
                 .padding(.horizontal, 16)
             }
+            .padding(.bottom, 24)
 
             VStack(alignment: .leading, spacing: 10) {
                 sectionLabel("Garage")

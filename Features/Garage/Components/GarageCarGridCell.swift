@@ -26,21 +26,44 @@ struct GarageCarGridCell: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(GAC.textMain)
                     .lineLimit(1)
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundColor(GAC.textFaint)
-                        .lineLimit(1)
-                }
+                // Always rendered (never conditionally omitted) so the
+                // title's position stays locked whether or not this car has
+                // a subtitle — an omitted second line shortened the whole
+                // VStack, making the title sit at a different height than
+                // in cells that do have one. Invisible instead of gone when
+                // empty, so it still reserves its line height.
+                Text(subtitle.isEmpty ? " " : subtitle)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundColor(GAC.textFaint)
+                    .lineLimit(1)
+                    .opacity(subtitle.isEmpty ? 0 : 1)
             }
         }
         .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // Matches GarageAddTile's minHeight so a row of two real cars
+        // doesn't collapse to a shorter height than a row paired with the
+        // add tile — the silhouette itself has no intrinsic height
+        // (GeometryReader-based), so without this the row shrinks to fit
+        // just the text block.
+        .frame(maxWidth: .infinity, minHeight: 136, alignment: .leading)
         .background(GAC.raised)
         .cornerRadius(14)
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(GAC.border, lineWidth: 1))
+        // Faint ambient glow tinted by the car's own color — low opacity,
+        // wide blur so it diffuses into the background rather than reading
+        // as a sharp colored outline around the tile.
+        .shadow(color: accentColor.opacity(0.1), radius: 12, x: 0, y: 3)
+        .shadow(color: accentColor.opacity(0.06), radius: 16, x: 0, y: 5)
         .contentShape(RoundedRectangle(cornerRadius: 14))
         .onTapGesture(perform: onTap)
+    }
+
+    /// The car's mapped paint color (see `GarageCar.mappedColor`), falling
+    /// back to `GAC.blue` for owned cars or `GAC.amber` for dream cars
+    /// (matching the "Dream #1" badge's accent) when there's no
+    /// recognizable color keyword.
+    private var accentColor: Color {
+        car.mappedColor ?? (car.carType == .dream ? GAC.amber : GAC.blue)
     }
 }
 

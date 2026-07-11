@@ -64,7 +64,11 @@ struct GarageCarCard: View {
             }
             .overlay(alignment: .topLeading) {
                 if car != nil {
-                    GarageHeroBadge(text: "Daily driver", color: GAC.blue)
+                    // `GarageHeroBadge` picks WCAG-contrasting text color
+                    // against `accentColor` itself, so a light car color
+                    // (e.g. "Pearl White") no longer produces unreadable
+                    // white-on-white.
+                    GarageHeroBadge(text: "Daily driver", color: accentColor)
                         .padding(10)
                 }
             }
@@ -80,6 +84,12 @@ struct GarageCarCard: View {
                         Text(car != nil ? subtitle : emptySubtitle)
                             .font(.system(size: 14, weight: .medium))
                             .foregroundColor(GAC.textMuted)
+                            // Locks the title's position regardless of
+                            // whether this line has content — a car with no
+                            // nickname/color joins to an empty string, which
+                            // otherwise collapses to near-zero height and
+                            // pulls the title down to fill the gap.
+                            .frame(minHeight: 18, alignment: .top)
                     }
                     Spacer()
 
@@ -128,22 +138,30 @@ struct GarageCarCard: View {
     }
 
     /// Sharp accent-tinted gradient fading into the card's normal dark
-    /// surface by ~65% down — matches the design's hero treatment. Tied to
-    /// the same blue used by the "Daily driver" badge (cars don't carry a
-    /// paint hex in this schema, unlike the design mock) so the accent
-    /// reads as one consistent color, not two unrelated ones. Same gradient
-    /// shape whether the card holds a real car or is the empty-state
-    /// prompt, per the "reuse the exact card" rule — just a lighter tint
-    /// when empty.
+    /// surface by ~65% down — matches the design's hero treatment. Tinted
+    /// by the car's own paint color when recognized (falls back to the
+    /// same blue used elsewhere in Garage otherwise), so the accent reads
+    /// as this specific car's color, not a generic app accent. Same
+    /// gradient shape whether the card holds a real car or is the
+    /// empty-state prompt, per the "reuse the exact card" rule — just a
+    /// lighter tint when empty.
     private var heroGradient: LinearGradient {
         LinearGradient(
             gradient: Gradient(stops: [
-                .init(color: GAC.blue.opacity(car != nil ? 0.38 : 0.16), location: 0),
+                .init(color: accentColor.opacity(car != nil ? 0.38 : 0.16), location: 0),
                 .init(color: GAC.raised, location: 0.65),
             ]),
             startPoint: UnitPoint(x: 0.2, y: 0),
             endPoint: UnitPoint(x: 0.8, y: 1)
         )
+    }
+
+    /// The car's mapped paint color (see `GarageCar.mappedColor`), falling
+    /// back to `GAC.blue` (the app's existing default accent) when there's
+    /// no car or no recognizable color keyword, so this never regresses the
+    /// previous static look.
+    private var accentColor: Color {
+        car?.mappedColor ?? GAC.blue
     }
 
     private var subtitle: String {

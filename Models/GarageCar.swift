@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import SwiftUI
 
 /// Matches the `car_type` enum in `cars` — one table holds both a user's
 /// own cars and their dream/favorite cars, distinguished by this field.
@@ -42,5 +43,26 @@ struct GarageCar: Codable, Identifiable, Sendable, Equatable {
             return "\(year) \(make) \(model)"
         }
         return "\(make) \(model)"
+    }
+
+    /// Best-effort `Color` for this car's free-text `color` (e.g. "Soul Red",
+    /// "Nardo Grey") via keyword matching — the schema has no paint hex, just
+    /// what the owner typed. `nil` when there's no color or no recognizable
+    /// keyword, so callers can fall back to their own default accent.
+    var mappedColor: Color? {
+        guard let name = color?.lowercased() else { return nil }
+        let keywordMap: [(keyword: String, color: Color)] = [
+            ("red", .red), ("crimson", .red), ("maroon", .red),
+            ("blue", .blue), ("navy", .blue),
+            ("green", .green), ("racing green", .green),
+            ("yellow", .yellow),
+            ("orange", .orange),
+            ("purple", .purple), ("violet", .purple),
+            ("black", GAC.textFaint),
+            ("white", .white), ("pearl", .white),
+            ("silver", .gray), ("gray", .gray), ("grey", .gray),
+            ("gold", GAC.amber), ("bronze", GAC.amber), ("amber", GAC.amber),
+        ]
+        return keywordMap.first { name.contains($0.keyword) }?.color
     }
 }

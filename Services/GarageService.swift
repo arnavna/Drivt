@@ -103,6 +103,38 @@ final class GarageService {
             let nickname: String?
             let notes: String?
             let image_url: String?
+
+            enum CodingKeys: String, CodingKey {
+                case make, model, year, color, nickname, notes, image_url
+            }
+
+            /// Compiler-synthesized `Encodable` uses `encodeIfPresent` for
+            /// Optionals, which *omits the key* for `nil` rather than
+            /// writing JSON `null`. PostgREST treats a missing key in a
+            /// PATCH body as "leave this column alone," not "clear it" — so
+            /// passing `nil` to clear `year`/`nickname`/`notes` silently did
+            /// nothing. Explicitly encoding `null` for `nil` optionals here
+            /// makes clearing these fields actually reach the database.
+            func encode(to encoder: Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(make, forKey: .make)
+                try container.encode(model, forKey: .model)
+                try Self.encodeNullable(year, forKey: .year, in: &container)
+                try Self.encodeNullable(color, forKey: .color, in: &container)
+                try Self.encodeNullable(nickname, forKey: .nickname, in: &container)
+                try Self.encodeNullable(notes, forKey: .notes, in: &container)
+                try Self.encodeNullable(image_url, forKey: .image_url, in: &container)
+            }
+
+            private static func encodeNullable<T: Encodable>(
+                _ value: T?, forKey key: CodingKeys, in container: inout KeyedEncodingContainer<CodingKeys>
+            ) throws {
+                if let value {
+                    try container.encode(value, forKey: key)
+                } else {
+                    try container.encodeNil(forKey: key)
+                }
+            }
         }
 
         let payload = CarUpdate(

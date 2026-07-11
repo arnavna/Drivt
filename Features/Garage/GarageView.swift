@@ -21,8 +21,12 @@ struct GarageView: View {
     /// off every `LazyImage` fetch in the Dream and Spotted tabs — full
     /// photo grids the user may never swipe to — the instant the Cars tab
     /// appears. Once a tab is visited it stays rendered (no re-fetch flicker
-    /// on switching back).
-    @State private var visitedTabs: Set<GarageMainTab> = [.cars]
+    /// on switching back). `.dream` is pre-seeded (not lazily added on
+    /// first visit like `.spotted`) because swapping its page from
+    /// `Color.clear` to real content *during* the first swipe/tap
+    /// transition into it raced with `TabView(.page)`'s paging animation
+    /// and overshot straight through to Spotted.
+    @State private var visitedTabs: Set<GarageMainTab> = [.cars, .dream]
 
     @StateObject private var statsViewModel = GarageStatsModalViewModel()
 
@@ -230,29 +234,10 @@ struct GarageView: View {
 
     @ViewBuilder
     private func profileHeader(_ profile: Profile) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 16) {
+        HStack(alignment: .center, spacing: 16) {
+            // Left column — avatar, handle, join date stacked underneath it.
+            VStack(alignment: .center, spacing: 4) {
                 AvatarView(profile: profile, size: 72)
-
-                Spacer()
-
-                HStack(spacing: 24) {
-                    statButton(title: "Spotted", count: viewModel.spotsCount, enabled: statsInteractive) {
-                        selectedMainTab = .spotted
-                    }
-                    statButton(title: "Friends", count: viewModel.friendsCount, enabled: statsInteractive) {
-                        if viewModel.isCurrentUser {
-                            Task { await statsViewModel.loadFriends() }
-                        }
-                        showFriendsSheet = true
-                    }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(profile.displayName ?? profile.username ?? "Driver")
-                    .font(.headline.weight(.semibold))
-                    .foregroundColor(GAC.textMain)
 
                 if let username = profile.username {
                     Text("@\(username)")
@@ -265,41 +250,68 @@ struct GarageView: View {
                     .foregroundColor(GAC.textFaint)
             }
 
-            // Edit/Share are only meaningful for your own profile; someone
-            // else's profile gets a single full-width Add Friend action in
-            // that same space instead (hidden once already friends — there's
-            // nothing to add).
-            if viewModel.isCurrentUser {
-                HStack(spacing: 12) {
-                    Button("Edit Profile") { showEditProfileSheet = true }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(Color(.systemGray6))
-                        .foregroundColor(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+            // Right column — name, stats, then actions, filling the rest
+            // of the row's width.
+            VStack(alignment: .center, spacing: 12) {
+                Text(profile.displayName ?? profile.username ?? "Driver")
+                    .font(.title2.weight(.bold))
+                    .foregroundColor(GAC.textMain)
 
-                    Button("Share Profile") {}
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(Color(.systemGray6))
-                        .foregroundColor(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                HStack(spacing: 0) {
+                    statButton(title: "Spotted", count: viewModel.spotsCount, enabled: statsInteractive) {
+                        selectedMainTab = .spotted
+                    }
+                    .frame(maxWidth: .infinity)
+                    statButton(title: "Friends", count: viewModel.friendsCount, enabled: statsInteractive) {
+                        if viewModel.isCurrentUser {
+                            Task { await statsViewModel.loadFriends() }
+                        }
+                        showFriendsSheet = true
+                    }
+                    .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.plain)
-            } else if !viewModel.isFriends {
-                Button {
-                    Task { await viewModel.sendFriendRequest() }
-                } label: {
-                    Text(viewModel.hasPendingFriendRequest ? "Pending" : "Add Friend")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(viewModel.hasPendingFriendRequest ? Color(.systemGray6) : GAC.blue)
-                        .foregroundColor(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                .frame(maxWidth: .infinity)
+
+                // Edit/Share are only meaningful for your own profile; someone
+                // else's profile gets a single Add Friend action in that same
+                // space instead (hidden once already friends — there's
+                // nothing to add). Both size to this column's width, not the
+                // full screen.
+                if viewModel.isCurrentUser {
+                    HStack(spacing: 12) {
+                        Button("Edit Profile") { showEditProfileSheet = true }
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 5)
+                            .background(Color(.systemGray6))
+                            .foregroundColor(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                        Button("Share Profile") {}
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 5)
+                            .background(Color(.systemGray6))
+                            .foregroundColor(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                } else if !viewModel.isFriends {
+                    Button {
+                        Task { await viewModel.sendFriendRequest() }
+                    } label: {
+                        Text(viewModel.hasPendingFriendRequest ? "Pending" : "Add Friend")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(viewModel.hasPendingFriendRequest ? Color(.systemGray6) : GAC.blue)
+                            .foregroundColor(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(viewModel.hasPendingFriendRequest)
                 }
-                .buttonStyle(.plain)
-                .disabled(viewModel.hasPendingFriendRequest)
             }
+            .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 
@@ -320,9 +332,9 @@ struct GarageView: View {
     }
 
     private func statButtonContent(title: String, count: Int) -> some View {
-        VStack(spacing: 2) {
+        VStack(alignment: .center, spacing: 2) {
             Text("\(count)")
-                .font(.headline.weight(.semibold))
+                .font(.title3.weight(.bold))
                 .foregroundColor(GAC.textMain)
             Text(title)
                 .font(.caption)
