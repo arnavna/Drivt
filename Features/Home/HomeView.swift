@@ -66,9 +66,6 @@ struct HomeView: View {
                 await social.load()
             }
         }
-        .navigationDestination(for: ActivityCarRef.self) { carRef in
-            ActivityCarDetailView(carRef: carRef)
-        }
         .task {
             async let homeTask: () = viewModel.start()
             async let socialTask: () = social.start()
@@ -160,12 +157,19 @@ struct HomeView: View {
                 .foregroundStyle(AppColor.textFaint)
                 .padding(.vertical, 16)
         } else {
-            VStack(spacing: 0) {
-                let items = viewModel.friendActivities
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    ActivityFeedRow(item: item, onTapAvatar: { previewedUserID = $0 })
-                    if index < items.count - 1 {
-                        Divider().overlay(AppColor.border)
+            LazyVStack(spacing: 16) {
+                ForEach(viewModel.friendActivities) { item in
+                    if case .spot(let spot) = item {
+                        let summary = viewModel.likeSummaries[spot.spotID]
+                        ActivityFeedRow(
+                            item: item,
+                            likeCount: summary?.count ?? 0,
+                            isLiked: summary?.likedByMe ?? false,
+                            onToggleLike: { Task { await viewModel.toggleLike(spotID: spot.spotID) } },
+                            onTapPerson: { previewedUserID = $0 }
+                        )
+                    } else {
+                        ActivityFeedRow(item: item, onTapPerson: { previewedUserID = $0 })
                     }
                 }
             }

@@ -1,0 +1,402 @@
+//
+//  ActivityCarSpotCard.swift
+//  Apex
+//
+//  Home's own media-forward car-spot card, matching the redesign spec
+//  (header row, timestamp/location caption, photo slot, note, footer with
+//  like pill + "tap photo for full view" hint) plus the full-screen photo
+//  viewer it opens on tap. Deliberately independent of Garage's
+//  `CarDetailView`/`SpottedCarCell` — this is Home's own presentation of a
+//  spot, not a reuse of the Garage "Spotted" catalog UI, so the two can
+//  evolve separately without fighting each other.
+//
+
+import SwiftUI
+import NukeUI
+import Nuke
+
+struct ActivityCarSpotCard: View {
+    let spot: SpotActivity
+    var likeCount: Int = 0
+    var isLiked: Bool = false
+    /// `nil` hides the heart button entirely (e.g. while a like summary
+    /// hasn't loaded yet) rather than showing a dead control.
+    var onToggleLike: (() -> Void)? = nil
+    var onTapPerson: ((UUID) -> Void)? = nil
+
+    @State private var showFullPhoto = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
+            captionRow
+            HStack(alignment: .top, spacing: 12) {
+                thumbnail
+                    .onTapGesture { showFullPhoto = true }
+                noteText
+            }
+            footer
+        }
+        .padding(14)
+        .background(AppColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(AppColor.border, lineWidth: 1))
+        .fullScreenCover(isPresented: $showFullPhoto) {
+            ActivitySpotPhotoViewer(spot: spot)
+        }
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 10) {
+            avatar
+
+            // One wrapping Text rather than separate name/action/model
+            // pieces in an HStack — an HStack never wraps regardless of
+            // lineLimit, so a long name ("Stealth Startup") or model would
+            // just get clipped at the trailing edge. This lets the whole
+            // phrase flow across up to two lines instead. The name isn't
+            // its own tap target here (the avatar already opens the
+            // profile) so concatenation doesn't need a per-segment tap
+            // like the game-win card's FlowLayout does.
+            (
+                Text(spot.personName).font(.subheadline.weight(.bold)).foregroundColor(AppColor.textMain)
+                + Text(" spotted a ").font(.subheadline).foregroundColor(AppColor.textMuted)
+                + Text(spot.displayTitle).font(.subheadline.weight(.bold)).foregroundColor(AppColor.brakeOrange)
+            )
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 8)
+
+            Button(action: {}) {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(AppColor.textFaint)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var avatar: some View {
+        ZStack {
+            if let avatarURL = spot.avatarURL, let url = URL(string: avatarURL) {
+                LazyImage(url: url) { state in
+                    if let image = state.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        initialsBadge
+                    }
+                }
+                .processors([ImageProcessors.Resize(size: CGSize(width: 40, height: 40))])
+                .animation(.easeInOut(duration: 0.25))
+            } else {
+                initialsBadge
+            }
+        }
+        .frame(width: 40, height: 40)
+        .clipShape(Circle())
+        .contentShape(Circle())
+        .onTapGesture { onTapPerson?(spot.actorID) }
+    }
+
+    private var initialsBadge: some View {
+        ZStack {
+            AppColor.brakeOrange
+            Text(initials)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundColor(.black)
+        }
+    }
+
+    /// Up to two letters ("Priya Nair" → "PN") — matches the design's
+    /// two-initial badge rather than `AvatarView`'s single-letter fallback.
+    private var initials: String {
+        let letters = spot.personName.split(separator: " ").prefix(2).compactMap(\.first)
+        return letters.isEmpty ? "?" : String(letters).uppercased()
+    }
+
+    // MARK: - Caption row
+
+    private var captionRow: some View {
+        HStack(spacing: 5) {
+            Text(spot.timeAgo)
+            if let place = spot.spot.locationLabel, !place.isEmpty {
+                Text("·")
+                Image(systemName: "mappin")
+                    .font(.system(size: 10, weight: .semibold))
+                Text(place)
+            }
+        }
+        .font(.caption.weight(.medium))
+        .foregroundColor(AppColor.textFaint)
+    }
+
+    // MARK: - Thumbnail
+
+    private let thumbnailSide: CGFloat = 76
+
+    /// Small square thumbnail (Beli-style row layout) rather than a
+    /// full-width hero photo — the feed is a list of spots, not a single
+    /// photo per screen, so a big image per row was overkill both visually
+    /// and for egress.
+    @ViewBuilder
+    private var thumbnail: some View {
+        ZStack {
+            if let urlString = spot.spot.imageURL,
+               let url = URL(string: urlString)?.supabaseThumbnail(width: 160, height: 160) {
+                LazyImage(url: url) { state in
+                    if let image = state.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        SpotPhotoPlaceholder(caption: "SPOT", uppercased: true)
+                    }
+                }
+                // The URL itself now points at Supabase Storage's
+                // `render/image` endpoint with width/height/quality params
+                // (see `URL.supabaseThumbnail`), so the CDN sends an
+                // already-downsized file — this cuts egress at the network
+                // layer, unlike an `ImageProcessors.Resize` alone, which
+                // only shrinks the image *after* the full-resolution bytes
+                // have already been downloaded. The resize processor here
+                // just matches the decode target to the thumbnail's actual
+                // on-screen size (2x of 76pt) so nothing is decoded larger
+                // than it's ever displayed.
+                .processors([ImageProcessors.Resize(size: CGSize(width: thumbnailSide * 2, height: thumbnailSide * 2))])
+                .animation(.easeInOut(duration: 0.25))
+            } else {
+                SpotPhotoPlaceholder(caption: "SPOT", uppercased: true)
+            }
+        }
+        .frame(width: thumbnailSide, height: thumbnailSide)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    // MARK: - Note
+
+    /// `car_spots` has no dedicated caption column yet — `note` is the
+    /// closest existing field (optional, spotter-authored), so it fills
+    /// this slot; falls back to a placeholder so the caption line's
+    /// typography stays visually anchored even when the spotter didn't
+    /// write one. Wraps (no truncation) up to two lines, matching the
+    /// header's wrapping behavior rather than clipping with an ellipsis.
+    private var noteText: some View {
+        Text(spot.spot.note?.isEmpty == false ? spot.spot.note! : "No notes added for this spot.")
+            .font(.subheadline)
+            .italic(spot.spot.note?.isEmpty != false)
+            .foregroundColor(spot.spot.note?.isEmpty == false ? AppColor.textMuted : AppColor.textFaint)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: - Footer
+
+    private var footer: some View {
+        HStack {
+            if let onToggleLike {
+                Button(action: onToggleLike) {
+                    HStack(spacing: 5) {
+                        Image(systemName: isLiked ? "heart.fill" : "heart")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(isLiked ? AppColor.brakeOrange : AppColor.textMain)
+                        Text("\(likeCount)")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(AppColor.textMain)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(AppColor.raised)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            Spacer(minLength: 8)
+
+            Text("Tap photo for full view")
+                .font(.caption)
+                .foregroundColor(AppColor.textFaint)
+        }
+    }
+}
+
+// MARK: - Full-screen photo viewer
+
+/// The "detailed spot view" opened by tapping the card's thumbnail — the
+/// full-resolution photo centered on screen with its caption directly
+/// underneath, a top-right close button, and a tap-anywhere-outside-the-
+/// photo-to-dismiss background. Not Garage's `CarDetailView` info page
+/// (that one has make/model/location sections; this is a quick-look).
+struct ActivitySpotPhotoViewer: View {
+    let spot: SpotActivity
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            // Tapping anywhere on the black background dismisses; `photo`
+            // below adds its own no-op tap gesture so a tap that lands on
+            // the photo itself doesn't fall through to this one.
+            Color.black.ignoresSafeArea()
+                .onTapGesture { dismiss() }
+
+            VStack(spacing: 14) {
+                Spacer(minLength: 0)
+
+                photo
+                    .onTapGesture {}
+
+                captionText
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+
+                Spacer(minLength: 0)
+            }
+
+            closeButton
+        }
+        .statusBarHidden()
+    }
+
+    @ViewBuilder
+    private var photo: some View {
+        ZStack {
+            if let urlString = spot.spot.imageURL, let url = URL(string: urlString) {
+                LazyImage(url: url) { state in
+                    if let image = state.image {
+                        image.resizable().scaledToFit()
+                    } else {
+                        SpotPhotoPlaceholder(caption: "full spotted photo", uppercased: false)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.25))
+            } else {
+                SpotPhotoPlaceholder(caption: "full spotted photo", uppercased: false)
+            }
+        }
+        .frame(height: 420)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+    }
+
+    private var closeButton: some View {
+        VStack {
+            HStack {
+                Spacer()
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(width: 30, height: 30)
+                        .background(Color.white.opacity(0.15))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer()
+        }
+        .padding(.top, 12)
+        .padding(.trailing, 16)
+    }
+
+    private var captionText: Text {
+        var text = Text(spot.personName).font(.subheadline.weight(.bold)).foregroundColor(.white)
+            + Text(" spotted a ").font(.subheadline).foregroundColor(.white.opacity(0.7))
+            + Text(spot.displayTitle).font(.subheadline.weight(.bold)).foregroundColor(AppColor.brakeOrange)
+        if let place = spot.spot.locationLabel, !place.isEmpty {
+            text = text + Text(" in \(place)").font(.subheadline).foregroundColor(.white.opacity(0.7))
+        }
+        return text
+    }
+}
+
+// MARK: - Supabase Storage thumbnail transform
+
+private extension URL {
+    /// Rewrites a Supabase Storage public object URL into its `render/image`
+    /// counterpart with `width`/`height`/`resize`/`quality` query params, so
+    /// the CDN serves an already-downsized file instead of the full-res
+    /// upload. This is what actually cuts *network* egress for the feed's
+    /// thumbnail — `ImageProcessors.Resize` alone only shrinks the image
+    /// client-side *after* the full-resolution bytes have already been
+    /// downloaded, so it saves decode/memory cost but not bandwidth.
+    ///
+    /// Requires Supabase Storage's Image Transformation to be enabled on
+    /// the project (a paid add-on, not something verifiable from this
+    /// session — no Supabase MCP connection here). If it isn't enabled,
+    /// the `render/image` request fails and `LazyImage` falls back to
+    /// `SpotPhotoPlaceholder` exactly like any other failed load, so this
+    /// degrades gracefully rather than breaking the feed — but the
+    /// thumbnail won't actually show a photo until it's turned on.
+    ///
+    /// Falls back to the original URL untouched if it doesn't match
+    /// Supabase's `/storage/v1/object/public/...` shape.
+    func supabaseThumbnail(width: Int, height: Int, quality: Int = 65) -> URL {
+        guard let range = absoluteString.range(of: "/storage/v1/object/public/") else { return self }
+        let transformed = absoluteString.replacingCharacters(in: range, with: "/storage/v1/render/image/public/")
+        guard var components = URLComponents(string: transformed) else { return self }
+        components.queryItems = [
+            URLQueryItem(name: "width", value: String(width)),
+            URLQueryItem(name: "height", value: String(height)),
+            URLQueryItem(name: "resize", value: "cover"),
+            URLQueryItem(name: "quality", value: String(quality))
+        ]
+        return components.url ?? self
+    }
+}
+
+// MARK: - Placeholder
+
+/// Diagonal-stripe "image slot" placeholder, standing in for a spot photo
+/// that hasn't loaded (or doesn't exist) — matches the redesign's
+/// placeholder treatment at both card and full-screen size.
+///
+/// Uses the system monospaced font as a stand-in for the design's
+/// 'JetBrains Mono' — that font isn't bundled in the app (no font files or
+/// `UIAppFonts` entries anywhere in the project), and adding a new bundled
+/// font is a bigger, separate change than this view warrants.
+private struct SpotPhotoPlaceholder: View {
+    let caption: String
+    var uppercased: Bool = true
+
+    var body: some View {
+        ZStack {
+            AppColor.raised
+            Canvas { context, size in
+                let spacing: CGFloat = 18
+                var x: CGFloat = -size.height
+                while x < size.width {
+                    var path = Path()
+                    path.move(to: CGPoint(x: x, y: size.height))
+                    path.addLine(to: CGPoint(x: x + size.height, y: 0))
+                    context.stroke(path, with: .color(AppColor.border.opacity(0.6)), lineWidth: 6)
+                    x += spacing
+                }
+            }
+            Text(uppercased ? caption.uppercased() : caption)
+                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .tracking(2)
+                .foregroundColor(AppColor.brakeOrange)
+        }
+    }
+}
+
+#Preview {
+    ScrollView {
+        VStack(spacing: 16) {
+            ForEach(HomeSampleData.activity) { item in
+                if case .spot(let spot) = item {
+                    ActivityCarSpotCard(spot: spot, likeCount: 87, isLiked: true)
+                }
+            }
+        }
+        .padding()
+    }
+    .background(AppColor.background)
+}

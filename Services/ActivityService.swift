@@ -13,12 +13,13 @@ struct ActivityFeedEntry: Codable, Identifiable, Sendable {
     let createdAt: Date
     let actor: ActorSummary?
     let car: CarSummary?
-    let spot: SpotSummary?
+    let spot: Spot?
     let drive: DriveSummary?
     let modification: ModificationSummary?
+    let game: GameSummary?
 
     enum CodingKeys: String, CodingKey {
-        case id, type, actor, car, spot, drive, modification
+        case id, type, actor, car, spot, drive, modification, game
         case actorID   = "actor_id"
         case createdAt = "created_at"
     }
@@ -61,16 +62,6 @@ struct ActivityFeedEntry: Codable, Identifiable, Sendable {
         }
     }
 
-    struct SpotSummary: Codable, Sendable {
-        let make: String
-        let model: String
-        let locationLabel: String?
-        enum CodingKeys: String, CodingKey {
-            case make, model
-            case locationLabel = "location_label"
-        }
-    }
-
     struct DriveSummary: Codable, Sendable {
         let distanceMiles: Double?
         enum CodingKeys: String, CodingKey {
@@ -81,6 +72,42 @@ struct ActivityFeedEntry: Codable, Identifiable, Sendable {
     struct ModificationSummary: Codable, Sendable {
         let type: ModificationType
         let car: CarSummary?
+    }
+
+    /// Joined only for `game_won` rows (see `game_id` on `activities`).
+    /// `participants` includes every row in `game_participants` for this
+    /// game regardless of status — `HomeViewModel.toItem` filters to
+    /// accepted/joined and excludes the winner when building the
+    /// "won with Y, Z, and others" list.
+    struct GameSummary: Codable, Sendable {
+        let id: UUID
+        let participants: [ParticipantSummary]
+
+        struct ParticipantSummary: Codable, Sendable {
+            let userID: UUID
+            let status: String
+            let profile: ParticipantProfile?
+            enum CodingKeys: String, CodingKey {
+                case userID = "user_id"
+                case status
+                case profile
+            }
+        }
+
+        /// Deliberately lighter than `ActivityFeedEntry.ActorSummary` — this
+        /// join only needs enough to render a name + avatar hook, not the
+        /// location-sharing flag that struct also carries.
+        struct ParticipantProfile: Codable, Sendable {
+            let displayName: String?
+            let username: String?
+            let avatarURL: String?
+            enum CodingKeys: String, CodingKey {
+                case displayName = "display_name"
+                case username
+                case avatarURL   = "avatar_url"
+            }
+            var label: String { displayName ?? username ?? "Someone" }
+        }
     }
 }
 
@@ -155,8 +182,8 @@ struct ActivityService {
         try await insert(type: .friendAccepted)
     }
 
-    func logGameWon() async throws {
-        try await insert(type: .gameWon)
+    func logGameWon(gameID: UUID) async throws {
+        try await insert(type: .gameWon, gameID: gameID)
     }
 
     func logGameProgress() async throws {
@@ -174,10 +201,20 @@ struct ActivityService {
 
     // MARK: - Read (called by HomeViewModel)
 
-    /// Fetches the signed-in user's home feed: their own activities plus
-    /// activities from accepted friends, newest first, limited to 50 rows.
-    /// Uses PostgREST embedded joins to pull related profile/car/spot/drive
-    /// in a single round-trip.
+    /// Fetches friends-only Home feed activity, newest first, limited to 50
+    /// rows. Uses PostgREST embedded joins to pull related profile/car/spot/
+    /// game (with participants) in a single round-trip.
+    ///
+    /// Restricted server-side to the two post types the redesigned Home
+    /// feed actually renders (`car_spotted`, `game_won`) — everything else
+    /// (car_added, drive_logged, friend_accepted, game_progress,
+    /// modification_added) is filtered out in the query itself, not
+    /// client-side, so we never pay egress for rows we'd just discard.
+    ///
+    /// Deliberately excludes the signed-in user's own activities — this is
+    /// a *friend* activity feed, so `actorIDs` below is friends only (no
+    /// `+ [me]`, unlike `fetchMapActivities`, which still needs the user's
+    /// own spots for their own map pins).
     func fetchHomeFeed() async throws -> [ActivityFeedEntry] {
         let me = try await requireUserID()
 
@@ -200,7 +237,12 @@ struct ActivityService {
 
         let (sent, received) = try await (sentRows, receivedRows)
         let friendIDs = sent.map(\.addresseeID) + received.map(\.requesterID)
-        let actorIDs  = (friendIDs + [me]).map { $0.uuidString.lowercased() }
+        let actorIDs  = friendIDs.map { $0.uuidString.lowercased() }
+
+        // No friends yet → skip the query entirely rather than sending
+        // `.in("actor_id", values: [])`, which PostgREST would otherwise
+        // have to evaluate against every row just to match nothing.
+        guard !actorIDs.isEmpty else { return [] }
 
         // Single query: activity rows + related data via PostgREST joins.
         // The `actor:profiles(...)` alias works because actor_id is the only
@@ -211,11 +253,13 @@ struct ActivityService {
                 id, actor_id, type, created_at,
                 actor:profiles(display_name, username, avatar_url, activity_location_enabled),
                 car:cars(id, make, model, year, color, nickname, image_url, car_type),
-                spot:car_spots(make, model, location_label),
+                spot:car_spots(id, spotter_id, make, model, year, color, trim, image_url, location_label, note, spotted_at),
                 drive:drives(distance_miles),
-                modification:car_modifications(type, car:cars(id, make, model, year, color, nickname, image_url, car_type))
+                modification:car_modifications(type, car:cars(id, make, model, year, color, nickname, image_url, car_type)),
+                game:games(id, participants:game_participants(user_id, status, profile:profiles!user_id(display_name, username, avatar_url)))
             """)
             .in("actor_id", values: actorIDs)
+            .in("type", values: [ActivityType.carSpotted.rawValue, ActivityType.gameWon.rawValue])
             .order("created_at", ascending: false)
             .limit(50)
             .execute()
@@ -306,7 +350,8 @@ struct ActivityService {
         carID: UUID? = nil,
         carSpotID: UUID? = nil,
         driveID: UUID? = nil,
-        modificationID: UUID? = nil
+        modificationID: UUID? = nil,
+        gameID: UUID? = nil
     ) async throws {
         let userID = try await requireUserID()
         struct NewActivity: Encodable {
@@ -316,6 +361,7 @@ struct ActivityService {
             let car_spot_id: UUID?
             let drive_id: UUID?
             let car_modification_id: UUID?
+            let game_id: UUID?
         }
         let payload = NewActivity(
             actor_id: userID,
@@ -323,7 +369,8 @@ struct ActivityService {
             car_id: carID,
             car_spot_id: carSpotID,
             drive_id: driveID,
-            car_modification_id: modificationID
+            car_modification_id: modificationID,
+            game_id: gameID
         )
         try await supabase.from("activities").insert(payload).execute()
     }

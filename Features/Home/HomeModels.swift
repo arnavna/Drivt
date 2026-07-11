@@ -10,69 +10,64 @@ import Combine
 
 import Foundation
 
-/// Kind of friend activity in the feed.
-enum ActivityKind {
-    case spot    // spotted a car (teal)
-    case drive   // logged a drive (orange)
-    case garage  // added a car to garage (blue)
-    case social  // friend joined / friend_accepted (green)
-    case game    // game_won / game_progress (amber)
-}
+/// A single entry in the friend activity feed — one of the two high-value
+/// post types the redesigned Home feed shows (see `HomeViewModel.toItem`).
+/// Minor notifications (garage adds, drives, friend joins, challenge
+/// progress) are filtered out server-side in `ActivityService.fetchHomeFeed`
+/// and never reach this layer.
+enum ActivityItem: Identifiable {
+    case spot(SpotActivity)
+    case gameWin(GameWinActivity)
 
-/// A single entry in the friend activity feed.
-struct ActivityItem: Identifiable {
-    let id = UUID()
-    /// `nil` for static sample rows — real feed rows always have one, and
-    /// it's what a tapped avatar opens a profile preview for.
-    let actorID: UUID?
-    let person: String
-    let avatarURL: String?
-    let kind: ActivityKind
-    let action: String
-    let place: String
-    let timeAgo: String
-    /// Set only for garage/dream-car (and modification) activities — lets
-    /// the row show a tappable photo that navigates to the car's detail page.
-    let carRef: ActivityCarRef?
-
-    init(
-        actorID: UUID? = nil,
-        person: String,
-        avatarURL: String? = nil,
-        kind: ActivityKind,
-        action: String,
-        place: String,
-        timeAgo: String,
-        carRef: ActivityCarRef? = nil
-    ) {
-        self.actorID = actorID
-        self.person = person
-        self.avatarURL = avatarURL
-        self.kind = kind
-        self.action = action
-        self.place = place
-        self.timeAgo = timeAgo
-        self.carRef = carRef
+    var id: UUID {
+        switch self {
+        case .spot(let a):    return a.id
+        case .gameWin(let a): return a.id
+        }
     }
 }
 
-/// Lightweight, navigable reference to a car shown in the activity feed —
-/// carries just enough to render a read-only detail screen without a
-/// second network round-trip.
-struct ActivityCarRef: Identifiable, Hashable {
+/// A friend spotting a car in the wild — the feed's star post type. Backed
+/// by a `car_spotted` activity joined to its full `car_spots` row, so
+/// tapping the card can push straight into `CarDetailView` with no second
+/// fetch (see `ActivityService.fetchHomeFeed`'s `spot:car_spots(...)` join).
+struct SpotActivity: Identifiable {
+    /// The `activities` row id.
     let id: UUID
-    let make: String
-    let model: String
-    let year: Int?
-    let color: String?
-    let nickname: String?
-    let imageURL: String?
-    let carType: CarCategory
+    /// `spot.locationLabel` is already privacy-scrubbed to match the card's
+    /// gating (nil unless the actor opted in via Settings → Activity
+    /// location) — see `HomeViewModel.toItem`. Never re-derive location
+    /// from this without re-checking that gate.
+    let spot: Spot
+    let actorID: UUID
+    let personName: String
+    let avatarURL: String?
+    let timeAgo: String
 
-    var displayTitle: String {
-        if let year { return "\(year) \(make) \(model)" }
-        return "\(make) \(model)"
-    }
+    /// `car_spots.id` — keys into `SpotLikeService`'s `spot_likes`
+    /// summaries for the card's heart button.
+    var spotID: UUID { spot.id }
+    var displayTitle: String { spot.displayTitle }
+}
+
+/// A friend winning a game, with the other participants who played it —
+/// each name renders as a tappable hook to that person's profile.
+struct GameWinActivity: Identifiable {
+    /// The `activities` row id.
+    let id: UUID
+    let winner: PersonRef
+    /// Accepted/joined participants other than the winner — see
+    /// `HomeViewModel.toItem`'s `.gameWon` case for the filtering.
+    let otherPlayers: [PersonRef]
+    let timeAgo: String
+}
+
+/// Minimal, tappable person reference — an avatar/name hook to a profile,
+/// shared by both activity card types.
+struct PersonRef: Identifiable, Hashable {
+    let id: UUID
+    let name: String
+    let avatarURL: String?
 }
 
 /// Static sample data — preview-only (see each file's `#Preview`), never
@@ -80,19 +75,32 @@ struct ActivityCarRef: Identifiable, Hashable {
 /// are both backed by real data in `HomeViewModel`.
 enum HomeSampleData {
     static let activity: [ActivityItem] = [
-        ActivityItem(person: "Rohan", kind: .spot,
-                     action: "spotted a Civic Si", place: "Georgia Ave", timeAgo: "12m"),
-        ActivityItem(person: "Dev", kind: .drive,
-                     action: "logged a 12-mile drive", place: "Norbeck", timeAgo: "48m"),
-        ActivityItem(person: "Savar", kind: .garage,
-                     action: "added a WRX to his garage", place: "Rockville", timeAgo: "2h"),
-        ActivityItem(person: "Declan", kind: .spot,
-                     action: "spotted a GT3", place: "Downtown Silver Spring", timeAgo: "3h"),
-        ActivityItem(person: "Arnav", kind: .drive,
-                     action: "logged a 28-mile drive", place: "ICC", timeAgo: "5h"),
-        ActivityItem(person: "Dhrusha", kind: .spot,
-                     action: "spotted an M3", place: "Bethesda", timeAgo: "Yesterday"),
-        ActivityItem(person: "Heacy", kind: .garage,
-                     action: "added a Crosstrek to her garage", place: "UMD", timeAgo: "Yesterday")
+        .spot(SpotActivity(
+            id: UUID(),
+            spot: Spot(
+                id: UUID(), spotterID: UUID(), make: "Honda", model: "Civic Si",
+                imageURL: nil, locationLabel: "Georgia Ave", note: "Clean fitment on this one",
+                spottedAt: .now
+            ),
+            actorID: UUID(), personName: "Rohan", avatarURL: nil, timeAgo: "12m"
+        )),
+        .spot(SpotActivity(
+            id: UUID(),
+            spot: Spot(
+                id: UUID(), spotterID: UUID(), make: "Porsche", model: "GT3",
+                imageURL: nil, locationLabel: "Downtown Silver Spring", note: nil,
+                spottedAt: .now
+            ),
+            actorID: UUID(), personName: "Declan", avatarURL: nil, timeAgo: "3h"
+        )),
+        .gameWin(GameWinActivity(
+            id: UUID(),
+            winner: PersonRef(id: UUID(), name: "Dev", avatarURL: nil),
+            otherPlayers: [
+                PersonRef(id: UUID(), name: "Savar", avatarURL: nil),
+                PersonRef(id: UUID(), name: "Arnav", avatarURL: nil)
+            ],
+            timeAgo: "5h"
+        ))
     ]
 }

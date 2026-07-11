@@ -6,6 +6,10 @@ import Supabase
 @MainActor
 final class HomeViewModel: ObservableObject {
     @Published var friendActivities: [ActivityItem] = []
+    /// Like state for every spot in `friendActivities`, keyed by
+    /// `car_spots.id` — populated alongside the feed, updated optimistically
+    /// by `toggleLike`. See `SpotActivityCard`'s heart button.
+    @Published private(set) var likeSummaries: [UUID: SpotLikeSummary] = [:]
     /// The signed-in user's most recently created active Spot Race game, if
     /// any — drives the Home game banner's Live state. `nil` means the
     /// banner falls back to its Empty state (see `HomeGameBannerView`).
@@ -30,6 +34,7 @@ final class HomeViewModel: ObservableObject {
     private let userService      = UserService()
     private let garageService    = GarageService()
     private let gameService      = GameService()
+    private let spotLikeService  = SpotLikeService()
 
     private var activitiesChannel: RealtimeChannelV2?
 
@@ -88,6 +93,15 @@ final class HomeViewModel: ObservableObject {
             self.profile = profile
             dailyDriverCar = cars.first { $0.id == profile.dailyDriverCarID }
 
+            // Best-effort — a like-summary hiccup shouldn't fail the whole
+            // Home load; spots just start at an untouched 0/unliked state
+            // (still fully tappable — see `toggleLike`) until the next load.
+            let spotIDs = friendActivities.compactMap { item -> UUID? in
+                if case .spot(let spot) = item { return spot.spotID }
+                return nil
+            }
+            likeSummaries = (try? await spotLikeService.fetchLikeSummaries(spotIDs: spotIDs)) ?? [:]
+
             // Most recently created active game — same "featured" pick
             // `GamesViewModel.featuredGame` uses (fetch is already newest-first).
             activeGame = games.first
@@ -115,6 +129,25 @@ final class HomeViewModel: ObservableObject {
         await loadHomeFeed()
     }
 
+    // MARK: - Likes
+
+    /// Optimistic flip of one spot's like state, reverted if the write
+    /// fails — same pattern as `GarageViewModel.toggleLike`.
+    func toggleLike(spotID: UUID) async {
+        let previous = likeSummaries[spotID] ?? SpotLikeSummary(count: 0, likedByMe: false)
+        let wasLiked = previous.likedByMe
+        likeSummaries[spotID] = SpotLikeSummary(count: previous.count + (wasLiked ? -1 : 1), likedByMe: !wasLiked)
+        do {
+            if wasLiked {
+                try await spotLikeService.unlike(spotID: spotID)
+            } else {
+                try await spotLikeService.like(spotID: spotID)
+            }
+        } catch {
+            likeSummaries[spotID] = previous
+        }
+    }
+
     // MARK: - Realtime
 
     private func subscribeToActivities() async {
@@ -133,6 +166,10 @@ final class HomeViewModel: ObservableObject {
 
     // MARK: - Mapping
 
+    /// `fetchHomeFeed()` already restricts the query to `car_spotted` and
+    /// `game_won` rows — this only has to shape those two into their card
+    /// models. Returns `nil` if the row's required join is missing (e.g. the
+    /// referenced spot/game was deleted after the activity was logged).
     private func toItem(_ entry: ActivityFeedEntry) -> ActivityItem? {
         let name = entry.actor?.label ?? "Someone"
         let avatarURL = entry.actor?.avatarURL
@@ -140,73 +177,40 @@ final class HomeViewModel: ObservableObject {
 
         switch entry.type {
         case .carSpotted:
-            guard let spot = entry.spot else { return nil }
+            guard var spot = entry.spot else { return nil }
             // Only show the (already-vague, never-exact) location if the
-            // actor has opted in via Settings → Activity location.
+            // actor has opted in via Settings → Activity location — scrub
+            // it out of the joined Spot itself so nothing downstream (the
+            // card, or a tap into CarDetailView) can leak it by accident.
+            // `latitude`/`longitude` were never selected by the query in
+            // the first place (see fetchHomeFeed), so they're already nil
+            // regardless of this flag.
             let showsLocation = entry.actor?.activityLocationEnabled == true
-            return ActivityItem(
+            if !showsLocation { spot.locationLabel = nil }
+            return .spot(SpotActivity(
+                id: entry.id,
+                spot: spot,
                 actorID: entry.actorID,
-                person: name,
+                personName: name,
                 avatarURL: avatarURL,
-                kind: .spot,
-                action: "spotted a \(spot.make) \(spot.model)",
-                place: showsLocation ? (spot.locationLabel ?? "nearby") : "",
                 timeAgo: time
-            )
-        case .carAdded:
-            guard let car = entry.car else { return nil }
-            let toGarage = car.carType == .dream ? "added a \(car.display) to their dream garage"
-                                                  : "added a \(car.display) to their garage"
-            return ActivityItem(
-                actorID: entry.actorID,
-                person: name,
-                avatarURL: avatarURL,
-                kind: .garage,
-                action: toGarage,
-                place: "",
-                timeAgo: time,
-                carRef: ActivityCarRef(
-                    id: car.id, make: car.make, model: car.model, year: car.year,
-                    color: car.color, nickname: car.nickname, imageURL: car.imageURL,
-                    carType: car.carType
-                )
-            )
-        case .driveLogged:
-            let miles: String
-            if let d = entry.drive?.distanceMiles { miles = "\(Int(d))-mi" }
-            else { miles = "a" }
-            return ActivityItem(
-                actorID: entry.actorID,
-                person: name,
-                avatarURL: avatarURL,
-                kind: .drive,
-                action: "logged a \(miles) drive",
-                place: "",
-                timeAgo: time
-            )
-        case .friendAccepted:
-            return ActivityItem(actorID: entry.actorID, person: name, avatarURL: avatarURL, kind: .social,
-                                action: "joined Apex", place: "", timeAgo: time)
+            ))
         case .gameWon:
-            return ActivityItem(actorID: entry.actorID, person: name, avatarURL: avatarURL, kind: .game,
-                                action: "won a car spotting game", place: "", timeAgo: time)
-        case .gameProgress:
-            return ActivityItem(actorID: entry.actorID, person: name, avatarURL: avatarURL, kind: .game,
-                                action: "is leading the challenge", place: "", timeAgo: time)
-        case .modificationAdded:
-            guard let mod = entry.modification, let car = mod.car else { return nil }
-            return ActivityItem(
-                person: name,
-                kind: .garage,
-                action: "added \(mod.type.displayName.lowercased()) to their \(car.display)",
-                place: "",
-                timeAgo: time,
-                carRef: ActivityCarRef(
-                    id: car.id, make: car.make, model: car.model, year: car.year,
-                    color: car.color, nickname: car.nickname, imageURL: car.imageURL,
-                    carType: car.carType
-                )
-            )
+            guard let game = entry.game else { return nil }
+            let others = game.participants
+                .filter { $0.userID != entry.actorID && ($0.status == "accepted" || $0.status == "joined") }
+                .map { PersonRef(id: $0.userID, name: $0.profile?.label ?? "Someone", avatarURL: $0.profile?.avatarURL) }
+            return .gameWin(GameWinActivity(
+                id: entry.id,
+                winner: PersonRef(id: entry.actorID, name: name, avatarURL: avatarURL),
+                otherPlayers: others,
+                timeAgo: time
+            ))
+        case .carAdded, .driveLogged, .friendAccepted, .gameProgress, .modificationAdded:
+            // Minor notifications — the server-side query already excludes
+            // these types, but keep the guard so a future query change
+            // fails closed (dropped row) rather than crashing the mapping.
+            return nil
         }
     }
 }
