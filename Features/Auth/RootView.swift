@@ -9,6 +9,7 @@ import Auth
 /// never finished onboarding — are routed into OnboardingView instead of the tabs.
 struct RootView: View {
     @ObservedObject var auth: AuthService
+    @EnvironmentObject private var deepLinks: DeepLinkRouter
     @State private var profile: Profile?
 
     // Presentation for ResetPasswordView is its own state rather than a
@@ -50,6 +51,9 @@ struct RootView: View {
         .fullScreenCover(isPresented: $showResetPassword) {
             ResetPasswordView()
                 .environmentObject(auth)
+        }
+        .sheet(item: $deepLinks.profileIDToShow) { userID in
+            ProfilePreviewView(userID: userID)
         }
         .onChange(of: auth.isRecoveringPassword) { _, isRecovering in
             if isRecovering {

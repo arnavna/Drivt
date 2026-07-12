@@ -212,6 +212,22 @@ final class UserService {
         }
     }
 
+    // MARK: - Referral
+
+    /// Sets `referrer_id` on the current user's profile — called once, right
+    /// after signup, from the pending id `ReferralService` captured off an
+    /// incoming invite/profile link. `referrer_id` is nullable and unset by
+    /// default (no invite link opened), so this is only called when a
+    /// pending id actually exists; not part of the trigger-created row.
+    func setReferrer(_ referrerID: UUID) async throws {
+        let userID = try await requireUserID()
+        try await supabase
+            .from("profiles")
+            .update(["referrer_id": referrerID.uuidString])
+            .eq("id", value: userID)
+            .execute()
+    }
+
     // MARK: - Avatar
 
     /// Uploads a new avatar to the `avatars` bucket at `<userID>/<filename>`

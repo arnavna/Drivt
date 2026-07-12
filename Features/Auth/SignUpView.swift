@@ -96,6 +96,9 @@ struct SignUpView: View {
                 }
                 switch try await auth.signUp(email: normalizedEmail, password: password) {
                 case .signedIn:
+                    // Session (and the trigger-created profiles row) exist
+                    // immediately — safe to write referrer_id now.
+                    await ReferralService.consumePendingReferrer()
                     // RootView swaps to OnboardingView via the published session.
                     break
                 case .confirmationRequired:

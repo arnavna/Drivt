@@ -49,7 +49,7 @@ final class HomeSocialViewModel: ObservableObject {
     /// ShareLink and each contact's iMessage invite call this so the two
     /// sharing paths always produce the exact same link/message.
     func inviteLink(referrerID: UUID) -> URL {
-        ReferralService.inviteLinkHTTPSFallback(referrerID: referrerID)
+        ReferralService.inviteLinkHTTPS(referrerID: referrerID)
     }
 
     func inviteMessage(referrerID: UUID) -> String {
