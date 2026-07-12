@@ -8,3 +8,5 @@ supabase/.temp/
 # Xcode user data
 *.xcuserstate
 **/xcuserdata/
+
+web/node_modules/
