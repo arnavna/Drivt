@@ -7,6 +7,7 @@ import GoogleSignInSwift
 /// Night Drive themed. Hosts the auth flow's single NavigationStack.
 struct WelcomeView: View {
     @EnvironmentObject private var auth: AuthService
+    @EnvironmentObject private var deepLinks: DeepLinkRouter
 
     @State private var isSigningIn = false
     @State private var errorMessage: String?
@@ -101,6 +102,17 @@ struct WelcomeView: View {
             }
         }
         .tint(AppColor.brakeOrange)
+        .onChange(of: deepLinks.shouldRouteToSignUp) { _, shouldRoute in
+            guard shouldRoute else { return }
+            path.append(.signUp)
+            deepLinks.shouldRouteToSignUp = false
+        }
+        .task {
+            if deepLinks.shouldRouteToSignUp {
+                path.append(.signUp)
+                deepLinks.shouldRouteToSignUp = false
+            }
+        }
     }
 
     private func signInWithGoogle() {

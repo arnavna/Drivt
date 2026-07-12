@@ -123,6 +123,9 @@ struct EmailVerificationView: View {
             defer { isSubmitting = false }
             do {
                 try await auth.verifyEmailSignup(email: email, code: code)
+                // Session (and the trigger-created profiles row) exist now
+                // that the account is confirmed — safe to write referrer_id.
+                await ReferralService.consumePendingReferrer()
                 // Success: RootView swaps to onboarding/tabs via the published session.
             } catch {
                 errorMessage = "That code didn't check out. Request a new one and try again."

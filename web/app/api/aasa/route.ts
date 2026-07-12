@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
 
-// Fill in after step 3 confirms these values:
-//   TEAM_ID     — Apple Developer Team ID (Membership tab, developer.apple.com)
-//   BUNDLE_ID   — the app's bundle identifier (Xcode target's Signing & Capabilities)
-const TEAM_ID = "REPLACE_WITH_TEAM_ID";
-const BUNDLE_ID = "REPLACE_WITH_BUNDLE_ID";
+const TEAM_ID = "4P49TR7S6M";
+const BUNDLE_ID = "CarSocial.StealthStartup";
 const APP_ID = `${TEAM_ID}.${BUNDLE_ID}`;
 
 export async function GET() {

@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 
-// Same fallback as /profile/[id]: only reached when the app isn't installed.
-// The referrer id (`id`) is on the App Store URL as `ref` so it survives the
-// store round-trip; ReferralService reads it from the first `apex://` open
-// after install (see step 3/5).
-const APP_STORE_BASE = "https://apps.apple.com/app/idREPLACE_WITH_APP_STORE_ID";
+// Same fallback as /profile/[id]: only reached when the app isn't installed,
+// so this is a straight App Store redirect. The referrer id does NOT survive
+// a fresh install (iOS strips query params; no deferred deep-linking service
+// is wired up) — referrer capture only works when the app is already
+// installed and the universal link opens it directly.
+const APP_STORE_URL = "https://apps.apple.com/app/id1234567890";
 
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
-  const url = `${APP_STORE_BASE}?ct=invite&pt=REPLACE&mt=8&ref=${encodeURIComponent(params.id)}`;
-  return NextResponse.redirect(url, { status: 302 });
+  return NextResponse.redirect(APP_STORE_URL, { status: 302 });
 }
