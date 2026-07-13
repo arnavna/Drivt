@@ -93,6 +93,7 @@ struct HomeView: View {
         .sheet(isPresented: $showInviteShareSheet) {
             if let referrerID = auth.currentUserID {
                 ShareSheet(activityItems: [social.inviteMessage(referrerID: referrerID)])
+                    .presentationDetents([.medium, .large])
             }
         }
         .sheet(isPresented: $showSettings, onDismiss: {
@@ -165,7 +166,9 @@ struct HomeView: View {
                             item: item,
                             likeCount: summary?.count ?? 0,
                             isLiked: summary?.likedByMe ?? false,
+                            commentCount: viewModel.commentCounts[spot.id] ?? 0,
                             onToggleLike: { Task { await viewModel.toggleLike(spotID: spot.spotID) } },
+                            onCommentCountChange: { viewModel.setCommentCount(activityID: spot.id, count: $0) },
                             onTapPerson: { previewedUserID = $0 }
                         )
                     } else {

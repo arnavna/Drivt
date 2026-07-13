@@ -41,18 +41,22 @@ private struct EmptyGameBanner: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
                 ZStack {
-                    Circle()
-                        .fill(AppColor.raised)
-                        .frame(width: 44, height: 44)
-                    Image(systemName: "flag.checkered")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(AppColor.textFaint)
+                    LinearGradient(
+                        colors: [AppColor.brakeOrange, Color(hex: 0xB5372B)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    )
+                    Image(systemName: "flag.fill")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(.white)
                 }
+                .frame(width: 44, height: 44)
+                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("No active game")
-                        .font(.subheadline.weight(.semibold))
+                    Text("Hop Into a Match")
+                        .font(.system(size: 17, weight: .heavy))
                         .foregroundStyle(AppColor.textMain)
-                    Text("Challenge friends to a car spotting race.")
+                    Text("Challenge your friends today!")
                         .font(.caption)
                         .foregroundStyle(AppColor.textMuted)
                 }
@@ -60,20 +64,39 @@ private struct EmptyGameBanner: View {
             }
 
             Button(action: onStartGame) {
-                Text("Start a new game")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(AppColor.brakeOrange)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                HStack(spacing: 8) {
+                    Text("Launch Game")
+                        .font(.system(size: 15, weight: .heavy))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .bold))
+                }
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 13)
+                .background(AppColor.brakeOrange)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(.plain)
         }
         .padding(16)
-        .background(AppColor.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background {
+            ZStack {
+                Color(hex: 0x17110C)
+                LinearGradient(
+                    colors: [AppColor.brakeOrange.opacity(0.22), Color.white.opacity(0.02)],
+                    startPoint: .topLeading, endPoint: .bottom
+                )
+                Circle()
+                    .fill(AppColor.brakeOrange)
+                    .frame(width: 160, height: 160)
+                    .blur(radius: 46)
+                    .opacity(0.3)
+                    .offset(x: 90, y: -60)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(AppColor.border, lineWidth: 1)
         )
     }

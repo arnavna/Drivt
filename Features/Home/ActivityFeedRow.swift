@@ -13,16 +13,21 @@ struct ActivityFeedRow: View {
     let item: ActivityItem
     var likeCount: Int = 0
     var isLiked: Bool = false
+    var commentCount: Int = 0
     /// `nil` hides the heart button entirely (e.g. while a like summary
     /// hasn't loaded yet) rather than showing a dead control.
     var onToggleLike: (() -> Void)? = nil
+    /// Called with the new total whenever the comment sheet's list changes
+    /// (post/delete), so `HomeViewModel.commentCounts` stays in sync
+    /// without waiting for the next full feed reload.
+    var onCommentCountChange: ((Int) -> Void)? = nil
     var onTapPerson: ((UUID) -> Void)? = nil
 
     var body: some View {
         switch item {
         case .spot(let spot):
-            ActivityCarSpotCard(spot: spot, likeCount: likeCount, isLiked: isLiked,
-                                 onToggleLike: onToggleLike, onTapPerson: onTapPerson)
+            ActivityCarSpotCard(spot: spot, likeCount: likeCount, isLiked: isLiked, commentCount: commentCount,
+                                 onToggleLike: onToggleLike, onCommentCountChange: onCommentCountChange, onTapPerson: onTapPerson)
         case .gameWin(let win):
             GameWinActivityCard(win: win, onTapPerson: onTapPerson)
         }
