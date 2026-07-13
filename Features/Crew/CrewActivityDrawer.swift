@@ -6,9 +6,15 @@ import Nuke
 
 struct ActivityDrawerView: View {
     let pins: [MapActivityPin]
-    /// Read-only — the map, not the drawer, owns pin selection now that
-    /// tapping a row also drives `onSelectPin`.
-    let selectedPinID: UUID?
+    /// Rows to render as highlighted — read-only, the map owns focus/
+    /// selection now that tapping a row also drives `onSelectPin`. A single
+    /// selected pin highlights one row; a cluster filter highlights every
+    /// row shown (they're all members of the tapped cluster).
+    let highlightedPinIDs: Set<UUID>
+    /// When true, `pins` is already filtered down to one cluster's members —
+    /// the header swaps its title for a back button instead.
+    let isFilterActive: Bool
+    let onBack: () -> Void
     @Binding var scrollToPinID: UUID?
     /// Called with the tapped pin so the host can pan/zoom the map directly
     /// onto its coordinate, not just highlight it in the list.
@@ -16,9 +22,7 @@ struct ActivityDrawerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Activity")
-                .font(.headline)
-                .foregroundColor(AppColor.textMain)
+            header
                 .padding(.horizontal, 16)
                 .padding(.bottom, 4)
 
@@ -32,7 +36,7 @@ struct ActivityDrawerView: View {
                                 .padding(.vertical, 24)
                         } else {
                             ForEach(Array(pins.enumerated()), id: \.element.id) { index, pin in
-                                ActivityDrawerRow(pin: pin, isSelected: pin.id == selectedPinID)
+                                ActivityDrawerRow(pin: pin, isSelected: highlightedPinIDs.contains(pin.id))
                                     .id(pin.id)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
@@ -57,6 +61,22 @@ struct ActivityDrawerView: View {
             }
         }
         .background(AppColor.background)
+    }
+
+    @ViewBuilder
+    private var header: some View {
+        if isFilterActive {
+            Button(action: onBack) {
+                Image(systemName: "chevron.left")
+                    .font(.headline)
+                    .foregroundColor(AppColor.textMain)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Text("Activity")
+                .font(.headline)
+                .foregroundColor(AppColor.textMain)
+        }
     }
 }
 

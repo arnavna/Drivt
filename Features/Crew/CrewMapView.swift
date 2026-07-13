@@ -9,9 +9,68 @@ struct CrewMapView: View {
     @ObservedObject var viewModel: MapActivityViewModel
     @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var hasCenteredOnInitialRegion = false
-    @State private var selectedPinID: UUID?
-    @State private var selectedClusterPins: [MapActivityPin] = []
     @State private var scrollToPinID: UUID?
+    @State private var showMapSettings = false
+
+    /// Single source of truth for what the map/drawer is currently focused
+    /// on. Replaces two separately-mutated `@State` vars (a selected pin ID
+    /// and a selected cluster's pins) that had to be kept mutually exclusive
+    /// by hand at every call site — this makes that exclusivity structural.
+    private enum MapFocusState: Equatable {
+        case feed
+        case singlePin(UUID)
+        case clusterFiltered(clusterID: String, pinIDs: [UUID])
+        case postDetail(UUID)
+    }
+    @State private var focusState: MapFocusState = .feed
+
+    private var selectedPinID: UUID? {
+        switch focusState {
+        case .singlePin(let id), .postDetail(let id): return id
+        case .feed, .clusterFiltered: return nil
+        }
+    }
+
+    private var selectedClusterPins: [MapActivityPin] {
+        guard case .clusterFiltered(_, let pinIDs) = focusState else { return [] }
+        // Reconstruct in `pinIDs`' order (its order is the original cluster's
+        // pin order) rather than filtering `viewModel.pins`, whose ordering
+        // may differ.
+        return pinIDs.compactMap { id in viewModel.pins.first { $0.id == id } }
+    }
+
+    /// True whenever the drawer should show a back button instead of the
+    /// plain "Activity" title — a cluster filter, or a card-tap-initiated
+    /// post detail wireframe (see `focusMap(on:)`).
+    private var isDrawerBackButtonActive: Bool {
+        switch focusState {
+        case .clusterFiltered, .postDetail: return true
+        case .feed, .singlePin: return false
+        }
+    }
+
+    /// What the drawer's list shows: everything; just one cluster's members
+    /// when a cluster filter is active; or, for `.postDetail`, just the
+    /// tapped pin as a stand-in until the real detail view replaces this
+    /// list entirely in a later phase.
+    private var drawerPins: [MapActivityPin] {
+        switch focusState {
+        case .clusterFiltered: return selectedClusterPins
+        case .postDetail(let id): return viewModel.pins.filter { $0.id == id }
+        case .feed, .singlePin: return viewModel.pins
+        }
+    }
+
+    /// Rows the drawer should render as highlighted: the single selected
+    /// pin, or every pin in an active cluster filter (they're all "the
+    /// cluster" the user tapped).
+    private var drawerHighlightedPinIDs: Set<UUID> {
+        switch focusState {
+        case .singlePin(let id), .postDetail(let id): return [id]
+        case .clusterFiltered(_, let pinIDs): return Set(pinIDs)
+        case .feed: return []
+        }
+    }
 
     /// The spring every drawer-detent transition snaps with — one constant
     /// so the tap-to-expand shortcut and any future programmatic detent
@@ -53,13 +112,15 @@ struct CrewMapView: View {
         viewModel.updateVisibleItems(region: region)
     }
 
-    /// Called when a drawer row is tapped: highlights the pin, scrolls/
-    /// expands the drawer to it (via the existing `selectedPinID` watcher),
-    /// and pans + zooms the camera directly onto its coordinate.
+    /// Called when a drawer row (activity card) is tapped while on the map:
+    /// pans + zooms the camera directly onto its coordinate, same as before.
+    /// Sets `.postDetail` rather than `.singlePin` — a card tap no longer
+    /// surfaces the on-map callout ("pin menu pop-up"), and instead swaps the
+    /// drawer to the full `ActivityCarSpotCard` Detail Mode post (see
+    /// `drawerContent(in:)`/`postDetailContent(for:)`).
     private func focusMap(on pin: MapActivityPin) {
         withAnimation(Self.drawerSpring) {
-            selectedPinID = pin.id
-            selectedClusterPins = []
+            focusState = .postDetail(pin.id)
         }
         let region = MKCoordinateRegion(center: pin.coordinate, latitudinalMeters: 900, longitudinalMeters: 900)
         withAnimation(Self.cameraMoveAnimation) {
@@ -71,10 +132,9 @@ struct CrewMapView: View {
     /// horizontal "N activities here" list so the user isn't stuck zooming
     /// repeatedly just to reach one pin inside it.
     private func focusMap(onCluster item: MapItem) {
-        guard case let .cluster(_, _, coordinate, pins) = item else { return }
+        guard case let .cluster(clusterID, _, coordinate, pins) = item else { return }
         withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-            selectedPinID = nil
-            selectedClusterPins = pins
+            focusState = .clusterFiltered(clusterID: clusterID, pinIDs: pins.map { $0.id })
         }
         let region = MKCoordinateRegion(center: coordinate, latitudinalMeters: 1600, longitudinalMeters: 1600)
         withAnimation(Self.cameraMoveAnimation) {
@@ -116,8 +176,7 @@ struct CrewMapView: View {
                 // content below has its own `.onTapGesture` that consumes
                 // the tap first.
                 withAnimation(.easeOut(duration: 0.2)) {
-                    selectedPinID = nil
-                    selectedClusterPins = []
+                    focusState = .feed
                 }
             }
             .onAppear { centerOnInitialRegionIfNeeded() }
@@ -128,55 +187,33 @@ struct CrewMapView: View {
             .onChange(of: viewModel.initialRegion == nil) { _, _ in centerOnInitialRegionIfNeeded() }
             .ignoresSafeArea()
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Text("Share my location")
-                        .font(.caption.weight(.medium))
-                        .foregroundColor(AppColor.textMain)
-                    Toggle(
-                        "",
-                        isOn: Binding(
-                            get: { viewModel.locationSharingEnabled },
-                            set: { on in Task { await viewModel.toggleLocationSharing(on) } }
-                        )
-                    )
-                    .labelsHidden()
-                    .tint(AppColor.teal)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(AppColor.surface.opacity(0.95))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(AppColor.border, lineWidth: 1))
-
-                if viewModel.locationPermissionDenied {
-                    Text("Location access denied. Enable it in Settings → Privacy → Location Services so your spots can appear on friends' maps.")
-                        .font(.caption)
-                        .foregroundColor(AppColor.textFaint)
-                        .padding(10)
-                        .background(AppColor.surface.opacity(0.95))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .frame(maxWidth: 260)
-                }
+            Button {
+                showMapSettings = true
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(AppColor.textMain)
+                    .frame(width: 34, height: 34)
+                    .background(AppColor.surface.opacity(0.95))
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(AppColor.border, lineWidth: 1))
             }
+            .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 2)
             .padding(.top, 8)
             .padding(.leading, 12)
+            .popover(isPresented: $showMapSettings, arrowEdge: .top) {
+                MapSettingsPanel(
+                    locationSharingEnabled: viewModel.locationSharingEnabled,
+                    locationPermissionDenied: viewModel.locationPermissionDenied,
+                    onToggle: { on in Task { await viewModel.toggleLocationSharing(on) } }
+                )
+                .presentationCompactAdaptation(.popover)
+            }
 
-            if !selectedClusterPins.isEmpty {
-                ClusterListCard(pins: selectedClusterPins) { pinID in
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                        selectedPinID = pinID
-                        selectedClusterPins = []
-                    }
-                    scrollToPinID = pinID
-                }
-                .padding(.top, 64)
-                .padding(.leading, 12)
-                .transition(.asymmetric(
-                    insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .topLeading)),
-                    removal: .opacity
-                ))
-            } else if let selected = viewModel.pins.first(where: { $0.id == selectedPinID }) {
+            // Cluster taps no longer surface a popup here — the drawer
+            // itself becomes the cluster's filtered activity list instead
+            // (see `drawerPins`/`isDrawerBackButtonActive`).
+            if case .singlePin = focusState, let selected = viewModel.pins.first(where: { $0.id == selectedPinID }) {
                 ActivityCalloutCard(pin: selected)
                     .padding(.top, 64)
                     .padding(.leading, 12)
@@ -186,12 +223,16 @@ struct CrewMapView: View {
                     ))
             }
         }
-        .onChange(of: selectedPinID) { _, newValue in
-            guard let newValue else { return }
-            scrollToPinID = newValue
-            // Bring the drawer up far enough to actually show the row being
-            // scrolled to — a collapsed (120pt) drawer would hide it.
-            if drawerDetent == .collapsed {
+        .onChange(of: focusState) { _, newValue in
+            switch newValue {
+            case .singlePin(let id):
+                scrollToPinID = id
+            case .feed, .clusterFiltered, .postDetail:
+                break
+            }
+            // Bring the drawer up far enough to actually show the focused
+            // content — a collapsed (120pt) drawer would hide it.
+            if drawerDetent == .collapsed, newValue != .feed {
                 withAnimation(Self.drawerSpring) {
                     drawerDetent = .medium
                 }
@@ -206,8 +247,7 @@ struct CrewMapView: View {
             ActivityMapPin(pin: pin, isSelected: pin.id == selectedPinID)
                 .onTapGesture {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                        selectedClusterPins = []
-                        selectedPinID = selectedPinID == pin.id ? nil : pin.id
+                        focusState = (selectedPinID == pin.id) ? .feed : .singlePin(pin.id)
                     }
                 }
         case .cluster(_, let count, _, _):
@@ -248,7 +288,7 @@ struct CrewMapView: View {
                             dragBaseHeight = base
                             liveDragHeight = min(max(base - value.translation.height, collapsedHeight), expandedHeight)
                         }
-                        .onEnded { _ in
+                        .onEnded { value in
                             // All threshold/snapping logic lives here, and
                             // every state mutation for the release — clearing
                             // the live-drag offset AND committing the new
@@ -259,11 +299,21 @@ struct CrewMapView: View {
                             // animated separately: two different rates of
                             // change to the same rendered height in one
                             // update, which is what read as jitter.
-                            let final = liveDragHeight ?? restingHeight
+                            //
+                            // Snap target is picked from the gesture's
+                            // *projected* end height (`predictedEndTranslation`,
+                            // which factors in release velocity), not the
+                            // raw height at the moment of lift-off — this is
+                            // what native sheets and Find My's activity card
+                            // use to let a quick flick jump a full detent even
+                            // over a short drag distance, while a slow drag
+                            // still lands on whichever detent it's nearest to.
+                            let base = dragBaseHeight ?? restingHeight
+                            let projected = min(max(base - value.predictedEndTranslation.height, collapsedHeight), expandedHeight)
                             let candidates: [(DrawerDetent, CGFloat)] = [
                                 (.collapsed, collapsedHeight), (.medium, mediumHeight), (.expanded, expandedHeight)
                             ]
-                            let nearest = candidates.min { abs($0.1 - final) < abs($1.1 - final) }!.0
+                            let nearest = candidates.min { abs($0.1 - projected) < abs($1.1 - projected) }!.0
                             withAnimation(Self.dragSnapSpring) {
                                 drawerDetent = nearest
                                 liveDragHeight = nil
@@ -272,12 +322,7 @@ struct CrewMapView: View {
                         }
                 )
 
-            ActivityDrawerView(
-                pins: viewModel.pins,
-                selectedPinID: selectedPinID,
-                scrollToPinID: $scrollToPinID,
-                onSelectPin: focusMap
-            )
+            drawerContent
         }
         .frame(maxWidth: .infinity)
         .frame(height: height)
@@ -288,6 +333,85 @@ struct CrewMapView: View {
                 .stroke(AppColor.border, lineWidth: 1)
         }
         .shadow(color: .black.opacity(0.35), radius: 16, x: 0, y: -4)
+    }
+
+    /// What sits below the drag handle: the normal activity list/cluster
+    /// filter, or — for `.postDetail` — the tapped pin's full post, reusing
+    /// `ActivityCarSpotCard`'s Detail Mode (same layout Garage's spot detail
+    /// uses) rather than the plain drawer list.
+    @ViewBuilder
+    private var drawerContent: some View {
+        if case .postDetail(let id) = focusState, let pin = viewModel.pins.first(where: { $0.id == id }) {
+            postDetailContent(for: pin)
+        } else {
+            ActivityDrawerView(
+                pins: drawerPins,
+                highlightedPinIDs: drawerHighlightedPinIDs,
+                isFilterActive: isDrawerBackButtonActive,
+                onBack: { withAnimation(Self.drawerSpring) { focusState = .feed } },
+                scrollToPinID: $scrollToPinID,
+                onSelectPin: focusMap
+            )
+        }
+    }
+
+    private func postDetailContent(for pin: MapActivityPin) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(Self.drawerSpring) { focusState = .feed }
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.headline)
+                    .foregroundColor(AppColor.textMain)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 4)
+
+            ScrollView {
+                ActivityCarSpotCard(
+                    spot: pin.spotActivity,
+                    likeCount: pin.likeSummary.count,
+                    isLiked: pin.likeSummary.likedByMe,
+                    commentCount: pin.commentCount,
+                    onToggleLike: { Task { await viewModel.toggleLike(spotID: pin.spotActivity.spotID) } },
+                    onCommentCountChange: { viewModel.setCommentCount(activityID: pin.spotActivity.id, count: $0) },
+                    isDetailView: true
+                )
+                .padding(.bottom, 24)
+            }
+        }
+        .background(AppColor.background)
+    }
+}
+
+// MARK: - Map settings popover
+
+private struct MapSettingsPanel: View {
+    let locationSharingEnabled: Bool
+    let locationPermissionDenied: Bool
+    let onToggle: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("Share my location")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundColor(AppColor.textMain)
+                Spacer()
+                Toggle("", isOn: Binding(get: { locationSharingEnabled }, set: onToggle))
+                    .labelsHidden()
+                    .tint(AppColor.teal)
+            }
+
+            if locationPermissionDenied {
+                Text("Location access denied. Enable it in Settings → Privacy → Location Services so your spots can appear on friends' maps.")
+                    .font(.caption)
+                    .foregroundColor(AppColor.textFaint)
+            }
+        }
+        .padding(14)
+        .frame(width: 260)
     }
 }
 
@@ -442,108 +566,6 @@ private struct ActivityCalloutCard: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
         .shadow(color: .black.opacity(0.4), radius: 10, x: 0, y: 4)
         .frame(maxWidth: 270)
-    }
-}
-
-// MARK: - Cluster list card
-
-private struct ClusterListCard: View {
-    let pins: [MapActivityPin]
-    let onSelect: (UUID) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("\(pins.count) activities here")
-                .font(.caption.weight(.semibold))
-                .foregroundColor(AppColor.textMuted)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(pins) { pin in
-                        Button { onSelect(pin.id) } label: {
-                            ClusterListItem(pin: pin)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(AppColor.surface.opacity(0.97)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
-        .shadow(color: .black.opacity(0.4), radius: 10, x: 0, y: 4)
-        .frame(maxWidth: 270)
-    }
-}
-
-private struct ClusterListItem: View {
-    let pin: MapActivityPin
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ZStack(alignment: .bottomTrailing) {
-                SwiftUI.Group {
-                    if let urlStr = pin.avatarURL,
-                       let url = URL(string: urlStr)?.supabaseThumbnail(width: 36, height: 36) {
-                        LazyImage(url: url) { state in
-                            if let img = state.image {
-                                img.resizable().scaledToFill()
-                            } else {
-                                initialsCircle
-                            }
-                        }
-                        .processors([ImageProcessors.Resize(size: CGSize(width: 36, height: 36))])
-                        .animation(.easeInOut(duration: 0.25))
-                        .frame(width: 36, height: 36)
-                        .clipShape(Circle())
-                    } else {
-                        initialsCircle
-                    }
-                }
-                ZStack {
-                    Circle()
-                        .fill(pin.activityType.mapBadgeColor)
-                        .frame(width: 14, height: 14)
-                        .overlay(Circle().stroke(AppColor.surface, lineWidth: 1))
-                    Image(systemName: pin.activityType.mapBadgeIcon)
-                        .font(.system(size: 6, weight: .bold))
-                        .foregroundColor(.white)
-                }
-                .offset(x: 3, y: 3)
-            }
-            .frame(width: 36, height: 36)
-
-            Text(pin.actorName)
-                .font(.caption2.weight(.semibold))
-                .foregroundColor(AppColor.textMain)
-                .lineLimit(1)
-                .frame(width: 68, alignment: .leading)
-
-            Text(pin.activityDescription)
-                .font(.caption2)
-                .foregroundColor(AppColor.textMuted)
-                .lineLimit(1)
-                .frame(width: 68, alignment: .leading)
-
-            Text(pin.timeAgo)
-                .font(.caption2)
-                .foregroundColor(AppColor.textFaint)
-                .frame(width: 68, alignment: .leading)
-        }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(AppColor.raised))
-        .frame(width: 84)
-    }
-
-    private var initialsCircle: some View {
-        Circle()
-            .fill(AppColor.raised)
-            .frame(width: 36, height: 36)
-            .overlay(
-                Text(String(pin.actorName.prefix(1)).uppercased())
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(AppColor.textMuted)
-            )
     }
 }
 

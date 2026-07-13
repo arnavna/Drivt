@@ -18,6 +18,16 @@ final class GarageViewModel: ObservableObject {
     /// Keyed by spot ID — aggregated like count + "did I like this",
     /// see `SpotLikeService.fetchLikeSummaries`.
     @Published private(set) var likeSummaries: [UUID: SpotLikeSummary] = [:]
+    /// Keyed by `car_spots.id` → its `car_spotted` activity row id — see
+    /// `ActivityService.fetchActivityIDs(forSpotIDs:)`. Needed to key
+    /// comments (which reference `activities.id`, not the spot id) for
+    /// `ActivityCarSpotCard`'s Detail Mode; see `spotActivity(for:)`.
+    @Published private(set) var activityIDsBySpot: [UUID: UUID] = [:]
+    /// Comment count per spot, keyed by the activity id in
+    /// `activityIDsBySpot` (matches `InlineCommentsSection`'s
+    /// `activityID`) — populated alongside `spots`, kept in sync afterward
+    /// by `setCommentCount` as comments are posted/deleted.
+    @Published private(set) var commentCounts: [UUID: Int] = [:]
     @Published private(set) var friendsCount = 0
     /// Keyed by car ID — used for badge display on cards.
     @Published private(set) var modifications: [UUID: [CarModification]] = [:]
@@ -53,6 +63,8 @@ final class GarageViewModel: ObservableObject {
     private let carDefinitionService = CarDefinitionService()
     private let spotLikeService = SpotLikeService()
     private let friendService = FriendService()
+    private let activityService = ActivityService()
+    private let commentService = CommentService()
 
     /// `nil` means "the signed-in user's own garage" (the tab-bar entry
     /// point). A concrete id drives the other-user path in `performLoad()`,
@@ -151,6 +163,7 @@ final class GarageViewModel: ObservableObject {
         if let summaries = try? await spotLikeService.fetchLikeSummaries(spotIDs: spots.map(\.id)) {
             likeSummaries = summaries
         }
+        await loadCommentData(for: spots)
     }
 
     /// Loads `userID`'s garage for the unified profile-preview screen. Cars/
@@ -187,6 +200,8 @@ final class GarageViewModel: ObservableObject {
             friendsCount = 0
             modifications = [:]
             likeSummaries = [:]
+            activityIDsBySpot = [:]
+            commentCounts = [:]
             return
         }
 
@@ -215,6 +230,18 @@ final class GarageViewModel: ObservableObject {
         if let summaries = try? await spotLikeService.fetchLikeSummaries(spotIDs: spots.map(\.id)) {
             likeSummaries = summaries
         }
+        await loadCommentData(for: spots)
+    }
+
+    /// Best-effort, same reasoning as the like-summary fetches above — a
+    /// hiccup here should just leave `activityIDsBySpot`/`commentCounts`
+    /// empty (Detail Mode's comment thread falls back to the spot's own id,
+    /// see `spotActivity(for:)`, and shows 0 until the next load) rather
+    /// than blocking the rest of the garage from loading.
+    private func loadCommentData(for spots: [Spot]) async {
+        guard let ids = try? await activityService.fetchActivityIDs(forSpotIDs: spots.map(\.id)) else { return }
+        activityIDsBySpot = ids
+        commentCounts = (try? await commentService.fetchCommentCounts(activityIDs: Array(ids.values))) ?? [:]
     }
 
     private func applySilhouettes(_ silhouettes: [CarDefinitionService.SilhouetteLookupRow]) {
@@ -336,4 +363,41 @@ final class GarageViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Spot detail (ActivityCarSpotCard Detail Mode)
+
+    /// Builds the `SpotActivity` `ActivityCarSpotCard`'s Detail Mode needs
+    /// for one of this garage's spots. Every spot here belongs to
+    /// `profile` — unlike Home/Map, which join `activities` → `profiles`
+    /// per row, Garage only ever shows one owner's spots, so the actor
+    /// fields are `profile`'s, not per-spot data.
+    func spotActivity(for spot: Spot) -> SpotActivity {
+        SpotActivity(
+            id: activityIDsBySpot[spot.id] ?? spot.id,
+            spot: spot,
+            actorID: spot.spotterID,
+            personName: profile?.displayName ?? profile?.username ?? "Driver",
+            avatarURL: profile?.avatarURL,
+            timeAgo: spot.spottedAt.garageRelativeLabel()
+        )
+    }
+
+    /// Called by `InlineCommentsSection` (via `ActivityCarSpotCard`)
+    /// whenever a spot's comment thread changes — same purpose as
+    /// `HomeViewModel.setCommentCount`.
+    func setCommentCount(activityID: UUID, count: Int) {
+        commentCounts[activityID] = count
+    }
+}
+
+// MARK: - Date helper (local)
+
+private extension Date {
+    func garageRelativeLabel() -> String {
+        let s = -timeIntervalSinceNow
+        if s < 60     { return "Just now" }
+        if s < 3600   { return "\(Int(s / 60))m ago" }
+        if s < 86400  { return "\(Int(s / 3600))h ago" }
+        if s < 172800 { return "Yesterday" }
+        return "\(Int(s / 86400))d ago"
+    }
 }

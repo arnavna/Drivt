@@ -7,17 +7,31 @@ import Supabase
 // MARK: - Pin model
 
 struct MapActivityPin: Identifiable {
+    /// Same id as `spotActivity.id` — the `activities` row id, not
+    /// `car_spots.id` (see `spotActivity.spotID` for that one).
     let id: UUID
-    let actorID: UUID
     let coordinate: CLLocationCoordinate2D
-    let actorName: String
-    let avatarURL: String?
-    let activityType: ActivityType
-    let activityDescription: String
-    let locationLabel: String?
-    let timeAgo: String
-    let imageURL: String?
     let isCurrentUser: Bool
+    /// The full spot post backing this pin — reused as-is by
+    /// `ActivityCarSpotCard` in Detail Mode when the pin is tapped into
+    /// `.postDetail`, the same model Home's feed cards render.
+    let spotActivity: SpotActivity
+    var likeSummary: SpotLikeSummary
+    var commentCount: Int
+
+    var actorID: UUID { spotActivity.actorID }
+    var actorName: String { spotActivity.personName }
+    var avatarURL: String? { spotActivity.avatarURL }
+    /// `fetchMapActivities` only ever returns `car_spotted` rows, so this is
+    /// always `.carSpotted` — kept as a field (not hardcoded per call site)
+    /// so `ActivityMapPin`'s badge and `ActivityCalloutCard`'s type label
+    /// stay driven by the same `ActivityType` switch every other activity
+    /// type uses.
+    var activityType: ActivityType { .carSpotted }
+    var activityDescription: String { spotActivity.displayTitle }
+    var locationLabel: String? { spotActivity.spot.locationLabel }
+    var timeAgo: String { spotActivity.timeAgo }
+    var imageURL: String? { spotActivity.spot.imageURL }
 }
 
 // MARK: - Map item (data-driven clustering)
@@ -56,10 +70,10 @@ final class MapActivityViewModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var locationSharingEnabled = false
     @Published var locationPermissionDenied = false
-    /// The region the map should frame on first appearance — a bounding box
-    /// around `pins` if any exist, else the user's (vague) current location,
-    /// else `fallbackRegion`. Computed once per `load()`; nil until then so
-    /// the map bridge knows not to move the camera yet.
+    /// The region the map should frame on first appearance — the user's
+    /// (vague) current location if available, else a bounding box around
+    /// `pins`, else `fallbackRegion`. Computed once per `load()`; nil until
+    /// then so the map bridge knows not to move the camera yet.
     @Published var initialRegion: MKCoordinateRegion?
     /// Grouped/single items for whatever the map's camera currently frames —
     /// see `updateVisibleItems(region:)`.
@@ -68,6 +82,8 @@ final class MapActivityViewModel: ObservableObject {
     private let activityService = ActivityService()
     private let userService = UserService()
     private let locationService = LocationService()
+    private let spotLikeService = SpotLikeService()
+    private let commentService = CommentService()
     private var currentUserID: UUID?
 
     /// Generic last-resort center (Olney, MD) used only when there are no
@@ -114,12 +130,24 @@ final class MapActivityViewModel: ObservableObject {
             buckets["\(latBucket)_\(lngBucket)", default: []].append(pin)
         }
 
-        visibleItems = buckets.map { key, groupPins in
+        visibleItems = buckets.map { _, groupPins in
             guard groupPins.count > 1 else { return .single(groupPins[0]) }
             let avgLat = groupPins.map(\.coordinate.latitude).reduce(0, +) / Double(groupPins.count)
             let avgLng = groupPins.map(\.coordinate.longitude).reduce(0, +) / Double(groupPins.count)
+            // Derived from the cluster's *membership*, not the grid-bucket
+            // key — the bucket key depends on `cellSize`, which is a
+            // function of `region.span`, so it shifts on nearly every camera
+            // settle even when the same pins are still grouped together.
+            // That made SwiftUI treat the cluster as a brand-new view on
+            // every settle (tearing down the old annotation, including any
+            // in-flight tap gesture on it), which is what caused cluster
+            // taps to intermittently register as no-ops. Keying off the
+            // sorted member IDs keeps the identity stable across settles as
+            // long as the same pins are grouped, and only changes when the
+            // grouping itself actually changes.
+            let memberKey = groupPins.map(\.id.uuidString).sorted().joined(separator: "-")
             return .cluster(
-                id: "cluster-\(key)",
+                id: "cluster-\(memberKey)",
                 count: groupPins.count,
                 coordinate: CLLocationCoordinate2D(latitude: avgLat, longitude: avgLng),
                 pins: groupPins
@@ -150,10 +178,6 @@ final class MapActivityViewModel: ObservableObject {
     }
 
     private func computeInitialRegion() async -> MKCoordinateRegion {
-        if let bounding = Self.boundingRegion(for: pins) {
-            return bounding
-        }
-
         let vague = await locationService.currentVagueLocation()
         if let lat = vague.latitude, let lng = vague.longitude {
             return MKCoordinateRegion(
@@ -161,6 +185,10 @@ final class MapActivityViewModel: ObservableObject {
                 latitudinalMeters: 20_000,
                 longitudinalMeters: 20_000
             )
+        }
+
+        if let bounding = Self.boundingRegion(for: pins) {
+            return bounding
         }
 
         return Self.fallbackRegion
@@ -191,33 +219,112 @@ final class MapActivityViewModel: ObservableObject {
         await runCatchingCancellation {
             let entries = try await activityService.fetchMapActivities()
             let meID = self.currentUserID
-            pins = entries.compactMap { entry in
+
+            let built: [(id: UUID, coordinate: CLLocationCoordinate2D, isOwn: Bool, spotActivity: SpotActivity)] = entries.compactMap { entry in
                 guard
-                    let spot = entry.spot,
-                    let lat  = spot.latitude,
-                    let lng  = spot.longitude
+                    let spotSummary = entry.spot,
+                    let lat  = spotSummary.latitude,
+                    let lng  = spotSummary.longitude
                 else { return nil }
 
                 let isOwn = meID != nil && entry.actorID == meID
                 let name  = isOwn ? "You" : (entry.actor?.name ?? "Friend")
 
-                return MapActivityPin(
+                let spot = Spot(
+                    id: spotSummary.id,
+                    spotterID: entry.actorID,
+                    make: spotSummary.make,
+                    model: spotSummary.model,
+                    year: spotSummary.year,
+                    imageURL: spotSummary.imageURL,
+                    latitude: lat,
+                    longitude: lng,
+                    locationLabel: spotSummary.locationLabel,
+                    note: spotSummary.note,
+                    spottedAt: spotSummary.spottedAt
+                )
+                let spotActivity = SpotActivity(
                     id: entry.id,
+                    spot: spot,
                     actorID: entry.actorID,
-                    coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng),
-                    actorName: name,
+                    personName: name,
                     avatarURL: entry.actor?.avatarURL,
-                    activityType: entry.type,
-                    activityDescription: "\(spot.make) \(spot.model)",
-                    locationLabel: spot.locationLabel,
-                    timeAgo: entry.createdAt.mapRelativeLabel(),
-                    imageURL: spot.imageURL,
-                    isCurrentUser: isOwn
+                    timeAgo: entry.createdAt.mapRelativeLabel()
+                )
+                return (entry.id, CLLocationCoordinate2D(latitude: lat, longitude: lng), isOwn, spotActivity)
+            }
+
+            // Best-effort — same reasoning as `HomeViewModel.performLoadHomeFeed`:
+            // a like/comment-count hiccup shouldn't fail the whole map load,
+            // pins just start at an untouched 0/unliked state until the next
+            // load (still fully tappable — see `toggleLike`).
+            let spotIDs = built.map { $0.spotActivity.spotID }
+            let activityIDs = built.map { $0.spotActivity.id }
+            async let likesTask: [UUID: SpotLikeSummary] = (try? await spotLikeService.fetchLikeSummaries(spotIDs: spotIDs)) ?? [:]
+            async let countsTask: [UUID: Int] = (try? await commentService.fetchCommentCounts(activityIDs: activityIDs)) ?? [:]
+            let (likeSummaries, commentCounts) = await (likesTask, countsTask)
+
+            pins = built.map { item in
+                MapActivityPin(
+                    id: item.id,
+                    coordinate: item.coordinate,
+                    isCurrentUser: item.isOwn,
+                    spotActivity: item.spotActivity,
+                    likeSummary: likeSummaries[item.spotActivity.spotID] ?? SpotLikeSummary(count: 0, likedByMe: false),
+                    commentCount: commentCounts[item.spotActivity.id] ?? 0
                 )
             }
             errorMessage = nil
         } onError: { message in
             self.errorMessage = message
+        }
+    }
+
+    // MARK: - Likes & comments (postDetail)
+
+    /// Optimistic flip of one pin's like state, reverted if the write fails —
+    /// same pattern as `HomeViewModel.toggleLike`. Updates both `pins` and
+    /// `visibleItems` in place so the change is visible immediately whether
+    /// the pin is currently rendered standalone or inside a cluster.
+    func toggleLike(spotID: UUID) async {
+        guard let pin = pins.first(where: { $0.spotActivity.spotID == spotID }) else { return }
+        let previous = pin.likeSummary
+        let wasLiked = previous.likedByMe
+        let optimistic = SpotLikeSummary(count: previous.count + (wasLiked ? -1 : 1), likedByMe: !wasLiked)
+        updatePin(id: pin.id) { $0.likeSummary = optimistic }
+        do {
+            if wasLiked {
+                try await spotLikeService.unlike(spotID: spotID)
+            } else {
+                try await spotLikeService.like(spotID: spotID)
+            }
+        } catch {
+            updatePin(id: pin.id) { $0.likeSummary = previous }
+        }
+    }
+
+    /// Called by `InlineCommentsSection` (via `ActivityCarSpotCard`)
+    /// whenever the `.postDetail` pin's comment thread changes — same
+    /// purpose as `HomeViewModel.setCommentCount`.
+    func setCommentCount(activityID: UUID, count: Int) {
+        updatePin(id: activityID) { $0.commentCount = count }
+    }
+
+    private func updatePin(id: UUID, _ transform: (inout MapActivityPin) -> Void) {
+        if let index = pins.firstIndex(where: { $0.id == id }) {
+            transform(&pins[index])
+        }
+        visibleItems = visibleItems.map { item in
+            switch item {
+            case .single(var pin):
+                guard pin.id == id else { return item }
+                transform(&pin)
+                return .single(pin)
+            case .cluster(let clusterID, let count, let coordinate, var groupPins):
+                guard let index = groupPins.firstIndex(where: { $0.id == id }) else { return item }
+                transform(&groupPins[index])
+                return .cluster(id: clusterID, count: count, coordinate: coordinate, pins: groupPins)
+            }
         }
     }
 }

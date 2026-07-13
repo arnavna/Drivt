@@ -145,16 +145,27 @@ struct MapActivityEntry: Codable, Identifiable, Sendable {
     }
 
     struct SpotSummary: Codable, Sendable {
+        /// `car_spots.id` — distinct from `MapActivityEntry.id` (the
+        /// `activities` row). Needed so a tapped pin's `.postDetail` view can
+        /// build a real `SpotActivity`/`Spot` (comments key off the activity
+        /// id, likes off this one) instead of a wireframe stand-in.
+        let id: UUID
         let make: String
         let model: String
+        let year: Int?
         let latitude: Double?
         let longitude: Double?
         let locationLabel: String?
+        /// Spotter-authored caption — see `Spot.note`. Carried through so
+        /// the Map's `.postDetail` card can show it without a second fetch.
+        let note: String?
         let imageURL: String?
+        let spottedAt: Date
         enum CodingKeys: String, CodingKey {
-            case make, model, latitude, longitude
+            case id, make, model, year, latitude, longitude, note
             case locationLabel = "location_label"
             case imageURL      = "image_url"
+            case spottedAt     = "spotted_at"
         }
     }
 }
@@ -270,6 +281,12 @@ struct ActivityService {
     /// sharing enabled) plus the current user's own spots. Returns at most 50 entries
     /// from the last 7 days. Client-side filters out entries missing coordinates.
     /// The user's own activities bypass the locationSharingEnabled check.
+    ///
+    /// The `spot:car_spots(...)` join now pulls `id`/`year`/`note`/`spotted_at`
+    /// alongside the fields the map itself renders — `MapActivityViewModel`
+    /// uses those to build a full `SpotActivity` per pin, so tapping into
+    /// `.postDetail` has real note/like/comment data up front instead of a
+    /// second round trip.
     func fetchMapActivities() async throws -> [MapActivityEntry] {
         let me = try await requireUserID()
 
@@ -301,7 +318,7 @@ struct ActivityService {
             .select("""
                 id, actor_id, type, created_at,
                 actor:profiles(display_name, username, avatar_url, location_sharing_enabled),
-                spot:car_spots(make, model, latitude, longitude, location_label, image_url)
+                spot:car_spots(id, make, model, year, latitude, longitude, location_label, note, image_url, spotted_at)
             """)
             .eq("type", value: ActivityType.carSpotted.rawValue)
             .in("actor_id", values: actorIDs)
@@ -316,6 +333,45 @@ struct ActivityService {
             let sharingOK = isOwn || ($0.actor?.locationSharingEnabled == true)
             return sharingOK && $0.spot?.latitude != nil && $0.spot?.longitude != nil
         }
+    }
+
+    // MARK: - Garage (called by GarageViewModel)
+
+    /// Maps `car_spots.id` → its `car_spotted` activity row id, for each id
+    /// in `spotIDs`. Garage's Spotted grid fetches raw `car_spots` rows
+    /// directly (no `activities` join, unlike Home/Map), but comments key
+    /// off the activity id, not the spot id — `ActivityCarSpotCard`'s Detail
+    /// Mode needs this to build a real `SpotActivity` for a tapped spot. One
+    /// flat query so a grid of any size costs one round trip. A spot with no
+    /// matching row (an `insert(type: .carSpotted, carSpotID:)` that failed
+    /// after the spot itself was created) is simply missing from the
+    /// result — callers fall back to the spot's own id, which just means
+    /// its comment thread degrades to a friendly "can't load" error rather
+    /// than crashing (see `GarageViewModel.spotActivity(for:)`).
+    func fetchActivityIDs(forSpotIDs spotIDs: [UUID]) async throws -> [UUID: UUID] {
+        guard !spotIDs.isEmpty else { return [:] }
+        struct Row: Decodable {
+            let id: UUID
+            let carSpotID: UUID?
+            enum CodingKeys: String, CodingKey {
+                case id
+                case carSpotID = "car_spot_id"
+            }
+        }
+        let rows: [Row] = try await supabase
+            .from("activities")
+            .select("id, car_spot_id")
+            .eq("type", value: ActivityType.carSpotted.rawValue)
+            .in("car_spot_id", values: spotIDs.map { $0.uuidString.lowercased() })
+            .execute()
+            .value
+
+        var map: [UUID: UUID] = [:]
+        for row in rows {
+            guard let spotID = row.carSpotID else { continue }
+            map[spotID] = row.id
+        }
+        return map
     }
 
     // MARK: - Realtime
