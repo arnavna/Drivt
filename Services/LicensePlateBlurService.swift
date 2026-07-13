@@ -22,14 +22,43 @@ enum LicensePlateBlurService {
     /// "processed" and never upload the pre-blur original — see
     /// `SpotService`, which only ever holds this output in memory.
     static func blurLicensePlateIfPossible(_ image: UIImage) async -> UIImage {
-        guard let cgImage = image.cgImage else { return image }
+        // A camera photo's pixel buffer is very often landscape with a
+        // rotation tag (imageOrientation == .right for a normal vertical
+        // phone photo) rather than pixels that are actually upright. Every
+        // step below — Vision detection, the "wider than tall" plate-shape
+        // filter, and blur compositing — was operating directly on that
+        // raw, still-rotated buffer, with no orientation ever told to
+        // Vision. A plate that's wide on screen is *tall* in that raw
+        // buffer, so it was failing the aspect check even on the rare
+        // occasion Vision detected it at all. Baking the orientation into
+        // the pixels up front (once) makes every downstream step work in
+        // the same, already-correct space no coordinate transform needed.
+        let upright = normalizedUpright(image)
+        guard let cgImage = upright.cgImage else { return image }
 
         let regions = await plateLikeRegions(in: cgImage)
         debugLog("blurring \(regions.count) region(s)")
-        guard !regions.isEmpty else { return image }
+        guard !regions.isEmpty else { return upright }
 
-        guard let blurred = applyBlur(to: cgImage, in: regions) else { return image }
-        return UIImage(cgImage: blurred, scale: image.scale, orientation: image.imageOrientation)
+        guard let blurred = applyBlur(to: cgImage, in: regions) else { return upright }
+        return UIImage(cgImage: blurred, scale: upright.scale, orientation: .up)
+    }
+
+    /// Redraws `image` so its pixel data matches what's actually displayed
+    /// — i.e. `imageOrientation == .up` — at the same pixel density as the
+    /// source (`format.scale = image.scale`, not the device's screen
+    /// scale, so this never silently changes resolution). A no-op re-draw
+    /// when the image is already upright, which is the common case for
+    /// anything not fresh off the camera (e.g. a photo-library pick may
+    /// already be `.up`).
+    private static func normalizedUpright(_ image: UIImage) -> UIImage {
+        guard image.imageOrientation != .up else { return image }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        let renderer = UIGraphicsImageRenderer(size: image.size, format: format)
+        return renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: image.size))
+        }
     }
 
     private struct TextCandidate {

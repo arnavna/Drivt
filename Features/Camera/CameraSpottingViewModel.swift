@@ -268,7 +268,7 @@ final class CameraSpottingViewModel: ObservableObject {
         // treat that as no guess at all rather than prefilling the word
         // "Unknown" into the field.
         make = Self.isRealGuess(result.make) ? result.make : ""
-        model = result.model
+        model = Self.isRealGuess(result.model) ? result.model : ""
         color = Self.isRealGuess(result.color) ? result.color : ""
     }
 
@@ -347,9 +347,33 @@ final class CameraSpottingViewModel: ObservableObject {
                 // trim identification back (see recognize-car/index.ts's
                 // history) or decide trim should stay purely cosmetic
                 // for good. For now, intentionally zero influence on points.
+                // Catalog re-match uses the AI's own make/model, not the
+                // user's typed text, whenever the edit is still
+                // "compatible" (see `CarRecognitionService.isCompatibleEdit`)
+                // — e.g. "RAV4" edited to "RAV4 Hybrid" or "RAV4 H" is
+                // still a RAV4 for matching/points purposes, it just
+                // wouldn't happen to find a catalog entry for the exact
+                // edited string otherwise. An incompatible edit (a real
+                // rename) either already got hard-blocked upstream by
+                // `requiresRetake` at high AI confidence, or — at lower
+                // confidence, where `conflicts` never blocks — falls back
+                // to matching the user's own typed text, same as any
+                // other free-typed car.
+                let matchMake: String
+                let matchModel: String
+                if let aiResult, CarRecognitionService.isCompatibleEdit(
+                    userMake: finalMake, userModel: finalModel, aiResult: aiResult
+                ) {
+                    matchMake = aiResult.make
+                    matchModel = aiResult.model
+                } else {
+                    matchMake = finalMake
+                    matchModel = finalModel
+                }
+
                 let finalMatch = try? await carDefinitionService.findBestCarDefinitionMatch(
-                    make: finalMake,
-                    model: finalModel,
+                    make: matchMake,
+                    model: matchModel,
                     trim: nil,
                     estimatedYearStart: finalYear ?? aiResult?.estimatedYearStart,
                     estimatedYearEnd: finalYear ?? aiResult?.estimatedYearEnd,
