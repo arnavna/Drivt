@@ -745,7 +745,7 @@ private struct AddCarWizardView: View {
                 Button {
                     Task { await saveToGarage() }
                 } label: {
-                    Group {
+                    SwiftUI.Group {
                         if isSaving {
                             ProgressView().tint(GAC.bg)
                         } else {
