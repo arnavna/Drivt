@@ -26,10 +26,17 @@ enum SpotVerificationStatus: String, Codable, Sendable, Equatable {
 /// Function. Client-side only — never persisted as-is; only the
 /// user-confirmed fields end up on the `Spot`.
 ///
-/// This only identifies the car (make/model/color, optionally year/trim)
-/// and classifies whether the photo shows a real, full-size car — no
-/// specs, history, fun facts, or other car info, that's out of scope by
-/// design, both here and server-side.
+/// This only identifies the car (make/model/color, optionally year) and
+/// classifies whether the photo shows a real, full-size car — no specs,
+/// history, fun facts, or other car info, that's out of scope by design,
+/// both here and server-side.
+///
+/// Trim and a photo-quality score used to live here too. Trim was cut
+/// entirely — it was never relied on for points on its own (see the old
+/// `SpotVerificationStatus.manual` doc) and cost tokens for a field the
+/// product doesn't use yet. Photo quality is now `PhotoQualityAnalyzer`'s
+/// on-device score instead of the AI's self-report — see
+/// `CameraSpottingViewModel.localQualityScore`.
 struct CarRecognitionResult: Codable, Sendable, Equatable {
     var make: String
     var model: String
@@ -48,16 +55,6 @@ struct CarRecognitionResult: Codable, Sendable, Equatable {
     /// since the vision model's vocabulary here isn't fixed. Used as a
     /// last-resort fallback in `CarDefinitionService` matching.
     var bodyStyle: String?
-    /// 0...1, best-effort read on the photo itself (blur/framing/lighting)
-    /// rather than the identification — feeds the photo-quality bonus in
-    /// `SpotScoringService`. `nil` means the AI didn't report one.
-    var imageQualityScore: Double?
-    /// Only ever a hint — "do not rely on this" per product spec. Never
-    /// used to unlock trim-specific points on its own; see
-    /// `SpotVerificationStatus.manual` for what happens when a user types
-    /// a trim the AI never suggested.
-    var trim: String?
-    var trimConfidence: Double?
     /// Overall confidence in the top guess. Drives the conflict-block rule
     /// and (together with `verificationStatus`) the points-eligibility rule.
     var confidence: Double
@@ -73,10 +70,6 @@ struct CarRecognitionResult: Codable, Sendable, Equatable {
     /// blocks the spot from being posted at all until fixed or retaken
     /// (see `CarRecognitionService.requiredRetakeReason`).
     static let highConfidenceThreshold = 0.85
-
-    /// Trim only prefills the form when its confidence clears this —
-    /// otherwise it's left blank for the user to fill in themselves.
-    static let optionalFieldConfidenceThreshold = 0.6
 
     /// Whether a user-supplied exact year is plausible given the AI's
     /// (deliberately broad) estimated range. `slack` widens the range on

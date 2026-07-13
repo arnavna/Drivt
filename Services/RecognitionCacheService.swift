@@ -10,14 +10,13 @@ import Combine
 /// another vision API call.
 ///
 /// The lookup/store key callers pass here (see `CarRecognitionService`)
-/// is the image hash *composited with* the request's `detail`/
-/// `includeTrim` — not the bare image hash. `CameraSpottingViewModel`'s
-/// second-pass escalation deliberately re-recognizes the exact same image
-/// bytes with different settings (higher detail, trim requested) to get a
-/// better-informed result; a bare image-hash key would make that second
-/// pass cache-hit the first pass's result and never actually re-query
-/// OpenAI. Same-settings retries of the same image still hit the cache as
-/// intended — only settings changes miss.
+/// is the image hash *composited with* the request's `detail` — not the
+/// bare image hash. `CameraSpottingViewModel`'s second-pass escalation
+/// deliberately re-recognizes the exact same image bytes at a higher
+/// detail level to get a better-informed result; a bare image-hash key
+/// would make that second pass cache-hit the first pass's result and
+/// never actually re-query OpenAI. Same-settings retries of the same
+/// image still hit the cache as intended — only settings changes miss.
 ///
 /// Deliberately global/cross-user: this key isn't owner-specific, and
 /// sharing cache hits across users only raises the hit rate. No image
@@ -51,8 +50,8 @@ struct RecognitionCacheService {
     /// `nil` on a cache miss *or* any lookup failure — caching is a cost
     /// optimization, never a hard dependency, so callers should fall back
     /// to a live recognition call either way. `hash` is the caller's
-    /// composite key (image hash + detail + includeTrim), not a bare
-    /// image hash — see the type doc comment.
+    /// composite key (image hash + detail), not a bare image hash — see
+    /// the type doc comment.
     func cachedResult(forHash hash: String) async throws -> CarRecognitionResult? {
         let rows: [CacheRow] = try await supabase
             .from("recognition_cache")

@@ -32,18 +32,17 @@ enum LicensePlateBlurService {
         return UIImage(cgImage: blurred, scale: image.scale, orientation: image.imageOrientation)
     }
 
-    /// Vision text regions (normalized 0...1, bottom-left origin — same
-    /// convention Core Image uses, so no flip is needed later) that look
-    /// plate-like: short, reasonably confident, wider than tall. This is a
-    /// heuristic, not a real plate detector — it has no notion of "that's
-    /// a badge/model lettering, not a plate," so any short, wide,
-    /// confidently-read text anywhere in frame (including on the car
-    /// itself) qualifies. The DEBUG log below exists specifically to catch
-    /// that: it prints every text region Vision found and whether it
-    /// tripped each gate, so a spot that got misidentified after a
-    /// same-photo-worked-raw-but-failed-in-app comparison can be checked
-    /// for a false-positive blur over a badge/grille/lettering.
-    private static func plateLikeRegions(in cgImage: CGImage) async -> [CGRect] {
+    private struct TextCandidate {
+        let box: CGRect // normalized 0...1, bottom-left origin
+        let text: String
+        let confidence: Float
+    }
+
+    /// Every text observation Vision found, above a low confidence bar —
+    /// no length/aspect filtering yet, that happens after merging (see
+    /// `mergeAdjacentCandidates`) since a real plate often isn't read back
+    /// as a single observation.
+    private static func recognizedTextCandidates(in cgImage: CGImage) async -> [TextCandidate] {
         await withCheckedContinuation { continuation in
             let request = VNRecognizeTextRequest { request, error in
                 guard error == nil,
@@ -55,30 +54,21 @@ enum LicensePlateBlurService {
                     return
                 }
 
-                let regions = results.compactMap { observation -> CGRect? in
+                let candidates = results.compactMap { observation -> TextCandidate? in
                     guard let candidate = observation.topCandidates(1).first else { return nil }
-
                     let text = candidate.string.trimmingCharacters(in: .whitespaces)
-                    let box = observation.boundingBox
-                    let aspect = box.width / max(box.height, 0.001)
-
-                    let passesConfidence = candidate.confidence > 0.3
-                    let passesLength = (4...9).contains(text.count) // plate-length text
-                    let passesAspect = aspect > 1.3 // wider than tall, like a plate
-                    let willBlur = passesConfidence && passesLength && passesAspect
-
-                    debugLog(
-                        "candidate text=\"\(text)\" confidence=\(String(format: "%.2f", candidate.confidence))" +
-                        " length=\(text.count) aspect=\(String(format: "%.2f", aspect)) box=\(box)" +
-                        " → \(willBlur ? "BLURRED" : "skipped (confidence=\(passesConfidence) length=\(passesLength) aspect=\(passesAspect))")"
-                    )
-
-                    guard willBlur else { return nil }
-                    return box
+                    guard !text.isEmpty, candidate.confidence > 0.3 else { return nil }
+                    return TextCandidate(box: observation.boundingBox, text: text, confidence: candidate.confidence)
                 }
-                continuation.resume(returning: regions)
+                continuation.resume(returning: candidates)
             }
-            request.recognitionLevel = .fast
+            // `.accurate` finds small/angled text (like a plate several
+            // car-lengths away) far more reliably than `.fast`, which is
+            // tuned for large, straight-on text. This runs once per photo,
+            // not in a hot loop, so the extra latency is worth it for a
+            // privacy step that was silently missing plates.
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = false
 
             let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
             do {
@@ -87,6 +77,78 @@ enum LicensePlateBlurService {
                 debugLog("Vision request failed: \(error.localizedDescription)")
                 continuation.resume(returning: [])
             }
+        }
+    }
+
+    /// A real plate (e.g. "ABC 1234") is frequently read back as two or
+    /// more separate observations ("ABC", "1234") because Vision groups
+    /// text by visual word, not by "this is one plate" — each fragment
+    /// alone is too short to pass the plate-length filter below, so a real
+    /// plate could slip through entirely unblurred. This merges same-line,
+    /// horizontally-adjacent observations into one candidate region before
+    /// that filter runs.
+    private static func mergeAdjacentCandidates(_ candidates: [TextCandidate]) -> [TextCandidate] {
+        let sorted = candidates.sorted { $0.box.minX < $1.box.minX }
+        var merged: [TextCandidate] = []
+
+        for candidate in sorted {
+            guard let last = merged.last, canMerge(last, candidate) else {
+                merged.append(candidate)
+                continue
+            }
+            merged[merged.count - 1] = TextCandidate(
+                box: last.box.union(candidate.box),
+                text: "\(last.text) \(candidate.text)",
+                confidence: min(last.confidence, candidate.confidence)
+            )
+        }
+        return merged
+    }
+
+    /// Same line (box centers within half a box-height of each other) and
+    /// close together horizontally (gap under 1.5x the average box
+    /// height) — loose enough to bridge a plate's word-gap, tight enough
+    /// not to merge unrelated text elsewhere in the photo.
+    private static func canMerge(_ a: TextCandidate, _ b: TextCandidate) -> Bool {
+        let averageHeight = (a.box.height + b.box.height) / 2
+        guard averageHeight > 0 else { return false }
+
+        let verticalGap = abs(a.box.midY - b.box.midY)
+        guard verticalGap < averageHeight * 0.6 else { return false }
+
+        let horizontalGap = b.box.minX - a.box.maxX
+        return horizontalGap < averageHeight * 1.5
+    }
+
+    /// Vision text regions (normalized 0...1, bottom-left origin — same
+    /// convention Core Image uses, so no flip is needed later) that look
+    /// plate-like: short, wider than tall. This is a heuristic, not a real
+    /// plate detector — it has no notion of "that's a badge/model
+    /// lettering, not a plate," so any short, wide text anywhere in frame
+    /// (including on the car itself) qualifies. The DEBUG log below exists
+    /// specifically to catch that: it prints every merged candidate and
+    /// whether it tripped each gate, so a spot that got misidentified
+    /// after a same-photo-worked-raw-but-failed-in-app comparison can be
+    /// checked for a false-positive blur over a badge/grille/lettering.
+    private static func plateLikeRegions(in cgImage: CGImage) async -> [CGRect] {
+        let candidates = await recognizedTextCandidates(in: cgImage)
+        let merged = mergeAdjacentCandidates(candidates)
+
+        return merged.compactMap { candidate -> CGRect? in
+            let compactText = candidate.text.replacingOccurrences(of: " ", with: "")
+            let aspect = candidate.box.width / max(candidate.box.height, 0.001)
+
+            let passesLength = (4...10).contains(compactText.count) // plate-length text
+            let passesAspect = aspect > 1.3 // wider than tall, like a plate
+            let willBlur = passesLength && passesAspect
+
+            debugLog(
+                "candidate text=\"\(candidate.text)\" confidence=\(String(format: "%.2f", candidate.confidence))" +
+                " length=\(compactText.count) aspect=\(String(format: "%.2f", aspect)) box=\(candidate.box)" +
+                " → \(willBlur ? "BLURRED" : "skipped (length=\(passesLength) aspect=\(passesAspect))")"
+            )
+
+            return willBlur ? candidate.box : nil
         }
     }
 

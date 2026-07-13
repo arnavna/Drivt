@@ -22,6 +22,13 @@ final class CameraSpottingViewModel: ObservableObject {
     /// `effectiveVerificationStatus`. Re-matched against the final
     /// user-confirmed fields at submit time — see `submit()`.
     @Published private(set) var matchedDefinition: CarDefinitionService.Match?
+    /// On-device sharpness/exposure score for the recognition image (see
+    /// `PhotoQualityAnalyzer`) — computed once per capture, before any
+    /// network call. Replaces the AI's old self-reported
+    /// `imageQualityScore` for both the second-pass gate and the
+    /// points-bonus calculation; see `runSecondPassIfWarranted`/
+    /// `pointBreakdown`.
+    @Published private(set) var localQualityScore: Double?
 
     @Published var year = ""
     @Published var make = ""
@@ -148,6 +155,12 @@ final class CameraSpottingViewModel: ObservableObject {
             " (cropped=\(recognitionImage !== fullImage))"
         )
 
+        // Computed once, up front, on the original recognition image —
+        // independent of whatever detail level ends up being sent, so it
+        // can't be skewed by a cheap pass degrading its own input.
+        localQualityScore = PhotoQualityAnalyzer.score(for: recognitionImage)
+        debugLog("localQualityScore=\(localQualityScore.map { String(format: "%.2f", $0) } ?? "nil")")
+
         stage = .processing("Uploading photo…")
         let imageURL: String
         do {
@@ -171,8 +184,12 @@ final class CameraSpottingViewModel: ObservableObject {
         // same image as recognitionImage already, so sending it twice
         // would just double the request for no new signal.
         let contextImage = (recognitionImage !== fullImage) ? fullImage : nil
+        let firstPassDetail = RecognitionConfig.firstPassDetail(for: localQualityScore)
+        debugLog("firstPassDetail=\(firstPassDetail.rawValue) (localQualityScore=\(localQualityScore.map { String(format: "%.2f", $0) } ?? "nil"))")
         do {
-            let result = try await recognitionService.recognize(image: recognitionImage, contextImage: contextImage)
+            let result = try await recognitionService.recognize(
+                image: recognitionImage, contextImage: contextImage, detail: firstPassDetail
+            )
             applyRecognition(result)
             matchedDefinition = try? await carDefinitionService.findBestCarDefinitionMatch(for: result)
             logVerificationReasoning(for: result)
@@ -199,9 +216,9 @@ final class CameraSpottingViewModel: ObservableObject {
         stage = .confirming
     }
 
-    /// A cheap first pass (low detail, no trim) is enough for most spots.
-    /// Only escalates to a second, higher-detail/trim-aware pass when it's
-    /// actually likely to change the outcome: the tentative match is a
+    /// A cheap first pass (low detail) is enough for most spots. Only
+    /// escalates to a second, higher-detail pass when it's actually likely
+    /// to change the outcome: the tentative match is a
     /// high-rarity car (worth double-checking before trusting), or the
     /// first pass wasn't confident but the photo itself looks usable
     /// (worth a better look, rather than a bad photo we can't improve on).
@@ -213,7 +230,7 @@ final class CameraSpottingViewModel: ObservableObject {
 
         let isHighRarityMatch = matchedDefinition?.definition.rarityTier.isHighRarity ?? false
         let isLowConfidenceButUsablePhoto = firstPass.confidence < RecognitionConfig.firstPassConfidenceThreshold
-            && (firstPass.imageQualityScore ?? 0) >= RecognitionConfig.minimumImageQualityForSecondPass
+            && (localQualityScore ?? 0) >= RecognitionConfig.minimumImageQualityForSecondPass
 
         guard isHighRarityMatch || isLowConfidenceButUsablePhoto else {
             debugLog("second pass skipped: isHighRarityMatch=\(isHighRarityMatch) isLowConfidenceButUsablePhoto=\(isLowConfidenceButUsablePhoto)")
@@ -222,7 +239,7 @@ final class CameraSpottingViewModel: ObservableObject {
         debugLog("second pass triggered: isHighRarityMatch=\(isHighRarityMatch) isLowConfidenceButUsablePhoto=\(isLowConfidenceButUsablePhoto)")
 
         guard let secondPass = try? await recognitionService.recognize(
-            image: recognitionImage, contextImage: contextImage, detail: .high, includeTrim: true
+            image: recognitionImage, contextImage: contextImage, detail: .high
         ) else { return }
 
         // A second pass isn't assumed better just because it cost more —
@@ -239,11 +256,11 @@ final class CameraSpottingViewModel: ObservableObject {
     }
 
     /// Prefills the form from the AI guess. Make/model/color always
-    /// prefill; trim only prefills when the model was confident enough
-    /// about it. Year is deliberately left blank — the AI only ever
-    /// returns a broad estimated range (shown separately in
-    /// `AIRecognitionCard`), never a specific year to prefill, so the
-    /// user types the exact year themselves.
+    /// prefill. Year is deliberately left blank — the AI only ever returns
+    /// a broad estimated range (shown separately in `AIRecognitionCard`),
+    /// never a specific year to prefill, so the user types the exact year
+    /// themselves. Trim is always left to the user — the AI no longer
+    /// identifies it (see `CarRecognitionResult`).
     private func applyRecognition(_ result: CarRecognitionResult) {
         aiResult = result
         // The server sanitizes a missing guess to the literal string
@@ -253,12 +270,6 @@ final class CameraSpottingViewModel: ObservableObject {
         make = Self.isRealGuess(result.make) ? result.make : ""
         model = result.model
         color = Self.isRealGuess(result.color) ? result.color : ""
-
-        if let trim = result.trim,
-           let trimConfidence = result.trimConfidence,
-           trimConfidence >= CarRecognitionResult.optionalFieldConfidenceThreshold {
-            self.trim = trim
-        }
     }
 
     /// Whether an AI-returned make/color string is an actual guess, as
@@ -298,6 +309,7 @@ final class CameraSpottingViewModel: ObservableObject {
         processedImage = nil
         aiResult = nil
         matchedDefinition = nil
+        localQualityScore = nil
         uploadedImageURL = nil
         year = ""; make = ""; model = ""; color = ""; trim = ""; caption = ""; locationLabel = ""
         latitude = nil; longitude = nil
@@ -312,6 +324,7 @@ final class CameraSpottingViewModel: ObservableObject {
         let verificationStatus = effectiveVerificationStatus
         let countsForPoints = earnsPoints
         let aiResult = self.aiResult
+        let localQualityScore = self.localQualityScore
         let finalMake = make.trimmingCharacters(in: .whitespaces)
         let finalModel = model.trimmingCharacters(in: .whitespaces)
         let finalYear = Int(year.trimmingCharacters(in: .whitespaces))
@@ -320,16 +333,24 @@ final class CameraSpottingViewModel: ObservableObject {
             do {
                 stage = .processing("Posting spot…")
 
-                // Re-match against the *final* user-confirmed make/model,
-                // but the AI's own trim — never the user-typed trim. This
-                // is what stops a user from typing e.g. "M3" on a photo
-                // the AI only confirmed as a "3 Series" to claim M3-tier
-                // points; only a trim the AI itself verified can move the
-                // catalog match to a higher-rarity entry.
+                // Re-match against the *final* user-confirmed make/model.
+                // `trim` here is always nil — the AI no longer identifies
+                // trim at all (see `CarRecognitionResult`), so a
+                // user-typed trim (e.g. "M3" on a photo the AI only
+                // confirmed as a "3 Series") can never move the catalog
+                // match to a higher-rarity entry. That's a deliberate
+                // consequence of dropping AI trim, not a bug: trim-based
+                // rarity escalation is off until trim identification comes
+                // back, rather than trusting an unverified user claim.
+                //
+                // TODO: revisit once past MVP testing — either bring AI
+                // trim identification back (see recognize-car/index.ts's
+                // history) or decide trim should stay purely cosmetic
+                // for good. For now, intentionally zero influence on points.
                 let finalMatch = try? await carDefinitionService.findBestCarDefinitionMatch(
                     make: finalMake,
                     model: finalModel,
-                    trim: aiResult?.trim,
+                    trim: nil,
                     estimatedYearStart: finalYear ?? aiResult?.estimatedYearStart,
                     estimatedYearEnd: finalYear ?? aiResult?.estimatedYearEnd,
                     bodyStyle: aiResult?.bodyStyle
@@ -338,7 +359,8 @@ final class CameraSpottingViewModel: ObservableObject {
                 let breakdown = await pointBreakdown(
                     countsForPoints: countsForPoints,
                     match: finalMatch,
-                    aiResult: aiResult
+                    aiResult: aiResult,
+                    localQualityScore: localQualityScore
                 )
 
                 let trimmedCaption = caption.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -366,7 +388,10 @@ final class CameraSpottingViewModel: ObservableObject {
                     aiEstimatedYearStart: aiResult?.estimatedYearStart,
                     aiEstimatedYearEnd: aiResult?.estimatedYearEnd,
                     aiBodyStyle: aiResult?.bodyStyle,
-                    aiImageQualityScore: aiResult?.imageQualityScore,
+                    // Column is named for its AI-sourced past, but now
+                    // holds PhotoQualityAnalyzer's on-device score instead
+                    // — see `CarRecognitionResult`'s doc comment.
+                    aiImageQualityScore: localQualityScore,
                     basePointsAwarded: breakdown.basePoints,
                     bonusPointsAwarded: breakdown.bonusPoints,
                     awardedPoints: breakdown.totalPoints
@@ -406,7 +431,8 @@ final class CameraSpottingViewModel: ObservableObject {
     private func pointBreakdown(
         countsForPoints: Bool,
         match: CarDefinitionService.Match?,
-        aiResult: CarRecognitionResult?
+        aiResult: CarRecognitionResult?,
+        localQualityScore: Double?
     ) async -> SpotPointBreakdown {
         guard countsForPoints else {
             return SpotPointBreakdown(basePoints: 0, bonusPoints: 0, totalPoints: 0)
@@ -429,7 +455,7 @@ final class CameraSpottingViewModel: ObservableObject {
             basePoints: match.definition.basePoints,
             isFirstTime: isFirstTime,
             isHighConfidenceExactModel: isHighConfidenceExactModel,
-            imageQualityScore: aiResult?.imageQualityScore
+            imageQualityScore: localQualityScore
         )
     }
 }

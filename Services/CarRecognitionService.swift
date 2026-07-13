@@ -3,7 +3,7 @@ import UIKit
 import Supabase
 import Functions
 
-/// Recognizes a car's identity (make/model/color, optionally year/trim) by
+/// Recognizes a car's identity (make/model/color, optionally year) by
 /// calling the `recognize-car` Supabase Edge Function, which holds the
 /// OpenAI key server-side. No API key ever lives on-device — RLS/keys, not
 /// client secrecy, protect this app's data, and the OpenAI key must never
@@ -39,7 +39,6 @@ struct CarRecognitionService {
         let imageUrl: String
         let contextImageUrl: String?
         let detail: String
-        let includeTrim: Bool
     }
 
     /// The extra fields `recognize-car` adds to its response purely for
@@ -61,9 +60,12 @@ struct CarRecognitionService {
     /// back to a blank, manually-editable form rather than a guessed
     /// result.
     ///
-    /// `detail`/`includeTrim` default to `RecognitionConfig.firstPassDetail`
-    /// (first-pass settings); callers only pass `.high`/`includeTrim: true`
-    /// explicitly for a second pass (see `RecognitionConfig`).
+    /// `detail` has no implicit default tied to `RecognitionConfig` — the
+    /// first pass passes `RecognitionConfig.firstPassDetail(for:)`
+    /// (quality-gated per photo) explicitly, and a second pass passes
+    /// `.high` explicitly (see `CameraSpottingViewModel`). Omitting it
+    /// here falls back to `.high`, the safer/more expensive reading,
+    /// rather than silently defaulting to cheap.
     ///
     /// `contextImage`, when provided, is the full uncropped photo `image`
     /// was cropped from — sent alongside it (always at cheap "low" detail,
@@ -77,8 +79,7 @@ struct CarRecognitionService {
     func recognize(
         image: UIImage,
         contextImage: UIImage? = nil,
-        detail: DetailLevel = RecognitionConfig.firstPassDetail,
-        includeTrim: Bool = false
+        detail: DetailLevel = .high
     ) async throws -> CarRecognitionResult {
         guard let jpegData = Self.compressedJPEG(for: image) else {
             throw RecognitionError.imageEncodingFailed
@@ -87,33 +88,32 @@ struct CarRecognitionService {
 
         debugLog(
             "sending image size=\(Int(image.size.width))x\(Int(image.size.height))" +
-            " compressedBytes=\(jpegData.count) detail=\(detail.rawValue) includeTrim=\(includeTrim)" +
+            " compressedBytes=\(jpegData.count) detail=\(detail.rawValue)" +
             " hasContextImage=\(contextJpegData != nil)"
         )
 
         let imageHash = RecognitionCacheService.hash(for: jpegData)
         let contextHash = contextJpegData.map(RecognitionCacheService.hash(for:))
-        // Composite with detail/includeTrim/contextHash, not just the crop's
-        // image hash: a second pass deliberately re-calls recognize() on
-        // the *same* crop bytes with different settings (see
+        // Composite with detail/contextHash, not just the crop's image
+        // hash: a second pass deliberately re-calls recognize() on the
+        // *same* crop bytes at a different detail level (see
         // CameraSpottingViewModel.runSecondPassIfWarranted) to get a
         // better-informed result. Keying purely on the crop's bytes made
         // that second pass a silent no-op — it always cache-hit the first
-        // pass's (cheaper, non-trim-aware, non-context-aware) result
-        // instead of actually re-querying OpenAI. Folding in the context
-        // image's hash the same way keeps a context-aware and a
-        // context-less call on the same crop from colliding too.
-        let cacheKey = "\(imageHash):\(detail.rawValue):\(includeTrim):\(contextHash ?? "none")"
+        // pass's (cheaper, low-detail) result instead of actually
+        // re-querying OpenAI. Folding in the context image's hash the same
+        // way keeps a context-aware and a context-less call on the same
+        // crop from colliding too.
+        let cacheKey = "\(imageHash):\(detail.rawValue):\(contextHash ?? "none")"
         if let cached = try? await cacheService.cachedResult(forHash: cacheKey) {
-            debugLog("cache HIT hash=\(imageHash.prefix(12))… detail=\(detail.rawValue) includeTrim=\(includeTrim) size=\(jpegData.count)B")
+            debugLog("cache HIT hash=\(imageHash.prefix(12))… detail=\(detail.rawValue) size=\(jpegData.count)B")
             return cached
         }
 
         let dataURL = "data:image/jpeg;base64,\(jpegData.base64EncodedString())"
         let contextDataURL = contextJpegData.map { "data:image/jpeg;base64,\($0.base64EncodedString())" }
         let request = RecognizeRequest(
-            imageUrl: dataURL, contextImageUrl: contextDataURL,
-            detail: detail.rawValue, includeTrim: includeTrim
+            imageUrl: dataURL, contextImageUrl: contextDataURL, detail: detail.rawValue
         )
         // Without an explicit `decode:` closure, Swift resolves this to
         // FunctionsClient's generic `invoke<T: Decodable>` overload with
@@ -143,13 +143,11 @@ struct CarRecognitionService {
 
         debugLog(
             "cache MISS hash=\(imageHash.prefix(12))… size=\(jpegData.count)B detail=\(detail.rawValue)" +
-            " includeTrim=\(includeTrim) model=\(meta?.modelUsed ?? "?") tokens=\(meta?.tokenUsage.map(String.init) ?? "?")"
+            " model=\(meta?.modelUsed ?? "?") tokens=\(meta?.tokenUsage.map(String.init) ?? "?")"
         )
-        let imageQualityScoreDescription: String = result.imageQualityScore.map { "\($0)" } ?? "nil"
         debugLog(
             "parsed result: make=\(result.make) model=\(result.model) color=\(result.color)" +
             " confidence=\(result.confidence) status=\(result.verificationStatus.rawValue)" +
-            " imageQualityScore=\(imageQualityScoreDescription)" +
             " isRealFullSizeCar=\(result.isRealFullSizeCar) vehicleScaleConfidence=\(result.vehicleScaleConfidence)"
         )
 
