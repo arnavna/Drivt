@@ -137,6 +137,7 @@ struct GameLeaderboardEntry: Codable, Sendable, Equatable, Identifiable {
     var totalPoints: Int
     var qualifyingSpotCount: Int
     var lastQualifyingSpotAt: Date?
+    var avatarURL: String?
 
     var id: UUID { userID }
 
@@ -152,6 +153,7 @@ struct GameLeaderboardEntry: Codable, Sendable, Equatable, Identifiable {
         case totalPoints = "total_points"
         case qualifyingSpotCount = "qualifying_spot_count"
         case lastQualifyingSpotAt = "last_qualifying_spot_at"
+        case avatarURL = "avatar_url"
     }
 }
 
