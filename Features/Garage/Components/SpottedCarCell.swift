@@ -72,7 +72,8 @@ struct SpottedCarCell: View {
 
     @ViewBuilder
     private func photo(side: CGFloat) -> some View {
-        if let urlString = spot.imageURL, let url = URL(string: urlString) {
+        if let urlString = spot.imageURL,
+           let url = URL(string: urlString)?.supabaseThumbnail(width: Int(side), height: Int(side)) {
             LazyImage(url: url) { state in
                 if let image = state.image {
                     image.resizable().scaledToFill()

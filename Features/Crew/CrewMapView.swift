@@ -333,7 +333,8 @@ private struct ActivityMapPin: View {
                     .overlay(Circle().stroke(strokeColor, lineWidth: isSelected ? 2.5 : 2))
                     .overlay {
                         SwiftUI.Group {
-                            if let urlStr = pin.avatarURL, let url = URL(string: urlStr) {
+                            if let urlStr = pin.avatarURL,
+                               let url = URL(string: urlStr)?.supabaseThumbnail(width: Int(circleSize), height: Int(circleSize)) {
                                 LazyImage(url: url) { state in
                                     if let img = state.image {
                                         img.resizable().scaledToFill()
@@ -418,7 +419,8 @@ private struct ActivityCalloutCard: View {
                     }
                 }
             }
-            if let urlStr = pin.imageURL, let url = URL(string: urlStr) {
+            if let urlStr = pin.imageURL,
+               let url = URL(string: urlStr)?.supabaseThumbnail(width: 62, height: 62) {
                 LazyImage(url: url) { state in
                     if let img = state.image {
                         img.resizable().scaledToFill()
@@ -481,7 +483,8 @@ private struct ClusterListItem: View {
         VStack(alignment: .leading, spacing: 4) {
             ZStack(alignment: .bottomTrailing) {
                 SwiftUI.Group {
-                    if let urlStr = pin.avatarURL, let url = URL(string: urlStr) {
+                    if let urlStr = pin.avatarURL,
+                       let url = URL(string: urlStr)?.supabaseThumbnail(width: 36, height: 36) {
                         LazyImage(url: url) { state in
                             if let img = state.image {
                                 img.resizable().scaledToFill()

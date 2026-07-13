@@ -43,7 +43,7 @@ struct AvatarView: View {
     private var content: some View {
         ZStack {
             AppColor.raised
-            if let avatarURL, let url = URL(string: avatarURL) {
+            if let avatarURL, let url = URL(string: avatarURL)?.supabaseThumbnail(width: Int(size), height: Int(size)) {
                 LazyImage(url: url) { state in
                     if let image = state.image {
                         image.resizable().scaledToFill()

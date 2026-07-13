@@ -80,7 +80,8 @@ struct CarDetailView: View {
                                 .fill(GAC.surface)
                                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(GAC.border, lineWidth: 1))
 
-                            if let urlString = spot.imageURL, let url = URL(string: urlString) {
+                            if let urlString = spot.imageURL,
+                               let url = URL(string: urlString)?.supabaseThumbnail(width: 400, height: 220) {
                                 LazyImage(url: url) { state in
                                     if let image = state.image {
                                         image.resizable().scaledToFill()

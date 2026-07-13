@@ -113,7 +113,8 @@ struct EditProfileView: View {
 
                 if let selectedImageData, let uiImage = UIImage(data: selectedImageData) {
                     Image(uiImage: uiImage).resizable().scaledToFill()
-                } else if let avatarURLString = profile.avatarURL, let url = URL(string: avatarURLString) {
+                } else if let avatarURLString = profile.avatarURL,
+                          let url = URL(string: avatarURLString)?.supabaseThumbnail(width: 96, height: 96) {
                     LazyImage(url: url) { state in
                         if let image = state.image {
                             image.resizable().scaledToFill()

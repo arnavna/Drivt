@@ -22,11 +22,16 @@ struct StorageService {
 
     /// Longest side an uploaded photo is downscaled to before encoding.
     /// These images are shown at card/thumbnail sizes throughout the app
-    /// (see `LazyImage` call sites) — 1600px comfortably covers the
+    /// (see `LazyImage` call sites) — 1200px comfortably covers the
     /// largest of those (a full-width car detail hero) without shipping
     /// multi-thousand-pixel camera originals that only ever get shrunk
-    /// client-side, which was driving up Storage egress.
-    private static let maxUploadDimension: CGFloat = 1600
+    /// client-side. Supabase Storage's Image Transformation add-on (which
+    /// would otherwise resize server-side, on download) is Pro-tier only
+    /// and unavailable on this project — see `URL+SupabaseThumbnail.swift`
+    /// — so this upload-time cap is the only lever that actually controls
+    /// egress: every download of this object ships exactly these bytes,
+    /// at every size it's ever displayed.
+    private static let maxUploadDimension: CGFloat = 1200
 
     /// Uploads `image` to `<bucket>/<currentUserID>/<filename>` and returns
     /// a cache-busted public URL. Pass a unique `filename` (e.g. containing
@@ -35,7 +40,7 @@ struct StorageService {
     /// touch the raw `supabase` client.
     func upload(_ image: UIImage, to bucket: Bucket, filename: String) async throws -> String {
         let scaled = Self.resized(image, maxDimension: Self.maxUploadDimension)
-        guard let data = scaled.jpegData(compressionQuality: 0.85) else {
+        guard let data = scaled.jpegData(compressionQuality: 0.7) else {
             throw StorageServiceError.imageEncodingFailed
         }
 

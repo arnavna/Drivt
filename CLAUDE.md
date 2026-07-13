@@ -142,6 +142,62 @@ confirmation) is still a 6-digit emailed code via `verifyOTP`.
 - RLS gotcha: a table with RLS enabled but no policy rejects everything. Any NEW table
   needs its policies added in the same migration.
 
+## Image Optimization & Egress Guardrails
+**This project is on Supabase's Free Tier — Storage's `render/image` Image
+Transformation add-on (server-side, on-download resizing) is a Pro-tier
+feature and is NOT available here.** It doesn't hard-404 when called; it
+appears to silently serve the original, untransformed object back with a
+200, ignoring any width/height/quality params — so a `render/image` URL
+*looks* like it's working (the image loads) while doing nothing for egress.
+An earlier pass at this app's egress problem built a download-side
+`URL+SupabaseThumbnail.swift` helper around that endpoint; it's still in the
+codebase as an inert pass-through (kept only so the `resize:`/`quality:`
+parameters don't have to be ripped out of every call site), but it does not
+resize anything. **Do not resurrect that approach or add new download-side
+transform logic without first confirming in the Supabase dashboard that
+Image Transformation is enabled on this project's plan.**
+
+The only lever that actually controls egress on this tier is **upload-time
+size**: an object's bytes on disk in Storage are exactly the bytes served on
+every download, at every size it's ever displayed, forever — there is no
+per-request resizing step to fall back on. So every image-producing upload
+path must downscale and recompress **on-device, before the bytes leave the
+phone**:
+
+- **Avatars/profile pictures**: downscale to fit within a **200×200px**
+  bounding box, re-encode as JPEG at **quality 0.7**. Implemented in
+  `UserService.uploadAvatar` — it decodes the caller's `Data`, resizes via a
+  private `resized(_:maxDimension:)` helper, and re-encodes before upload.
+  200px covers every `AvatarView` call site in the app (none render larger
+  than ~72pt) with headroom for 3x Retina.
+- **Car and spot photos**: downscale to fit within a **1200px** longest-edge
+  bounding box, re-encode as JPEG at **quality 0.7**. Implemented in
+  `StorageService.upload` (`maxUploadDimension = 1200`), shared by both the
+  camera-spotting flow (`CameraSpottingViewModel`) and the garage car editor
+  (`GarageCarEditorView`) — anything going through `StorageService.upload`
+  already gets this for free.
+- **Any new upload path must go through one of these two functions.** Don't
+  call `supabase.storage.from(...).upload(...)` directly with unprocessed
+  `PhotosPickerItem`/camera `Data` — that's exactly the bug that caused the
+  original egress spike (`UserService.uploadAvatar` uploaded raw picker
+  bytes, uncompressed, for every avatar). If a new upload doesn't fit either
+  existing function's shape (e.g. a new bucket, a non-square/non-1200-class
+  asset), add a new downscale step following the same pattern — redraw into
+  a fresh `UIGraphicsImageRenderer` bitmap rather than resizing in place,
+  which also strips EXIF/location metadata as a side effect — never skip
+  straight to `.upload(...)` with raw bytes.
+- **`ImageProcessors.Resize` on `LazyImage` call sites is still worth
+  keeping** — it caps decode/memory cost to the on-screen size — but it is
+  a client-side-only optimization and does nothing for egress on this tier.
+  Don't mistake its presence at a call site for evidence that egress is
+  handled; the fix has to be upstream, at upload time.
+- If this project is ever upgraded to Supabase Pro (or the Image
+  Transformation add-on is purchased separately), the download-side
+  `.supabaseThumbnail(...)` helper can be restored to its transform-building
+  form — its call sites and signature were deliberately left unchanged when
+  it was reverted to a pass-through, specifically so that re-enabling it
+  later doesn't require touching every screen again.
+
   ## Build & Compilation Restrictions
 - DO NOT attempt to run `xcodebuild` or compile the iOS project. 
 - You do not have access to the Xcode build environment.

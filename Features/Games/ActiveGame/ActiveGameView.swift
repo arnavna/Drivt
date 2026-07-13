@@ -240,7 +240,7 @@ struct ActiveGameView: View {
             AvatarView(
                 displayName: entry.displayName,
                 username: entry.username,
-                avatarURL: nil,
+                avatarURL: entry.avatarURL,
                 size: 32,
                 onTap: { previewedUserID = entry.userID }
             )
@@ -323,7 +323,8 @@ struct ActiveGameView: View {
             RoundedRectangle(cornerRadius: 10)
                 .fill(GC.surface)
 
-            if let urlString = spot.imageURL, let url = URL(string: urlString) {
+            if let urlString = spot.imageURL,
+               let url = URL(string: urlString)?.supabaseThumbnail(width: Int(size), height: Int(size)) {
                 LazyImage(url: url) { state in
                     if let image = state.image {
                         image.resizable().scaledToFill()
@@ -448,7 +449,7 @@ private struct ParticipantsRow: View {
                         AvatarView(
                             displayName: participant.profile.displayName,
                             username: participant.profile.username,
-                            avatarURL: nil,
+                            avatarURL: participant.profile.avatarURL,
                             size: 20,
                             onTap: { onTapAvatar(participant.participant.userID) }
                         )
