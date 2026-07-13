@@ -14,6 +14,7 @@ struct GarageView: View {
     @State private var showFriendsSheet = false
     @State private var showEditProfileSheet = false
     @State private var showSettings = false
+    @State private var showShareProfileSheet = false
     @State private var selectedMainTab: GarageMainTab = .cars
     /// Tabs whose content has been rendered at least once. `.page`-style
     /// `TabView` builds every child's body immediately (it isn't lazy like
@@ -168,6 +169,13 @@ struct GarageView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
+        .sheet(isPresented: $showShareProfileSheet) {
+            if let profile = viewModel.profile {
+                ShareSheet(activityItems: [
+                    "Check out my garage on Apex.\n\n\(ReferralService.profileLinkHTTPS(userID: profile.id).absoluteString)"
+                ])
+            }
+        }
         .sheet(item: $detailCar, onDismiss: {
             Task { await viewModel.loadModifications() }
         }) { car in
@@ -287,7 +295,7 @@ struct GarageView: View {
                             .foregroundColor(.white)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
 
-                        Button("Share Profile") {}
+                        Button("Share Profile") { showShareProfileSheet = true }
                             .font(.caption.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 5)
