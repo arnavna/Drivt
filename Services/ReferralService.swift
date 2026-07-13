@@ -5,12 +5,9 @@ import Foundation
 /// the referrer id is just persisted so that can be built later.
 enum ReferralService {
 
-    /// Universal Links host — Vercel free-tier deployment serving the
+    /// Universal Links host — Vercel deployment serving the
     /// apple-app-site-association file for `/profile/*` and `/invite/*`.
-    /// TODO: replace with the actual assigned `<project>.vercel.app` domain
-    /// once deployed, and re-add `applinks:<that domain>` in Associated
-    /// Domains (Xcode) to match.
-    private static let httpsHost = "REPLACE_WITH_VERCEL_DOMAIN.vercel.app"
+    private static let httpsHost = "stealth-startup-apex-car.vercel.app"
 
     private static let pendingReferrerKey = "pendingReferrerID"
 
