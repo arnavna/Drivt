@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// "AI guess" card — shows what CarRecognitionService thinks the spotted
-/// car is (make/model/color, optionally trim, plus a broad estimated year
+/// car is (make/model/color, body style, plus a broad estimated year
 /// range), with confidence. The AI only identifies the car — no specs,
 /// history, or other car info. The fields below this card (see
 /// SpotComposerFields) are what actually gets submitted; this is just the
@@ -41,9 +41,6 @@ struct AIRecognitionCard: View {
                     Text("Body: \(bodyStyle)")
                         .font(.caption)
                         .foregroundColor(AppColor.textMuted)
-                }
-                if let trim = result.trim, let trimConfidence = result.trimConfidence {
-                    detailRow(label: "Trim", value: trim, confidence: trimConfidence)
                 }
             }
         }
@@ -104,8 +101,7 @@ struct AIRecognitionCard: View {
             make: "Honda", model: "Civic", color: "White",
             makeConfidence: 0.94, modelConfidence: 0.88, colorConfidence: 0.91,
             estimatedYearStart: 2019, estimatedYearEnd: 2021,
-            bodyStyle: "sedan", imageQualityScore: 0.9,
-            trim: "Si", trimConfidence: 0.62,
+            bodyStyle: "sedan",
             confidence: 0.86,
             verificationStatus: .verified,
             isRealFullSizeCar: true, isToyOrModel: false, vehicleScaleConfidence: 0.92,
@@ -118,8 +114,7 @@ struct AIRecognitionCard: View {
             make: "Subaru", model: "WRX", color: "Blue",
             makeConfidence: 0.7, modelConfidence: 0.62, colorConfidence: 0.8,
             estimatedYearStart: nil, estimatedYearEnd: nil,
-            bodyStyle: nil, imageQualityScore: 0.4,
-            trim: nil, trimConfidence: nil,
+            bodyStyle: nil,
             confidence: 0.58,
             verificationStatus: .uncertain,
             isRealFullSizeCar: true, isToyOrModel: false, vehicleScaleConfidence: 0.55,

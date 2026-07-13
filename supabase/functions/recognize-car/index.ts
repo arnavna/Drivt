@@ -7,10 +7,15 @@ import "@supabase/functions-js/edge-runtime.d.ts";
 import { withSupabase } from "@supabase/server";
 
 // Identifies the car in a photo — make/model/color, a broad estimated year
-// range, body style, and (only when the model is confident) trim. Kept
-// deliberately compact/structured, no prose — never returns specs,
-// history, fun facts, mileage, pricing, or any other commentary, that's
-// out of scope by design, both here and on the client.
+// range, and body style. Kept deliberately compact/structured, no prose —
+// never returns specs, history, fun facts, mileage, pricing, or any other
+// commentary, that's out of scope by design, both here and on the client.
+// Trim and a self-reported photo-quality score used to live here too —
+// trim added tokens for a field the product doesn't rely on (see
+// `CarRecognitionResult.trim` history), and photo quality is now judged
+// on-device by `PhotoQualityAnalyzer` instead of asking the model to grade
+// a version of the photo it was itself just shown at a degraded detail
+// level — that was a feedback loop, not a real signal.
 //
 // Also acts as the anti-cheat gate for the spotting game: classifies
 // whether the photo shows a real, full-size car (vs. a toy/diecast/RC
@@ -20,27 +25,23 @@ import { withSupabase } from "@supabase/server";
 // rarity tier — see `RarityTier.requiredConfidence` in the Swift app.
 //
 // Request body:  { "imageUrl": "https://...", "contextImageUrl"?: "...",
-// "detail"?: "low"|"high", "includeTrim"?: boolean }. Both URL fields are
-// either a normal https URL or a "data:image/jpeg;base64,..." URL.
-// imageUrl is the app's user-cropped car region (falling back to the
-// full photo if they skipped cropping) — used for make/model/color/trim
-// identification. contextImageUrl, when present, is the full uncropped
-// (still plate-blurred) photo the crop came from — used only for the
-// real-vs-screen/toy verification judgment, since a tight crop around
-// just the car strips out exactly the context (monitor bezel, glare,
-// room lighting) that gives away a photographed screen. Omitted when the
-// user didn't crop at all (crop == full photo already, nothing gained by
-// sending it twice).
+// "detail"?: "low"|"high" }. Both URL fields are either a normal https URL
+// or a "data:image/jpeg;base64,..." URL. imageUrl is the app's
+// user-cropped car region (falling back to the full photo if they skipped
+// cropping) — used for make/model/color identification. contextImageUrl,
+// when present, is the full uncropped (still plate-blurred) photo the crop
+// came from — used only for the real-vs-screen/toy verification judgment,
+// since a tight crop around just the car strips out exactly the context
+// (monitor bezel, glare, room lighting) that gives away a photographed
+// screen. Omitted when the user didn't crop at all (crop == full photo
+// already, nothing gained by sending it twice).
 //
 // "detail" controls OpenAI's image_url detail level — "low" is a flat,
 // cheap per-image cost regardless of resolution; "high" costs several
-// times more. The app defaults to "low" for the first pass and only
-// escalates to "high" for a small minority of spots (see
-// `CarRecognitionService` / `RecognitionConfig` in the Swift app).
-//
-// "includeTrim" gates whether the model bothers evaluating trim at all —
-// trim is off by default (cheaper, faster) and only requested for a
-// second pass or an explicit user request.
+// times more (and, on gpt-4o-mini specifically, considerably more than
+// "several times" — see `RecognitionConfig` in the Swift app). The app
+// picks "low" by default and only escalates to "high" for a photo whose
+// on-device quality score is marginal, or for a second pass.
 //
 // Response body: CarIdentification fields, plus "modelUsed" and
 // "tokenUsage" — added by this function itself (not part of the strict
@@ -52,7 +53,6 @@ interface RecognizeRequestBody {
   imageUrl?: unknown;
   contextImageUrl?: unknown;
   detail?: unknown;
-  includeTrim?: unknown;
 }
 
 interface CarAlternative {
@@ -86,13 +86,9 @@ interface CarIdentification {
   estimatedYearStart: number | null;
   estimatedYearEnd: number | null;
   // e.g. "sedan"/"coupe"/"suv" — free text, last-resort fallback signal
-  // for matching against the car catalog.
+  // for matching against the car catalog. Cheap (a word or two of output),
+  // so kept even though trim and photo-quality were cut.
   bodyStyle: string | null;
-  // 0...1 read on the photo itself (blur/framing/lighting), not the
-  // identification — feeds the client's photo-quality points bonus.
-  imageQualityScore: number | null;
-  trim: string | null;
-  trimConfidence: number | null;
   confidence: number;
   isRealFullSizeCar: boolean;
   isToyOrModel: boolean;
@@ -104,100 +100,76 @@ interface CarIdentification {
 
 const OPENAI_MODEL = "gpt-4o-mini";
 
-// Trim is off by default (cheaper: one less thing for the model to reason
-// about) — only requested on a second pass or explicit user ask. When
-// off, the model is told to skip it outright rather than quietly guess.
-function buildSystemPrompt(includeTrim: boolean, hasContextImage: boolean): string {
-  const trimInstruction = includeTrim
-    ? `- trim (only if you are reasonably confident — otherwise null)`
-    : `- trim — always return null, and null for trimConfidence. Do not
-  attempt to identify trim this pass.`;
-
+function buildSystemPrompt(hasContextImage: boolean): string {
   const contextImageInstruction = hasContextImage
     ? `
 
 You are shown TWO images of the same spot. The FIRST is a close-up crop
-of a single car — use it to identify make, model, color, and (if asked)
-year/trim as precisely as possible. The SECOND is the full, uncropped
-original photo the crop came from — use its wider context (surroundings,
-background, any visible monitor/phone/screen bezel, glare, reflections,
-or room lighting) specifically to judge realness. Base
-verificationStatus/isRealFullSizeCar/isToyOrModel/vehicleScaleConfidence
-primarily on what the SECOND (full-context) image shows, not just the
-crop — a tightly cropped photo of a screen showing a real car can look
-completely convincing on its own, but the surrounding context usually
-gives it away.`
+of a single car — use it to identify make, model, color, and year as
+precisely as possible. The SECOND is the full, uncropped original photo
+the crop came from — use its wider context (surroundings, background, any
+visible monitor/phone/screen bezel, glare, reflections, or room lighting)
+specifically to judge realness. Base verificationStatus on what the
+SECOND (full-context) image shows, not just the crop — a tightly cropped
+photo of a screen showing a real car can look completely convincing on
+its own, but the surrounding context usually gives it away.`
     : "";
 
-  return `You identify the car in a photo for a car-spotting game app. Photos that
-verify as a real car earn the poster game points, so you must be a strict,
-skeptical judge of what's actually in the photo — not just a car identifier.
+  return `You identify the car in a photo for a car-spotting game app that only
+awards points for photos of REAL, full-size cars. You are the anti-cheat
+gate here, not just an identifier — verification matters more than a
+perfect make/model guess.
 ${contextImageInstruction}
 
-Only report, compactly, with no reasoning or explanation:
-- make (brand)
-- model
-- color
-- estimatedYearStart/estimatedYearEnd — a BROAD year range, never a single
-  exact year. Never narrower than a few years. Null both if you can't even
-  guess a rough era.
+Report, compactly, with no reasoning or prose:
+- make, model, color
+- estimatedYearStart/estimatedYearEnd — a BROAD range, never a single
+  exact year, never narrower than a few years. Null both if you can't
+  even guess a rough era.
 - bodyStyle — one or two words, e.g. "sedan", "coupe", "suv", "pickup".
   Null if unclear.
-- imageQualityScore — 0 to 1, how clear/usable the PHOTO itself is (blur,
-  framing, lighting), not how confident you are about the car.
-${trimInstruction}
 
 Do NOT include fun facts, descriptions, specs, history, mileage, top speed,
 pricing, or any other commentary. Do not invent details you can't see in
-the photo.
-
-If more than one vehicle appears in the photo, identify only the single
-most centered and dominant full-size car in frame — ignore background or
+the photo. If more than one vehicle appears, identify only the single
+most centered, dominant full-size car in frame — ignore background or
 partially-visible vehicles.
 
-VERIFICATION — this is the important part:
-Judge whether the photo shows a real, full-size car in a real environment,
-using scale/context cues: a real road, driveway, parking lot, or street
-background; realistic wheel and tire proportions; a real windshield or
-visible interior; natural shadows and reflections; a plausible license-plate
-mount; and camera perspective/depth of field consistent with a handheld
-photo of a full-size object.
+VERIFICATION — the important part. Default to skepticism: only use
+"verified" when you're confident this is a single, clearly-visible, real
+full-size car in a real environment — a real road, driveway, parking lot,
+or street background; realistic wheel/tire proportions; a real windshield
+or visible interior; natural (not screen-flat) shadows and reflections;
+and camera perspective/depth of field consistent with a handheld photo of
+a full-size object.
 
-Set "isToyOrModel": true and "verificationStatus": "toy_or_model" if the
-photo shows a Hot Wheels or other diecast model, a scale/RC model car, a
-toy, a poster or print of a car, a photo of a screen/monitor showing a car,
-a drawing/render/CG image, or a photo of a photo. Tabletop-scale
-backgrounds, too-shallow depth of field for the apparent size, unnaturally
-glossy/plastic surfaces, or a background that doesn't match a full-size
-vehicle are all signs of this.
+Set "isToyOrModel": true and "verificationStatus": "toy_or_model" for a
+Hot Wheels or other diecast model, a scale/RC model, a toy, a poster or
+print of a car, a drawing/render/CG image, a photo of a photo, OR a photo
+of a screen (phone/monitor/TV) displaying a car. The screen case is the
+one most likely to slip through — the car itself can look completely
+genuine, since the giveaway is the screen, not the car. Actively look
+for: moiré or fine repeating pixel/grid patterns; unnatural color
+banding; a flat, too-uniform glare/reflection sheen across the whole
+frame; slightly soft or aliased edges up close despite an otherwise sharp
+photo; any visible bezel, rounded phone corners, status bar, or UI chrome
+at the frame edges; or lighting that's too even/studio-perfect for the
+claimed outdoor/driveway/parking-lot setting. ANY one of these is enough
+on its own — treat it as toy_or_model even though the car itself reads as
+real. When genuinely torn between "real car, harsh lighting" and "photo
+of a screen," default to toy_or_model: a missed real spot only costs the
+user a retake, but an unearned point costs the game's integrity.
 
-A photo of a screen (phone, monitor, TV) showing a real car's photo is
-the hardest case, because the car itself can look completely genuine —
-the giveaway is the screen, not the car. Look specifically for: moiré or
-fine repeating pixel/grid patterns; unnatural color banding; a flat,
-uniform glare or reflection sheen across the image; slightly soft or
-aliased edges up close despite an otherwise sharp-looking photo; a visible
-bezel, rounded phone corners, status bar, or any UI chrome at the frame
-edges; or lighting that's too even and studio-perfect for the claimed
-outdoor/driveway/parking-lot setting. If you see any of these, set
-"isToyOrModel": true and "verificationStatus": "toy_or_model" even though
-the car itself looks real.
+Set "not_car" if no car — real or toy — is clearly identifiable at all.
 
-Set "verificationStatus": "not_car" if no car — real or toy — is clearly
-identifiable in the photo at all.
+Set "uncertain" and needsRetake:true if a real car is probably present
+but you can't confidently confirm it's full-size and real — too far,
+blurry, heavily obscured, glare-washed, or ambiguous between multiple
+unclear cars.
 
-Set "verificationStatus": "uncertain" and "needsRetake": true if a real car
-is probably present but you can't confidently confirm it's full-size and
-real — e.g. it's too far away, blurry, heavily obscured, washed out by
-glare/reflection, or there are multiple unclear/ambiguous cars and you
-can't tell which one is meant.
-
-Only use "verificationStatus": "verified" when you're confident this is a
-single, clearly-visible, real full-size car in a real environment. Never
-return "manual" — that value is reserved for the app's own manual-entry
-flow, not for you to use.
-
-Include 2-3 alternatives when you are unsure between similar-looking cars.
+Never return "manual" — that's reserved for the app's own manual-entry
+flow, not for you to use. Include 2-3 alternatives only when you're
+genuinely unsure between similar-looking cars.
 
 Respond with strict JSON only, matching the given schema exactly. No
 markdown, no code fences, no prose outside the JSON.`;
@@ -219,9 +191,6 @@ const RESPONSE_JSON_SCHEMA = {
       estimatedYearStart: { type: ["integer", "null"] },
       estimatedYearEnd: { type: ["integer", "null"] },
       bodyStyle: { type: ["string", "null"] },
-      imageQualityScore: { type: ["number", "null"] },
-      trim: { type: ["string", "null"] },
-      trimConfidence: { type: ["number", "null"] },
       confidence: { type: "number" },
       isRealFullSizeCar: { type: "boolean" },
       isToyOrModel: { type: "boolean" },
@@ -256,9 +225,6 @@ const RESPONSE_JSON_SCHEMA = {
       "estimatedYearStart",
       "estimatedYearEnd",
       "bodyStyle",
-      "imageQualityScore",
-      "trim",
-      "trimConfidence",
       "confidence",
       "isRealFullSizeCar",
       "isToyOrModel",
@@ -273,11 +239,6 @@ const RESPONSE_JSON_SCHEMA = {
 function clampConfidence(value: unknown): number {
   const num = typeof value === "number" && Number.isFinite(value) ? value : 0;
   return Math.min(1, Math.max(0, num));
-}
-
-function clampConfidenceOrNull(value: unknown): number | null {
-  if (value === null || value === undefined) return null;
-  return clampConfidence(value);
 }
 
 function sanitizeVerificationStatus(value: unknown): VerificationStatus {
@@ -305,10 +266,7 @@ function sanitizeYearRange(rawStart: unknown, rawEnd: unknown): { start: number 
 }
 
 // Normalizes/clamps whatever OpenAI returned into our strict shape. Never
-// trusts the model's output blindly: confidence is clamped to [0, 1], and
-// trim is only kept when *both* the value and its confidence survived — a
-// value without a confidence (or vice versa) is treated as "not confident
-// enough" and nulled out entirely.
+// trusts the model's output blindly: confidence is clamped to [0, 1].
 //
 // The verification fields get the same skepticism, since they gate game
 // points: an unrecognized/missing status defaults to "uncertain" (no
@@ -321,9 +279,6 @@ function sanitizeIdentification(raw: Record<string, unknown>): CarIdentification
     sanitizeYearRange(raw.estimatedYearStart, raw.estimatedYearEnd);
   const bodyStyle =
     typeof raw.bodyStyle === "string" && raw.bodyStyle.trim().length > 0 ? raw.bodyStyle.trim() : null;
-  const imageQualityScore = clampConfidenceOrNull(raw.imageQualityScore);
-  const trim = typeof raw.trim === "string" && raw.trim.trim().length > 0 ? raw.trim : null;
-  const trimConfidence = clampConfidenceOrNull(raw.trimConfidence);
 
   const rawAlternatives = Array.isArray(raw.alternatives) ? raw.alternatives : [];
 
@@ -351,9 +306,6 @@ function sanitizeIdentification(raw: Record<string, unknown>): CarIdentification
     estimatedYearStart,
     estimatedYearEnd,
     bodyStyle,
-    imageQualityScore,
-    trim: trim !== null && trimConfidence !== null ? trim : null,
-    trimConfidence: trim !== null && trimConfidence !== null ? trimConfidence : null,
     confidence: clampConfidence(raw.confidence),
     isRealFullSizeCar,
     isToyOrModel,
@@ -382,7 +334,6 @@ async function identifyCar(
   contextImageUrl: string | null,
   apiKey: string,
   detail: "low" | "high",
-  includeTrim: boolean,
 ): Promise<IdentifyResult> {
   const userContent: unknown[] = [
     {
@@ -392,8 +343,8 @@ async function identifyCar(
         : "Identify the car in this photo.",
     },
     // "detail: low" is a flat, cheap per-image cost regardless of
-    // resolution; "high" costs several times more — only used for the
-    // rare second-pass/high-rarity/user-requested case.
+    // resolution; "high" costs several times more — only used when the
+    // photo's on-device quality score is marginal, or for a second pass.
     { type: "image_url", image_url: { url: imageUrl, detail } },
   ];
   if (contextImageUrl) {
@@ -413,10 +364,9 @@ async function identifyCar(
     body: JSON.stringify({
       model: OPENAI_MODEL,
       temperature: 0.2,
-      // Trim off by default needs slightly less headroom than with it.
-      max_tokens: includeTrim ? 750 : 650,
+      max_tokens: 450,
       messages: [
-        { role: "system", content: buildSystemPrompt(includeTrim, contextImageUrl !== null) },
+        { role: "system", content: buildSystemPrompt(contextImageUrl !== null) },
         { role: "user", content: userContent },
       ],
       response_format: { type: "json_schema", json_schema: RESPONSE_JSON_SCHEMA },
@@ -468,7 +418,6 @@ export default {
     const contextImageUrl = rawContextImageUrl.length > 0 ? rawContextImageUrl : null;
 
     const detail = body.detail === "high" ? "high" : "low";
-    const includeTrim = body.includeTrim === true;
 
     // OPENAI_API_KEY lives only in Supabase secrets — never in the app, never
     // logged, never echoed back in a response.
@@ -482,19 +431,12 @@ export default {
     }
 
     try {
-      const { identification, tokenUsage } = await identifyCar(
-        imageUrl,
-        contextImageUrl,
-        apiKey,
-        detail,
-        includeTrim,
-      );
+      const { identification, tokenUsage } = await identifyCar(imageUrl, contextImageUrl, apiKey, detail);
       console.log(
-        `recognize-car: detail=${detail} includeTrim=${includeTrim} model=${OPENAI_MODEL}` +
+        `recognize-car: detail=${detail} model=${OPENAI_MODEL}` +
           ` hasContextImage=${contextImageUrl !== null}` +
           ` tokenUsage=${tokenUsage ?? "unknown"} verificationStatus=${identification.verificationStatus}` +
           ` make=${identification.make} model=${identification.model} confidence=${identification.confidence}` +
-          ` imageQualityScore=${identification.imageQualityScore ?? "null"}` +
           ` isRealFullSizeCar=${identification.isRealFullSizeCar}` +
           ` vehicleScaleConfidence=${identification.vehicleScaleConfidence}` +
           ` imageUrlKind=${imageUrl.startsWith("data:") ? "inline-base64" : "remote-url"}` +

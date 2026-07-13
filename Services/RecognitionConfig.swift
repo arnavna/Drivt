@@ -7,22 +7,43 @@ import Combine
 enum RecognitionConfig {
     // MARK: - Detail level
 
-    /// The OpenAI `image_url.detail` level for the first recognition pass.
+    /// Master switch for quality-gated detail selection. When `false`,
+    /// `firstPassDetail(for:)` always returns `.high` regardless of the
+    /// local score — a one-line revert if this misbehaves.
+    static let enableLocalQualityGate = true
+
+    /// `PhotoQualityAnalyzer` score at/above which the first pass is sent
+    /// at cheap `.low` detail rather than `.high`. On `gpt-4o-mini`
+    /// specifically, `.low` isn't just "somewhat cheaper" than `.high` —
+    /// it's a flat, tiny per-image cost regardless of resolution, versus a
+    /// tiled cost for `.high` that's roughly an order of magnitude more.
+    /// A photo scoring below this is judged unlikely to identify well at
+    /// `.low` anyway, so it skips straight to `.high` instead of paying
+    /// for a first pass that would probably just escalate.
+    static let localQualityLowDetailThreshold = 0.55
+
+    /// The OpenAI `image_url.detail` level for the first recognition pass,
+    /// chosen from `PhotoQualityAnalyzer`'s on-device score for this
+    /// specific photo (`nil` — analysis failed — falls back to `.high`,
+    /// the safer/more expensive reading rather than a silent under-score).
     ///
-    /// Was `.low` (a flat, cheap cost regardless of resolution — OpenAI
-    /// internally downsamples to a fixed 512×512/~85 tokens) from the
-    /// "low-detail-first" cost optimization. That saved money but was a
-    /// real recognition-quality regression: a `.low` image loses exactly
-    /// the fine detail needed to tell similar makes/models apart, and
-    /// worse, it's self-reinforcing — `imageQualityScore` (the signal that
-    /// gates escalating to a `.high` second pass, see
-    /// `firstPassConfidenceThreshold`/`minimumImageQualityForSecondPass`
-    /// below) is itself reported by the same low-detail-degraded first
-    /// pass, so a genuinely sharp photo could get marked low-quality
-    /// (because it's only ever shown a blurry-by-design 512×512 version)
-    /// and never escalate to the fix. Back to `.high` restores the
-    /// pre-regression behavior at several-times-higher per-scan cost.
-    static let firstPassDetail: CarRecognitionService.DetailLevel = .high
+    /// This used to be a flat `.high` for every photo. `.low` was tried
+    /// once before and reverted: it was a real recognition-quality
+    /// regression, and self-reinforcing — the *AI's own* `imageQualityScore`
+    /// gated escalation to `.high`, but that score was itself reported
+    /// from the same low-detail-degraded first pass, so a genuinely sharp
+    /// photo could get marked low-quality (because it was only ever shown
+    /// a blurry-by-design downsample) and never escalate to the fix.
+    /// `PhotoQualityAnalyzer` breaks that loop by scoring the original
+    /// full-resolution photo on-device, before any detail-level decision
+    /// or network call — the escalation signal is no longer produced by
+    /// the thing it's supposed to gate.
+    static func firstPassDetail(for localQualityScore: Double?) -> CarRecognitionService.DetailLevel {
+        guard enableLocalQualityGate, let localQualityScore, localQualityScore >= localQualityLowDetailThreshold else {
+            return .high
+        }
+        return .low
+    }
 
     // MARK: - Image preprocessing
 
@@ -40,8 +61,8 @@ enum RecognitionConfig {
 
     /// Below this first-pass confidence — provided the photo itself is
     /// decent quality (see `minimumImageQualityForSecondPass`) — escalate
-    /// to a second, higher-detail/trim-aware pass rather than accepting
-    /// the cheap first pass as final.
+    /// to a second, higher-detail pass rather than accepting the cheap
+    /// first pass as final.
     static let firstPassConfidenceThreshold = 0.65
 
     /// A second-pass result only overrides the first pass outright once
@@ -50,9 +71,10 @@ enum RecognitionConfig {
     /// more.
     static let secondPassConfidenceThreshold = 0.70
 
-    /// Minimum `imageQualityScore` worth spending a second pass on — a
-    /// blurry/dark photo won't identify better just because we look
-    /// harder at it, so don't pay for a second pass on a bad photo.
+    /// Minimum `PhotoQualityAnalyzer` (`localQualityScore`) worth spending
+    /// a second pass on — a blurry/dark photo won't identify better just
+    /// because we look harder at it, so don't pay for a second pass on a
+    /// bad photo.
     static let minimumImageQualityForSecondPass = 0.5
 
     /// Master switch for the whole second-pass mechanism. Flip off to
