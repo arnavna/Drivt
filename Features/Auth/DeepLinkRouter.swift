@@ -5,7 +5,9 @@ import Foundation
 /// should land, since that depends on auth state known only at `RootView`/
 /// `WelcomeView` — not at the `.onOpenURL` call site in `StealthStartupApp`.
 /// Referrer persistence for signup attribution is handled separately by
-/// `ReferralService.captureIncomingURL`; this only drives navigation.
+/// `ReferralService.capture`; this only drives navigation, except for
+/// `pendingProfileTargetID` below, which has to be persisted (not just
+/// in-memory) so it survives the app relaunch a deferred deep link implies.
 @MainActor
 final class DeepLinkRouter: ObservableObject {
     /// Set when a logged-in user opens a `/profile/*` or `/invite/*` link —
@@ -17,16 +19,20 @@ final class DeepLinkRouter: ObservableObject {
     @Published var shouldRouteToSignUp = false
 
     func handle(_ link: ReferralService.IncomingLink, isLoggedIn: Bool) {
-        let id: UUID
-        switch link {
-        case .invite(let referrerID): id = referrerID
-        case .profile(let userID): id = userID
+        if isLoggedIn {
+            switch link {
+            case .invite(let referrerID): profileIDToShow = referrerID
+            case .profile(let userID): profileIDToShow = userID
+            }
+            return
         }
 
-        if isLoggedIn {
-            profileIDToShow = id
-        } else {
-            shouldRouteToSignUp = true
+        // Logged out: only a /profile/* link needs a target to come back
+        // to post-auth — an invite's referrer id is already persisted by
+        // ReferralService.capture, and doesn't drive navigation on its own.
+        if case .profile(let userID) = link {
+            ReferralService.setPendingProfileTarget(userID)
         }
+        shouldRouteToSignUp = true
     }
 }

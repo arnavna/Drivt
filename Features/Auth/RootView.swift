@@ -76,6 +76,16 @@ struct RootView: View {
                     // forever. Falls back to WelcomeView once `session` is nil.
                     try? await auth.signOut()
                 }
+                return
+            }
+
+            // A /profile/* link opened while logged out routed here via
+            // WelcomeView -> sign-up/sign-in; now that a session exists
+            // (either flow lands here — this task keys on session, not a
+            // specific auth path), show the profile that was waiting on it.
+            if let targetID = ReferralService.pendingProfileTargetID {
+                ReferralService.clearPendingProfileTarget()
+                deepLinks.profileIDToShow = targetID
             }
         }
     }
