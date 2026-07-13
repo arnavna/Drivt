@@ -192,17 +192,50 @@ struct CarRecognitionService {
         }
     }
 
-    /// Simple normalized string compare — deliberately not overcomplicated.
     /// True only when the AI was confident (>= highConfidenceThreshold)
-    /// *and* the user's manual make/model clearly don't match its guess.
-    /// Year/trim edits never conflict, and small model-name differences at
-    /// lower confidence are never flagged. See `requiredRetakeReason`,
-    /// which uses this to decide whether an "impossible" edit should block
-    /// posting outright.
+    /// *and* the user's manual make/model are a genuinely different car
+    /// from its guess — not just a qualifier added or dropped (see
+    /// `isCompatibleEdit`). Year/trim edits never conflict either way.
+    /// See `requiredRetakeReason`, which uses this to decide whether an
+    /// "impossible" edit should block posting outright.
     static func conflicts(aiResult: CarRecognitionResult, userMake: String, userModel: String) -> Bool {
         guard aiResult.confidence >= CarRecognitionResult.highConfidenceThreshold else { return false }
-        return normalize(userMake) != normalize(aiResult.make)
-            || normalize(userModel) != normalize(aiResult.model)
+        return !isCompatibleEdit(userMake: userMake, userModel: userModel, aiResult: aiResult)
+    }
+
+    /// Whether `userMake`/`userModel` are compatible with `aiResult`'s own
+    /// guess — the same car with a qualifier added or dropped on either
+    /// side (e.g. "RAV4" typed as "RAV4 Hybrid", or "RAV4 H" for "adds a
+    /// hint of hybrid"; or a user typing just "Corvette" for an AI guess of
+    /// "Corvette Stingray"), as opposed to an outright substitution
+    /// ("Civic" typed over an AI guess of "Accord"). True when one side's
+    /// word set is entirely contained in the other's — two genuinely
+    /// different cars never share that containment relationship, since
+    /// neither name is just a more/less specific version of the other.
+    ///
+    /// Unlike `conflicts`, this doesn't gate on AI confidence — callers
+    /// that want "is this basically still the AI's car" for purposes other
+    /// than the hard anti-cheat block (e.g. deciding which identity to
+    /// re-match against the catalog at submit time, see
+    /// `CameraSpottingViewModel.submit`) need that regardless of how
+    /// confident the AI was.
+    static func isCompatibleEdit(userMake: String, userModel: String, aiResult: CarRecognitionResult) -> Bool {
+        isCompatible(userMake, aiResult.make) && isCompatible(userModel, aiResult.model)
+    }
+
+    private static func isCompatible(_ a: String, _ b: String) -> Bool {
+        let tokensA = normalizedTokens(a)
+        let tokensB = normalizedTokens(b)
+        guard !tokensA.isEmpty, !tokensB.isEmpty else { return normalize(a) == normalize(b) }
+        return tokensA.isSubset(of: tokensB) || tokensB.isSubset(of: tokensA)
+    }
+
+    /// Lowercased word tokens with punctuation/hyphens/spaces all treated
+    /// as separators — e.g. "RAV4-Hybrid" and "rav4 hybrid" both tokenize
+    /// to {"rav4", "hybrid"}.
+    private static func normalizedTokens(_ text: String) -> Set<String> {
+        let cleaned = text.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " }
+        return Set(String(cleaned).split(separator: " ").map(String.init))
     }
 
     /// Why (if at all) the current photo + fields can't be posted for

@@ -14,14 +14,52 @@ struct CustomCameraView: View {
     // manager means retake just pauses/resumes the same session.
     @ObservedObject var sessionManager: CameraSessionManager
     @State private var isCapturing = false
+    /// Starting the session takes a beat even in the healthy case — this
+    /// gates the "camera unavailable" fallback so it doesn't flash on
+    /// every normal open, only when the session genuinely hasn't come up
+    /// after a reasonable grace period.
+    @State private var startupGracePeriodPassed = false
+    /// `MagnificationGesture`'s value is cumulative scale since the
+    /// current gesture began, not a per-frame delta — this is the zoom
+    /// factor the gesture started from, so `pinchBaseZoom * gestureValue`
+    /// gives the right absolute zoom at every point in the pinch, and
+    /// consecutive pinches compose instead of each one resetting to 1x.
+    @State private var pinchBaseZoom: CGFloat = 1.0
+    /// Where to draw the focus reticle, in this view's own coordinate
+    /// space — `nil` when no tap-to-focus is currently showing.
+    @State private var focusReticlePosition: CGPoint?
+
+    private var showRetryFallback: Bool {
+        sessionManager.permissionState == .authorized
+            && !sessionManager.isSessionRunning
+            && startupGracePeriodPassed
+    }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
             if sessionManager.permissionState == .authorized {
-                CameraPreviewView(session: sessionManager.session)
-                    .ignoresSafeArea()
+                CameraPreviewView(session: sessionManager.session) { viewPoint, devicePoint in
+                    sessionManager.focus(at: devicePoint)
+                    showFocusReticle(at: viewPoint)
+                }
+                .ignoresSafeArea()
+                .gesture(
+                    MagnificationGesture()
+                        .onChanged { value in
+                            sessionManager.setZoomFactor(pinchBaseZoom * value)
+                        }
+                        .onEnded { _ in
+                            pinchBaseZoom = sessionManager.zoomFactor
+                        }
+                )
+            }
+
+            if let focusReticlePosition {
+                FocusReticle()
+                    .position(focusReticlePosition)
+                    .allowsHitTesting(false)
             }
 
             // Night Drive tint over the live feed so the top/bottom controls stay legible.
@@ -36,15 +74,51 @@ struct CustomCameraView: View {
             VStack {
                 topBar
                 Spacer()
+                if sessionManager.permissionState == .authorized {
+                    zoomIndicator
+                }
                 bottomBar
             }
 
             if sessionManager.permissionState == .denied {
                 permissionDeniedOverlay
             }
+
+            if showRetryFallback {
+                cameraUnavailableOverlay
+            }
         }
-        .onAppear { sessionManager.requestAccessAndStart() }
+        .onAppear {
+            startupGracePeriodPassed = false
+            sessionManager.requestAccessAndStart()
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                startupGracePeriodPassed = true
+            }
+        }
         .onDisappear { sessionManager.stopSession() }
+        // The session manager resets its own zoomFactor to 1.0 on a
+        // camera flip (a zoom level from the back camera's telephoto
+        // range means nothing on the front camera) — keep the pinch
+        // gesture's base in sync so the next pinch starts from there too.
+        .onChange(of: sessionManager.isFrontCamera) { _, _ in
+            pinchBaseZoom = 1.0
+        }
+    }
+
+    /// Live "1.2x" readout — only really informative once zoomed at all,
+    /// but showing it always (rather than just while pinching) matches
+    /// how the system Camera app behaves and avoids the indicator
+    /// popping in/out as a separate distraction during the pinch itself.
+    private var zoomIndicator: some View {
+        Text(String(format: "%.1f×", sessionManager.zoomFactor))
+            .font(.caption.weight(.semibold))
+            .foregroundColor(AppColor.textMain)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.black.opacity(0.35))
+            .clipShape(Capsule())
+            .padding(.bottom, 10)
     }
 
     private var topBar: some View {
@@ -141,6 +215,63 @@ struct CustomCameraView: View {
         .padding(.horizontal, 32)
     }
 
+    /// Shown when permission is granted but the session still isn't
+    /// delivering frames after a grace period — e.g. a runtime error or
+    /// interruption `CameraSessionManager` couldn't self-heal from. Gives
+    /// the user a real recovery action instead of a silent black screen
+    /// that used to require force-quitting the app to escape.
+    private var cameraUnavailableOverlay: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "camera.metering.unknown")
+                .font(.system(size: 36))
+                .foregroundColor(AppColor.textFaint)
+            Text("Camera unavailable")
+                .font(.title3.bold())
+                .foregroundColor(AppColor.textMain)
+            Text("Something interrupted the camera. Try again.")
+                .font(.subheadline)
+                .foregroundColor(AppColor.textMuted)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+
+            Button("Retry") {
+                startupGracePeriodPassed = false
+                sessionManager.retry()
+                Task {
+                    try? await Task.sleep(for: .seconds(2))
+                    startupGracePeriodPassed = true
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundColor(AppColor.background)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
+            .background(AppColor.brakeOrange)
+            .cornerRadius(12)
+        }
+        .padding(24)
+        .background(AppColor.surface)
+        .cornerRadius(16)
+        .padding(.horizontal, 32)
+    }
+
+    /// Shows the focus reticle at `point`, then clears it after a beat —
+    /// guarded so a slower-firing clear from an *earlier* tap can't wipe
+    /// out a newer tap's still-showing reticle.
+    private func showFocusReticle(at point: CGPoint) {
+        withAnimation(.easeOut(duration: 0.15)) {
+            focusReticlePosition = point
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(0.8))
+            if focusReticlePosition == point {
+                withAnimation(.easeIn(duration: 0.2)) {
+                    focusReticlePosition = nil
+                }
+            }
+        }
+    }
+
     private func capture() {
         guard !isCapturing else { return }
         isCapturing = true
@@ -150,6 +281,16 @@ struct CustomCameraView: View {
                 onCapture(image)
             }
         }
+    }
+}
+
+/// Yellow square that briefly appears where the user tapped to focus —
+/// same visual language as the system Camera app.
+private struct FocusReticle: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 4)
+            .stroke(AppColor.amber, lineWidth: 1.5)
+            .frame(width: 72, height: 72)
     }
 }
 

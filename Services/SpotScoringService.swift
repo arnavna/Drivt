@@ -14,6 +14,17 @@ struct SpotPointBreakdown: Equatable, Sendable {
 /// a single, clean scoring function rather than scattered across
 /// view/view-model code, per the "don't over-reward uncertain
 /// recognition" rule: this is the one place that rule gets enforced.
+///
+/// TODO(product, 2026-07-13): every spot still computes and persists a
+/// real point value here — `GameProgressService.recordSpotAgainstActiveGames`
+/// depends on `car_spots.awarded_points > 0` for game eligibility, so this
+/// can't just return zero. But per current product direction, points are
+/// only meant to *matter* to the user within an active game — normal,
+/// non-game spotting is meant to read as chill rarity-based car
+/// collecting, not a points game. This computation intentionally hasn't
+/// changed yet; what still needs doing is hiding/reframing points in the
+/// solo-spotting UI (e.g. `SpotPointsBanner`) so they don't surface
+/// outside a game context. Revisit if that framing changes again.
 struct SpotScoringService {
     /// Bonus sizes, expressed as fractions of a spot's base points (from
     /// its matched `CarDefinition`'s rarity tier). Centralized here so
