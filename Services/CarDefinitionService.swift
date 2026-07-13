@@ -139,7 +139,9 @@ struct CarDefinitionService {
         try await findBestCarDefinitionMatch(
             make: result.make,
             model: result.model,
-            trim: result.trim,
+            // The AI no longer identifies trim (see CarRecognitionResult) —
+            // always nil here, same as the submit-time re-match.
+            trim: nil,
             estimatedYearStart: result.estimatedYearStart,
             estimatedYearEnd: result.estimatedYearEnd,
             bodyStyle: result.bodyStyle
