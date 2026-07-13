@@ -63,6 +63,7 @@ struct DreamCarSection: View {
                             car: car,
                             silhouetteType: silhouetteType(car),
                             subtitle: car.color ?? "",
+                            modifications: modifications[car.id] ?? [],
                             onTap: { onTap(car) }
                         )
                     }

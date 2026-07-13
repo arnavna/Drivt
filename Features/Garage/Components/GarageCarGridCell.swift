@@ -8,6 +8,7 @@ struct GarageCarGridCell: View {
     let car: GarageCar
     var silhouetteType: String? = nil
     var subtitle: String = ""
+    var modifications: [CarModification] = []
     let onTap: () -> Void
 
     var body: some View {
@@ -20,6 +21,13 @@ struct GarageCarGridCell: View {
             CarSilhouetteView(silhouetteType: silhouetteType)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
+                .overlay(alignment: .bottomTrailing) {
+                    if !modifications.isEmpty {
+                        ModificationBadgeRow(modifications: modifications)
+                            .padding(.trailing, 4)
+                            .padding(.bottom, 10)
+                    }
+                }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(car.displayTitle)
