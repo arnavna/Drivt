@@ -166,7 +166,8 @@ struct GarageCarEditorView: View {
 
                 if let selectedImage {
                     Image(uiImage: selectedImage).resizable().scaledToFill()
-                } else if let existingImageURL, let url = URL(string: existingImageURL) {
+                } else if let existingImageURL,
+                          let url = URL(string: existingImageURL)?.supabaseThumbnail(width: 400, height: 160) {
                     LazyImage(url: url) { state in
                         if let image = state.image {
                             image.resizable().scaledToFill()

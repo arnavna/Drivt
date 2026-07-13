@@ -81,7 +81,8 @@ struct ActivityCarSpotCard: View {
 
     private var avatar: some View {
         ZStack {
-            if let avatarURL = spot.avatarURL, let url = URL(string: avatarURL) {
+            if let avatarURL = spot.avatarURL,
+               let url = URL(string: avatarURL)?.supabaseThumbnail(width: 40, height: 40) {
                 LazyImage(url: url) { state in
                     if let image = state.image {
                         image.resizable().scaledToFill()
@@ -264,7 +265,8 @@ struct ActivitySpotPhotoViewer: View {
     @ViewBuilder
     private var photo: some View {
         ZStack {
-            if let urlString = spot.spot.imageURL, let url = URL(string: urlString) {
+            if let urlString = spot.spot.imageURL,
+               let url = URL(string: urlString)?.supabaseThumbnail(width: 700, height: 700, quality: 80, resize: .contain) {
                 LazyImage(url: url) { state in
                     if let image = state.image {
                         image.resizable().scaledToFit()
@@ -313,41 +315,6 @@ struct ActivitySpotPhotoViewer: View {
             text = text + Text(" in \(place)").font(.subheadline).foregroundColor(.white.opacity(0.7))
         }
         return text
-    }
-}
-
-// MARK: - Supabase Storage thumbnail transform
-
-private extension URL {
-    /// Rewrites a Supabase Storage public object URL into its `render/image`
-    /// counterpart with `width`/`height`/`resize`/`quality` query params, so
-    /// the CDN serves an already-downsized file instead of the full-res
-    /// upload. This is what actually cuts *network* egress for the feed's
-    /// thumbnail — `ImageProcessors.Resize` alone only shrinks the image
-    /// client-side *after* the full-resolution bytes have already been
-    /// downloaded, so it saves decode/memory cost but not bandwidth.
-    ///
-    /// Requires Supabase Storage's Image Transformation to be enabled on
-    /// the project (a paid add-on, not something verifiable from this
-    /// session — no Supabase MCP connection here). If it isn't enabled,
-    /// the `render/image` request fails and `LazyImage` falls back to
-    /// `SpotPhotoPlaceholder` exactly like any other failed load, so this
-    /// degrades gracefully rather than breaking the feed — but the
-    /// thumbnail won't actually show a photo until it's turned on.
-    ///
-    /// Falls back to the original URL untouched if it doesn't match
-    /// Supabase's `/storage/v1/object/public/...` shape.
-    func supabaseThumbnail(width: Int, height: Int, quality: Int = 65) -> URL {
-        guard let range = absoluteString.range(of: "/storage/v1/object/public/") else { return self }
-        let transformed = absoluteString.replacingCharacters(in: range, with: "/storage/v1/render/image/public/")
-        guard var components = URLComponents(string: transformed) else { return self }
-        components.queryItems = [
-            URLQueryItem(name: "width", value: String(width)),
-            URLQueryItem(name: "height", value: String(height)),
-            URLQueryItem(name: "resize", value: "cover"),
-            URLQueryItem(name: "quality", value: String(quality))
-        ]
-        return components.url ?? self
     }
 }
 

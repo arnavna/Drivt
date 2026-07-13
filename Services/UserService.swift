@@ -230,12 +230,32 @@ final class UserService {
 
     // MARK: - Avatar
 
+    /// Longest side an avatar is downscaled to before encoding. Avatars
+    /// never render larger than ~72pt anywhere in the app (see `AvatarView`
+    /// call sites) — 200px comfortably covers that at 3x Retina scale.
+    /// Supabase Storage's Image Transformation add-on would otherwise
+    /// resize server-side on download, but that's Pro-tier only and
+    /// unavailable on this project (see `URL+SupabaseThumbnail.swift`), so
+    /// this upload-time cap is what actually controls egress.
+    private static let maxAvatarDimension: CGFloat = 200
+
     /// Uploads a new avatar to the `avatars` bucket at `<userID>/<filename>`
     /// (the RLS-required path convention), saves the public URL to
-    /// `profiles.avatar_url`, and returns that URL string.
+    /// `profiles.avatar_url`, and returns that URL string. `data` is
+    /// downscaled and recompressed before it ever leaves the device — the
+    /// caller's raw `PhotosPickerItem` bytes (often several MB at full
+    /// camera resolution) never touch the network.
     @discardableResult
     func uploadAvatar(_ data: Data, filename: String = "avatar.jpg") async throws -> String {
         let userID = try await requireUserID()
+
+        guard let sourceImage = UIImage(data: data) else {
+            throw UserServiceError.imageEncodingFailed
+        }
+        let scaled = Self.resized(sourceImage, maxDimension: Self.maxAvatarDimension)
+        guard let compressedData = scaled.jpegData(compressionQuality: 0.7) else {
+            throw UserServiceError.imageEncodingFailed
+        }
 
         let path = "\(userID.uuidString.lowercased())/\(filename)"
 
@@ -244,7 +264,7 @@ final class UserService {
             .from(bucket)
             .upload(
                 path,
-                data: data,
+                data: compressedData,
                 options: FileOptions(contentType: "image/jpeg", upsert: true)
             )
 
@@ -261,14 +281,36 @@ final class UserService {
 
         return urlString
     }
+
+    /// Same approach as `StorageService.resized` — redrawing into a fresh
+    /// bitmap (rather than resizing in place) also strips EXIF/location
+    /// metadata the original `UIImage` would otherwise carry through to
+    /// Storage. `maxDimension` bounds the longest side, so this works for
+    /// both portrait and landscape source photos even though avatars
+    /// render as a square — `AvatarView` crops to a circle client-side.
+    private static func resized(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
+        let longestSide = max(image.size.width, image.size.height)
+        guard longestSide > maxDimension else { return image }
+
+        let scale = maxDimension / longestSide
+        let newSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: newSize, format: format)
+        return renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: newSize))
+        }
+    }
 }
 
 enum UserServiceError: LocalizedError {
     case usernameTaken
+    case imageEncodingFailed
 
     var errorDescription: String? {
         switch self {
         case .usernameTaken: return "That username is already taken."
+        case .imageEncodingFailed: return "Couldn't prepare the photo for upload."
         }
     }
 }

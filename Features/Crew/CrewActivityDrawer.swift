@@ -92,7 +92,8 @@ private struct ActivityDrawerRow: View {
 
             Spacer()
 
-            if let urlStr = pin.imageURL, let url = URL(string: urlStr) {
+            if let urlStr = pin.imageURL,
+               let url = URL(string: urlStr)?.supabaseThumbnail(width: 48, height: 48) {
                 LazyImage(url: url) { state in
                     if let img = state.image {
                         img.resizable().scaledToFill()

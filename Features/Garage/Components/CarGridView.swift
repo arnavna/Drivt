@@ -40,7 +40,8 @@ struct CarGridView<Item: Identifiable>: View {
     private func cell(for item: Item) -> some View {
         ZStack {
             GAC.surface
-            if let urlString = imageURL(item), let url = URL(string: urlString) {
+            if let urlString = imageURL(item),
+               let url = URL(string: urlString)?.supabaseThumbnail(width: 120, height: 120) {
                 LazyImage(url: url) { state in
                     if let image = state.image {
                         image.resizable().scaledToFill()

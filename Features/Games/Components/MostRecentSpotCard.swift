@@ -61,7 +61,8 @@ struct MostRecentSpotCard: View {
             RoundedRectangle(cornerRadius: 18)
                 .fill(GC.overlay(0.05))
 
-            if let urlString = spot.imageURL, let url = URL(string: urlString) {
+            if let urlString = spot.imageURL,
+               let url = URL(string: urlString)?.supabaseThumbnail(width: 92, height: 92) {
                 LazyImage(url: url) { state in
                     if let image = state.image {
                         image.resizable().scaledToFill()
