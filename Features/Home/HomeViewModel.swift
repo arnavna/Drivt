@@ -10,6 +10,13 @@ final class HomeViewModel: ObservableObject {
     /// `car_spots.id` — populated alongside the feed, updated optimistically
     /// by `toggleLike`. See `SpotActivityCard`'s heart button.
     @Published private(set) var likeSummaries: [UUID: SpotLikeSummary] = [:]
+    /// Comment count per spot activity, keyed by the `activities` row id
+    /// (matches `CommentsSheetView`'s `activityID`, not `car_spots.id`) —
+    /// populated alongside the feed. Kept in sync afterward by
+    /// `setCommentCount`, called from `CommentsSheetView` as comments are
+    /// posted/deleted, so the footer badge doesn't go stale until the next
+    /// full feed reload.
+    @Published private(set) var commentCounts: [UUID: Int] = [:]
     /// The signed-in user's most recently created active Spot Race game, if
     /// any — drives the Home game banner's Live state. `nil` means the
     /// banner falls back to its Empty state (see `HomeGameBannerView`).
@@ -35,6 +42,7 @@ final class HomeViewModel: ObservableObject {
     private let garageService    = GarageService()
     private let gameService      = GameService()
     private let spotLikeService  = SpotLikeService()
+    private let commentService   = CommentService()
 
     private var activitiesChannel: RealtimeChannelV2?
 
@@ -102,6 +110,14 @@ final class HomeViewModel: ObservableObject {
             }
             likeSummaries = (try? await spotLikeService.fetchLikeSummaries(spotIDs: spotIDs)) ?? [:]
 
+            // Best-effort, same reasoning — a comment-count hiccup shouldn't
+            // fail the whole Home load; the footer badge just starts blank
+            // until the next load. Keyed by activity id (spot.id), not
+            // spotID, since that's what `activity_comments.activity_id`
+            // actually references.
+            let activityIDs = friendActivities.map(\.id)
+            commentCounts = (try? await commentService.fetchCommentCounts(activityIDs: activityIDs)) ?? [:]
+
             // Most recently created active game — same "featured" pick
             // `GamesViewModel.featuredGame` uses (fetch is already newest-first).
             activeGame = games.first
@@ -146,6 +162,15 @@ final class HomeViewModel: ObservableObject {
         } catch {
             likeSummaries[spotID] = previous
         }
+    }
+
+    // MARK: - Comments
+
+    /// Called by `CommentsSheetView` (via `ActivityCarSpotCard`) whenever
+    /// its comment list changes, so the feed's footer badge reflects a
+    /// post/delete immediately instead of waiting for the next full reload.
+    func setCommentCount(activityID: UUID, count: Int) {
+        commentCounts[activityID] = count
     }
 
     // MARK: - Realtime

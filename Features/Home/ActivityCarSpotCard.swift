@@ -19,12 +19,15 @@ struct ActivityCarSpotCard: View {
     let spot: SpotActivity
     var likeCount: Int = 0
     var isLiked: Bool = false
+    var commentCount: Int = 0
     /// `nil` hides the heart button entirely (e.g. while a like summary
     /// hasn't loaded yet) rather than showing a dead control.
     var onToggleLike: (() -> Void)? = nil
+    var onCommentCountChange: ((Int) -> Void)? = nil
     var onTapPerson: ((UUID) -> Void)? = nil
 
     @State private var showFullPhoto = false
+    @State private var showComments = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -43,6 +46,9 @@ struct ActivityCarSpotCard: View {
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(AppColor.border, lineWidth: 1))
         .fullScreenCover(isPresented: $showFullPhoto) {
             ActivitySpotPhotoViewer(spot: spot)
+        }
+        .fullScreenCover(isPresented: $showComments) {
+            CommentsSheetView(activityID: spot.id, onTapPerson: onTapPerson, onCommentCountChange: onCommentCountChange)
         }
     }
 
@@ -69,13 +75,6 @@ struct ActivityCarSpotCard: View {
             .fixedSize(horizontal: false, vertical: true)
 
             Spacer(minLength: 8)
-
-            Button(action: {}) {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(AppColor.textFaint)
-            }
-            .buttonStyle(.plain)
         }
     }
 
@@ -196,7 +195,7 @@ struct ActivityCarSpotCard: View {
     // MARK: - Footer
 
     private var footer: some View {
-        HStack {
+        HStack(spacing: 8) {
             if let onToggleLike {
                 Button(action: onToggleLike) {
                     HStack(spacing: 5) {
@@ -214,6 +213,22 @@ struct ActivityCarSpotCard: View {
                 }
                 .buttonStyle(.plain)
             }
+
+            Button { showComments = true } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "bubble.left")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(AppColor.textMain)
+                    Text("\(commentCount)")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(AppColor.textMain)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(AppColor.raised)
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
 
             Spacer(minLength: 8)
 

@@ -211,10 +211,11 @@ struct ActivityService {
     /// modification_added) is filtered out in the query itself, not
     /// client-side, so we never pay egress for rows we'd just discard.
     ///
-    /// Deliberately excludes the signed-in user's own activities — this is
-    /// a *friend* activity feed, so `actorIDs` below is friends only (no
-    /// `+ [me]`, unlike `fetchMapActivities`, which still needs the user's
-    /// own spots for their own map pins).
+    /// Includes the signed-in user's own activities alongside friends'
+    /// (`+ [me]`, same as `fetchMapActivities`) — otherwise the only way to
+    /// find your own comments on your own post was Profile → the specific
+    /// car → the spot photo, which is buried for something as core as
+    /// checking replies on your own feed post.
     func fetchHomeFeed() async throws -> [ActivityFeedEntry] {
         let me = try await requireUserID()
 
@@ -237,12 +238,7 @@ struct ActivityService {
 
         let (sent, received) = try await (sentRows, receivedRows)
         let friendIDs = sent.map(\.addresseeID) + received.map(\.requesterID)
-        let actorIDs  = friendIDs.map { $0.uuidString.lowercased() }
-
-        // No friends yet → skip the query entirely rather than sending
-        // `.in("actor_id", values: [])`, which PostgREST would otherwise
-        // have to evaluate against every row just to match nothing.
-        guard !actorIDs.isEmpty else { return [] }
+        let actorIDs  = (friendIDs + [me]).map { $0.uuidString.lowercased() }
 
         // Single query: activity rows + related data via PostgREST joins.
         // The `actor:profiles(...)` alias works because actor_id is the only

@@ -174,6 +174,7 @@ struct GarageView: View {
                 ShareSheet(activityItems: [
                     "Check out my garage on Apex.\n\n\(ReferralService.profileLinkHTTPS(userID: profile.id).absoluteString)"
                 ])
+                .presentationDetents([.medium, .large])
             }
         }
         .sheet(item: $detailCar, onDismiss: {
