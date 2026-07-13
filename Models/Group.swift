@@ -52,7 +52,10 @@ struct GroupMember: Codable, Identifiable, Sendable {
         }
 
         var label: String    { displayName ?? username ?? "Member" }
-        var initials: String { String((displayName ?? username ?? "?").prefix(1)).uppercased() }
+        var initials: String {
+            let letters = (displayName ?? username ?? "").split(separator: " ").prefix(2).compactMap(\.first)
+            return letters.isEmpty ? "?" : String(letters).uppercased()
+        }
     }
 }
 

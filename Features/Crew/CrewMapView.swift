@@ -81,7 +81,29 @@ struct CrewMapView: View {
     /// zero velocity like a plain `.spring`, which is what a natural,
     /// non-jittery release feels like.
     private static let dragSnapSpring = Animation.interactiveSpring(response: 0.35, dampingFraction: 0.85)
+    /// Retriggered on every `onChanged` update of the handle drag —
+    /// `.interactiveSpring` is specifically designed to be re-fired mid-
+    /// gesture like this: each call smoothly blends the live height toward
+    /// the new target instead of snapping straight to it, which is what
+    /// turns raw per-frame finger tracking into the fluid, non-stuttery feel
+    /// native sheets have. A plain (non-interactive) spring or no animation
+    /// at all is what produced the frame-to-frame catching/jitter.
+    private static let liveDragSpring = Animation.interactiveSpring(response: 0.35, dampingFraction: 0.8)
     private static let cameraMoveAnimation = Animation.easeInOut(duration: 0.5)
+    /// Above this release velocity (points/sec), a flick jumps exactly one
+    /// detent in the swipe direction regardless of how far the finger
+    /// actually traveled — a fast, short flick should feel as responsive as
+    /// a slow, long drag that happens to cross a whole detent. Applied
+    /// identically to upward and downward swipes, and at every starting
+    /// detent — 15%→40%, 40%→100%, and back down, all get the same
+    /// snappiness rather than favoring one direction.
+    private static let flickVelocityThreshold: CGFloat = 350
+    /// How much farther a sub-flick-velocity drag is projected to travel
+    /// than its raw `predictedEndTranslation` alone — applied to every
+    /// direction, not just downward, so a deliberate (not-flicked) drag
+    /// only has to cross roughly half the distance to the next detent
+    /// before landing there, in either direction.
+    private static let dragProjectionMultiplier: CGFloat = 1.6
 
     // MARK: - Drawer state
     //
@@ -90,16 +112,28 @@ struct CrewMapView: View {
     // drawer instead lives inline in this view's own ZStack, so it never
     // extends past the content area the TabView already reserves above its
     // tab bar, which stays fully visible and tappable.
-    private enum DrawerDetent { case collapsed, medium, expanded }
+    private enum DrawerDetent { case collapsed, compact, expanded }
     @State private var drawerDetent: DrawerDetent = .collapsed
     @State private var liveDragHeight: CGFloat?
     @State private var dragBaseHeight: CGFloat?
 
+    /// Mirrors the native detent fractions this drawer would use as a real
+    /// `.presentationDetents` set (`.fraction(0.15)`, `.fraction(0.4)`,
+    /// `.large`) — kept as a plain height-driven inline container rather
+    /// than an actual `.sheet` so the tab bar underneath stays visible and
+    /// tappable at every detent (a real sheet covers the whole window,
+    /// including the tab bar, even at its smallest detent). Resizing is
+    /// exclusively via the handle-strip drag gesture below — no custom
+    /// scroll-offset tracking or drag-handoff. The inner list/ScrollView is
+    /// simply `.scrollDisabled` below `.expanded` (see `isScrollLocked` at
+    /// its call site) so a drag anywhere on the drawer moves the drawer
+    /// itself rather than fighting the list's own scroll gesture; at
+    /// `.expanded` it's unlocked and scrolls natively.
     private func drawerHeight(for detent: DrawerDetent, in proxy: GeometryProxy) -> CGFloat {
         switch detent {
-        case .collapsed: return 120
-        case .medium:    return proxy.size.height * 0.45
-        case .expanded:  return proxy.size.height * 0.88
+        case .collapsed: return proxy.size.height * 0.15
+        case .compact:   return proxy.size.height * 0.4
+        case .expanded:  return proxy.size.height
         }
     }
 
@@ -172,9 +206,13 @@ struct CrewMapView: View {
                 viewModel.updateVisibleItems(region: context.region)
             }
             .onTapGesture {
-                // Only reached for taps on empty map space — pin/cluster
-                // content below has its own `.onTapGesture` that consumes
-                // the tap first.
+                // Only reached for taps on empty map space — the pin/cluster
+                // `Button`s below are proper SwiftUI descendants of this
+                // view, so by SwiftUI's normal gesture-priority rules they
+                // already consume a tap at their own location before it
+                // reaches this exclusive `.onTapGesture` (this is the same
+                // depth-based priority every other tappable-row-inside-a-
+                // tappable-container in the app already relies on).
                 withAnimation(.easeOut(duration: 0.2)) {
                     focusState = .feed
                 }
@@ -210,56 +248,99 @@ struct CrewMapView: View {
                 .presentationCompactAdaptation(.popover)
             }
 
-            // Cluster taps no longer surface a popup here — the drawer
-            // itself becomes the cluster's filtered activity list instead
+            // No on-map callout/popup for a single-pin tap — `mapItemView`'s
+            // Button sets `focusState = .singlePin(id)` directly, and the
+            // `onChange(of: focusState)` below raises the drawer straight to
+            // `.compact` (40%) as the only surface for that selection.
+            // Cluster taps work the same way, just to `.expanded` instead
             // (see `drawerPins`/`isDrawerBackButtonActive`).
-            if case .singlePin = focusState, let selected = viewModel.pins.first(where: { $0.id == selectedPinID }) {
-                ActivityCalloutCard(pin: selected)
-                    .padding(.top, 64)
-                    .padding(.leading, 12)
-                    .transition(.asymmetric(
-                        insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .topLeading)),
-                        removal: .opacity
-                    ))
-            }
         }
         .onChange(of: focusState) { _, newValue in
+            // Every focus transition now drives the detent directly and
+            // deterministically, rather than only nudging up from
+            // `.collapsed` — a single pin (or a card tap into post detail)
+            // always lands at 40%, a cluster always snaps straight to full
+            // screen, and returning to the feed always collapses. Doing this
+            // unconditionally (not just "if collapsed") is what makes
+            // e.g. tapping a second pin while already at 40% stay locked at
+            // 40% instead of drifting, and a cluster tap while some other
+            // pin's card is open jump straight to full screen instead of
+            // stopping at 40% first.
             switch newValue {
             case .singlePin(let id):
                 scrollToPinID = id
-            case .feed, .clusterFiltered, .postDetail:
-                break
-            }
-            // Bring the drawer up far enough to actually show the focused
-            // content — a collapsed (120pt) drawer would hide it.
-            if drawerDetent == .collapsed, newValue != .feed {
-                withAnimation(Self.drawerSpring) {
-                    drawerDetent = .medium
-                }
+                withAnimation(Self.drawerSpring) { drawerDetent = .compact }
+            case .postDetail:
+                withAnimation(Self.drawerSpring) { drawerDetent = .compact }
+            case .clusterFiltered:
+                withAnimation(Self.drawerSpring) { drawerDetent = .expanded }
+            case .feed:
+                withAnimation(Self.drawerSpring) { drawerDetent = .collapsed }
             }
         }
     }
 
+    // `Button` rather than `.onTapGesture` here deliberately — annotation
+    // content sits inside MapKit's own view hierarchy, which adds its own
+    // pan/tap `UIGestureRecognizer`s underneath. A bare `.onTapGesture`
+    // (backed by a plain `UITapGestureRecognizer`) can lose the gesture-arena
+    // race against those, especially right after a programmatic camera move
+    // like `focusMap` triggers — which is what read as "intermittently
+    // unclickable until a hard reload." `Button`'s `UIControl`-based touch
+    // handling resolves against UIKit's recognizers more reliably.
+    // `.frame(width: 66, height: 66)` + `.contentShape(Rectangle())` are
+    // applied directly to the `Button` itself, after the label, rather than
+    // to the label's own content — that pins the hit-testing geometry
+    // MapKit registers for this annotation to one fixed rectangle. 66pt
+    // (not 44) specifically to cover the *selected* pin's full visual
+    // extent — 50pt circle + 14pt glow ring on each side — so the hit box
+    // never shrinks smaller than what's actually on screen; a tap anywhere
+    // in that box resolves as one definitive tap regardless of `isSelected`.
     @ViewBuilder
     private func mapItemView(for item: MapItem) -> some View {
         switch item {
         case .single(let pin):
-            ActivityMapPin(pin: pin, isSelected: pin.id == selectedPinID)
-                .onTapGesture {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                        focusState = (selectedPinID == pin.id) ? .feed : .singlePin(pin.id)
-                    }
+            let isSelected = pin.id == selectedPinID
+            Button {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                    focusState = isSelected ? .feed : .singlePin(pin.id)
                 }
+            } label: {
+                ActivityMapPin(pin: pin, isSelected: isSelected)
+            }
+            .buttonStyle(.plain)
+            .frame(width: 66, height: 66)
+            .contentShape(Rectangle())
+            .allowsHitTesting(true)
+            // `.highPriorityGesture(TapGesture().onChanged { ... })` isn't
+            // usable here — `TapGesture`'s `Value` is `Void` and it has no
+            // "changing" phase to observe, only `onEnded`, so `.onChanged`
+            // on a `TapGesture` never fires. `.zIndex` is the actual lever:
+            // raising the *selected* pin above its neighbors so it's the
+            // topmost view at any point where its (larger, 66pt) hit box
+            // overlaps a neighboring pin's. Note this only reorders SwiftUI
+            // content within a single parent; if MapKit hosts each
+            // `Annotation` as its own independent overlay rather than true
+            // ZStack siblings, this has no effect on hit-testing there — it
+            // costs nothing to include either way.
+            .zIndex(isSelected ? 100 : 0)
         case .cluster(_, let count, _, _):
-            ClusterBadge(count: count)
-                .onTapGesture { focusMap(onCluster: item) }
+            Button {
+                focusMap(onCluster: item)
+            } label: {
+                ClusterBadge(count: count)
+            }
+            .buttonStyle(.plain)
+            .frame(width: 66, height: 66)
+            .contentShape(Rectangle())
+            .allowsHitTesting(true)
         }
     }
 
     @ViewBuilder
     private func drawer(in proxy: GeometryProxy) -> some View {
         let collapsedHeight = drawerHeight(for: .collapsed, in: proxy)
-        let mediumHeight = drawerHeight(for: .medium, in: proxy)
+        let compactHeight = drawerHeight(for: .compact, in: proxy)
         let expandedHeight = drawerHeight(for: .expanded, in: proxy)
         let restingHeight = drawerHeight(for: drawerDetent, in: proxy)
         let height = liveDragHeight ?? restingHeight
@@ -278,15 +359,18 @@ struct CrewMapView: View {
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 1)
-                        // Raw offset tracking only — no threshold/snapping
-                        // decisions here. Snapping mid-drag (even just
-                        // computing "nearest detent" every frame) is what
-                        // caused the jitter: it fought the final `onEnded`
-                        // snap for the same state on every touch update.
+                        // Every update is wrapped in `Self.liveDragSpring`
+                        // (retriggerable `.interactiveSpring`) rather than
+                        // set bare — that's what smooths out the per-frame
+                        // stutter between detents instead of the height
+                        // jumping straight to each new finger position.
                         .onChanged { value in
                             let base = dragBaseHeight ?? restingHeight
                             dragBaseHeight = base
-                            liveDragHeight = min(max(base - value.translation.height, collapsedHeight), expandedHeight)
+                            let target = min(max(base - value.translation.height, collapsedHeight), expandedHeight)
+                            withAnimation(Self.liveDragSpring) {
+                                liveDragHeight = target
+                            }
                         }
                         .onEnded { value in
                             // All threshold/snapping logic lives here, and
@@ -299,21 +383,40 @@ struct CrewMapView: View {
                             // animated separately: two different rates of
                             // change to the same rendered height in one
                             // update, which is what read as jitter.
-                            //
-                            // Snap target is picked from the gesture's
-                            // *projected* end height (`predictedEndTranslation`,
-                            // which factors in release velocity), not the
-                            // raw height at the moment of lift-off — this is
-                            // what native sheets and Find My's activity card
-                            // use to let a quick flick jump a full detent even
-                            // over a short drag distance, while a slow drag
-                            // still lands on whichever detent it's nearest to.
                             let base = dragBaseHeight ?? restingHeight
-                            let projected = min(max(base - value.predictedEndTranslation.height, collapsedHeight), expandedHeight)
                             let candidates: [(DrawerDetent, CGFloat)] = [
-                                (.collapsed, collapsedHeight), (.medium, mediumHeight), (.expanded, expandedHeight)
+                                (.collapsed, collapsedHeight), (.compact, compactHeight), (.expanded, expandedHeight)
                             ]
-                            let nearest = candidates.min { abs($0.1 - projected) < abs($1.1 - projected) }!.0
+
+                            let nearest: DrawerDetent
+                            // A fast flick — either direction, from any
+                            // starting detent — jumps exactly one detent in
+                            // the swipe direction regardless of how short the
+                            // drag was. Negative `velocity.height` means the
+                            // finger moved up, which grows the drawer, so
+                            // that maps to the next *larger* detent.
+                            if abs(value.velocity.height) > Self.flickVelocityThreshold,
+                               let currentIndex = candidates.firstIndex(where: { $0.0 == drawerDetent }) {
+                                let direction = value.velocity.height < 0 ? 1 : -1
+                                let targetIndex = min(max(currentIndex + direction, 0), candidates.count - 1)
+                                nearest = candidates[targetIndex].0
+                            } else {
+                                // Slower releases still snap from the
+                                // gesture's *projected* end height
+                                // (`predictedEndTranslation`, which factors
+                                // in exit velocity), amplified by
+                                // `dragProjectionMultiplier` in either
+                                // direction — without it, a deliberate
+                                // (not-flicked) drag needed the finger to
+                                // travel most of the way to the next detent
+                                // before the projected point crossed the
+                                // halfway threshold, which is what read as
+                                // "heavy."
+                                let predictedTranslation = value.predictedEndTranslation.height * Self.dragProjectionMultiplier
+                                let projected = min(max(base - predictedTranslation, collapsedHeight), expandedHeight)
+                                nearest = candidates.min { abs($0.1 - projected) < abs($1.1 - projected) }!.0
+                            }
+
                             withAnimation(Self.dragSnapSpring) {
                                 drawerDetent = nearest
                                 liveDragHeight = nil
@@ -350,7 +453,8 @@ struct CrewMapView: View {
                 isFilterActive: isDrawerBackButtonActive,
                 onBack: { withAnimation(Self.drawerSpring) { focusState = .feed } },
                 scrollToPinID: $scrollToPinID,
-                onSelectPin: focusMap
+                onSelectPin: focusMap,
+                isScrollLocked: drawerDetent != .expanded
             )
         }
     }
@@ -363,9 +467,11 @@ struct CrewMapView: View {
                 Image(systemName: "chevron.left")
                     .font(.headline)
                     .foregroundColor(AppColor.textMain)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
             .padding(.bottom, 4)
 
             ScrollView {
@@ -380,6 +486,7 @@ struct CrewMapView: View {
                 )
                 .padding(.bottom, 24)
             }
+            .scrollDisabled(drawerDetent != .expanded)
         }
         .background(AppColor.background)
     }
@@ -467,7 +574,6 @@ private struct ActivityMapPin: View {
                                     }
                                 }
                                 .processors([ImageProcessors.Resize(size: CGSize(width: circleSize, height: circleSize))])
-                                .animation(.easeInOut(duration: 0.25))
                                 .frame(width: circleSize - 4, height: circleSize - 4)
                                 .clipShape(Circle())
                             } else {
@@ -495,77 +601,37 @@ private struct ActivityMapPin: View {
             radius: isSelected ? 10 : 4,
             x: 0, y: 2
         )
-        .animation(.spring(response: 0.25), value: isSelected)
+        // No `.animation()` on this view itself — an implicit animation
+        // here re-triggers a layout pass on every `isSelected` flip *inside*
+        // the same view MapKit is currently hit-testing against, which is
+        // what made a tap need to land twice: the first tap's state change
+        // kicked off this view's own re-layout/re-render before the touch
+        // had fully resolved, so the annotation's UIKit-hosted geometry was
+        // still settling when the second (or a third) tap arrived. The pin
+        // is now static — `isSelected`'s visual changes (circle size, glow,
+        // stroke) apply instantly, and any animation is driven from the
+        // *outside* by the `Button` action's own `withAnimation` in
+        // `mapItemView`, which affects `focusState`/the drawer, not this
+        // view's internal layout.
+    }
+
+    /// Up to two letters ("Priya Nair" → "PN") — matches the standard
+    /// two-initial badge convention used elsewhere in the app (see
+    /// `ActivityCarSpotCard.initials`) rather than a single-letter fallback.
+    private var initials: String {
+        let letters = pin.actorName.split(separator: " ").prefix(2).compactMap(\.first)
+        return letters.isEmpty ? "?" : String(letters).uppercased()
     }
 
     private var initialsView: some View {
         Circle()
             .fill(AppColor.raised)
             .overlay(
-                Text(String(pin.actorName.prefix(1)).uppercased())
+                Text(initials)
                     .font(.system(size: circleSize * 0.32, weight: .semibold))
                     .foregroundColor(AppColor.textMuted)
             )
             .frame(width: circleSize - 4, height: circleSize - 4)
-    }
-}
-
-// MARK: - Callout card
-
-private struct ActivityCalloutCard: View {
-    let pin: MapActivityPin
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(pin.actorName)
-                    .font(.subheadline.bold())
-                    .foregroundColor(AppColor.textMain)
-                    .lineLimit(1)
-                Text(pin.activityType.mapTypeLabel)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundColor(pin.activityType.mapBadgeColor)
-                Text(pin.activityDescription)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(AppColor.textMain)
-                    .lineLimit(1)
-                HStack(spacing: 4) {
-                    Text(pin.timeAgo)
-                        .font(.caption)
-                        .foregroundColor(AppColor.textFaint)
-                    if let loc = pin.locationLabel {
-                        Text("·").font(.caption).foregroundColor(AppColor.textFaint)
-                        HStack(spacing: 2) {
-                            Image(systemName: "mappin").font(.system(size: 8))
-                            Text(loc).font(.caption).lineLimit(1)
-                        }
-                        .foregroundColor(AppColor.teal)
-                    }
-                }
-            }
-            if let urlStr = pin.imageURL,
-               let url = URL(string: urlStr)?.supabaseThumbnail(width: 62, height: 62) {
-                LazyImage(url: url) { state in
-                    if let img = state.image {
-                        img.resizable().scaledToFill()
-                    } else {
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(AppColor.raised)
-                            .overlay(Image(systemName: "photo").font(.caption).foregroundColor(AppColor.textFaint))
-                    }
-                }
-                .processors([ImageProcessors.Resize(size: CGSize(width: 62, height: 62))])
-                .animation(.easeInOut(duration: 0.25))
-                .frame(width: 62, height: 62)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 12).fill(AppColor.surface.opacity(0.97)))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
-        .shadow(color: .black.opacity(0.4), radius: 10, x: 0, y: 4)
-        .frame(maxWidth: 270)
     }
 }
 
@@ -583,18 +649,6 @@ private struct TriangleTail: Shape {
 }
 
 private extension ActivityType {
-    var mapTypeLabel: String {
-        switch self {
-        case .carSpotted:     return "Spotted a car"
-        case .driveLogged:    return "Logged a drive"
-        case .carAdded:       return "Added to garage"
-        case .modificationAdded: return "Added a modification"
-        case .friendAccepted: return "New friend"
-        case .gameWon:        return "Won a challenge"
-        case .gameProgress:   return "Challenge update"
-        }
-    }
-
     var mapBadgeIcon: String {
         switch self {
         case .carSpotted:     return "camera.fill"

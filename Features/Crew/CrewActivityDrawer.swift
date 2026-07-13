@@ -19,11 +19,17 @@ struct ActivityDrawerView: View {
     /// Called with the tapped pin so the host can pan/zoom the map directly
     /// onto its coordinate, not just highlight it in the list.
     let onSelectPin: (MapActivityPin) -> Void
+    /// True whenever the drawer isn't at its full-height detent — the host
+    /// (`CrewMapView`) locks the list so a drag anywhere in the drawer moves
+    /// the drawer container itself rather than fighting a second, competing
+    /// scroll gesture. Only unlocked at 100% height (cluster filter, or a
+    /// manual drag all the way up).
+    let isScrollLocked: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-                .padding(.horizontal, 16)
+                .padding(.horizontal, isFilterActive ? 12 : 16)
                 .padding(.bottom, 4)
 
             ScrollViewReader { proxy in
@@ -52,10 +58,17 @@ struct ActivityDrawerView: View {
                     .padding(.top, 4)
                     .padding(.bottom, 24)
                 }
+                .scrollDisabled(isScrollLocked)
                 .onChange(of: scrollToPinID) { _, pinID in
                     guard let pinID else { return }
+                    // `.top`, not `.center` — a selected pin should lead the
+                    // visible list rather than sit mid-scroll. If the row is
+                    // near the bottom of the list, SwiftUI naturally clamps
+                    // the scroll to however far it can actually go, so this
+                    // degrades to "as close to the top as the content
+                    // allows" rather than overshooting past the list's end.
                     withAnimation {
-                        proxy.scrollTo(pinID, anchor: .center)
+                        proxy.scrollTo(pinID, anchor: .top)
                     }
                 }
             }
@@ -70,6 +83,11 @@ struct ActivityDrawerView: View {
                 Image(systemName: "chevron.left")
                     .font(.headline)
                     .foregroundColor(AppColor.textMain)
+                    // Apple's 44x44pt minimum tappable-target guideline —
+                    // the icon glyph alone was well under that, which is
+                    // what made it fiddly to hit cleanly.
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         } else {

@@ -24,9 +24,8 @@ struct MapActivityPin: Identifiable {
     var avatarURL: String? { spotActivity.avatarURL }
     /// `fetchMapActivities` only ever returns `car_spotted` rows, so this is
     /// always `.carSpotted` — kept as a field (not hardcoded per call site)
-    /// so `ActivityMapPin`'s badge and `ActivityCalloutCard`'s type label
-    /// stay driven by the same `ActivityType` switch every other activity
-    /// type uses.
+    /// so `ActivityMapPin`'s badge stays driven by the same `ActivityType`
+    /// switch every other activity type uses.
     var activityType: ActivityType { .carSpotted }
     var activityDescription: String { spotActivity.displayTitle }
     var locationLabel: String? { spotActivity.spot.locationLabel }
@@ -85,6 +84,11 @@ final class MapActivityViewModel: ObservableObject {
     private let spotLikeService = SpotLikeService()
     private let commentService = CommentService()
     private var currentUserID: UUID?
+    /// The signed-in user's own display name, fetched once in `load()` so
+    /// `loadPins()` can label the user's own pins with their real initials
+    /// instead of the generic "You" placeholder (which reads as a literal
+    /// "Y" in `ActivityMapPin`'s initials fallback).
+    private var currentUserDisplayName: String?
 
     /// Generic last-resort center (Olney, MD) used only when there are no
     /// pins AND the user's location can't be determined.
@@ -95,6 +99,9 @@ final class MapActivityViewModel: ObservableObject {
 
     func load() async {
         currentUserID = try? await supabase.auth.session.user.id
+        if let profile = try? await userService.fetchProfile() {
+            currentUserDisplayName = profile.displayName ?? profile.username
+        }
         if let enabled = try? await userService.fetchLocationSharing() {
             locationSharingEnabled = enabled
         }
@@ -228,7 +235,7 @@ final class MapActivityViewModel: ObservableObject {
                 else { return nil }
 
                 let isOwn = meID != nil && entry.actorID == meID
-                let name  = isOwn ? "You" : (entry.actor?.name ?? "Friend")
+                let name  = isOwn ? (currentUserDisplayName ?? "You") : (entry.actor?.name ?? "Friend")
 
                 let spot = Spot(
                     id: spotSummary.id,

@@ -26,10 +26,9 @@ struct ActivityCarSpotCard: View {
     var onCommentCountChange: ((Int) -> Void)? = nil
     var onTapPerson: ((UUID) -> Void)? = nil
     /// `false` (default) is the Home feed's small-thumbnail row card. `true`
-    /// is the full-width "Instagram-style" post layout used by the Map
-    /// drawer's `.postDetail` state and Garage's spot detail screen — same
-    /// header/note/footer content, rearranged around a full-width photo,
-    /// with the comment thread inlined below instead of behind a tap.
+    /// is the Map drawer's `.postDetail` state / Garage's spot detail
+    /// screen — same small-thumbnail-left layout as Feed Mode, just with the
+    /// comment thread inlined below instead of behind a tap.
     var isDetailView: Bool = false
 
     @State private var showFullPhoto = false
@@ -70,31 +69,36 @@ struct ActivityCarSpotCard: View {
         }
     }
 
-    // MARK: - Detail Mode (full-width post layout)
+    // MARK: - Detail Mode (same compact thumbnail-left row as Feed Mode,
+    // plus the inline comment thread below)
 
+    /// This used to be a full-width hero photo ("Instagram-style" post).
+    /// Rolled back to the same small-thumbnail-left row `feedLayout` uses —
+    /// egress and decode cost for a spot's photo should be identical
+    /// whether it's shown in the Home feed, the Map drawer's post detail, or
+    /// Garage's spot detail, rather than paying for a second, larger
+    /// treatment just for these three "detail" call sites. Tapping the
+    /// thumbnail still opens the same full-screen `ActivitySpotPhotoViewer`
+    /// either way, so nothing about image *expansion* was lost — only the
+    /// always-large inline footprint.
     private var detailLayout: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 header
                 captionRow
+                HStack(alignment: .top, spacing: 12) {
+                    thumbnail
+                        .onTapGesture { showFullPhoto = true }
+                    noteText
+                }
+                detailFooter
             }
             .padding(.horizontal, 14)
             .padding(.top, 14)
             .padding(.bottom, 12)
 
-            fullWidthPhoto
-                .onTapGesture { showFullPhoto = true }
-
-            VStack(alignment: .leading, spacing: 12) {
-                noteText
-                detailFooter
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-
             Divider()
                 .background(AppColor.border)
-                .padding(.top, 16)
                 .padding(.horizontal, 14)
 
             InlineCommentsSection(activityID: spot.id, onTapPerson: onTapPerson, onCommentCountChange: onCommentCountChange)
@@ -233,37 +237,6 @@ struct ActivityCarSpotCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
         .contentShape(RoundedRectangle(cornerRadius: 12))
-    }
-
-    /// Full-bleed square hero photo for Detail Mode — same source/egress
-    /// treatment as `thumbnail` (Storage-side downsize via
-    /// `supabaseThumbnail` + a matching decode-size `ImageProcessors.Resize`),
-    /// just sized to the card's full width instead of a fixed 76pt.
-    @ViewBuilder
-    private var fullWidthPhoto: some View {
-        GeometryReader { geo in
-            let side = geo.size.width
-            SwiftUI.Group {
-                if let urlString = spot.spot.imageURL,
-                   let url = URL(string: urlString)?.supabaseThumbnail(width: Int(side), height: Int(side)) {
-                    LazyImage(url: url) { state in
-                        if let image = state.image {
-                            image.resizable().scaledToFill()
-                        } else {
-                            SpotPhotoPlaceholder(caption: "SPOT", uppercased: true)
-                        }
-                    }
-                    .processors([ImageProcessors.Resize(size: CGSize(width: side, height: side))])
-                    .animation(.easeInOut(duration: 0.25))
-                } else {
-                    SpotPhotoPlaceholder(caption: "SPOT", uppercased: true)
-                }
-            }
-            .frame(width: side, height: side)
-            .clipped()
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .contentShape(Rectangle())
     }
 
     // MARK: - Note
