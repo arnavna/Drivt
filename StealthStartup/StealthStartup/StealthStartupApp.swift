@@ -24,6 +24,16 @@ struct StealthStartupApp: App {
                 .preferredColorScheme(.dark)
                 .task {
                     await ReminderService.requestAuthorizationIfNeeded()
+
+                    // Deferred deep link: the web fallback page (app not
+                    // installed) wrote "profile:<id>"/"invite:<id>" to the
+                    // clipboard before sending the user to the App Store.
+                    // First launch after install, feed it through the exact
+                    // same capture + routing path a live Universal Link uses.
+                    if let link = ReferralService.consumeClipboardHandoff() {
+                        ReferralService.capture(link)
+                        deepLinks.handle(link, isLoggedIn: auth.session != nil)
+                    }
                 }
                 .onOpenURL { url in
                     // Google Sign In finishes in a Safari/ASWebAuthenticationSession
@@ -31,14 +41,12 @@ struct StealthStartupApp: App {
                     // scheme. Hand that callback URL to GoogleSignIn to complete auth.
                     GIDSignIn.sharedInstance.handle(url)
 
-                    // Referral invite links (apex://invite/<id> or the https
-                    // equivalent) — persists the referrer for later attribution.
-                    ReferralService.captureIncomingURL(url)
-
-                    // Universal Link routing for /profile/* and /invite/* —
-                    // DeepLinkRouter decides sheet vs. sign-up push based on
-                    // auth state, since that isn't known at this call site.
+                    // Universal Link handling for /profile/* and /invite/*:
+                    // persist the referrer id (if any) for later attribution,
+                    // then let DeepLinkRouter decide sheet vs. sign-up push
+                    // based on auth state, which isn't known at this call site.
                     if let link = ReferralService.parseIncomingURL(url) {
+                        ReferralService.capture(link)
                         deepLinks.handle(link, isLoggedIn: auth.session != nil)
                     }
 
