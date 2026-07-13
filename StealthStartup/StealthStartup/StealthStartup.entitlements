@@ -5,6 +5,7 @@
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>https://stealth-startup-apex-car.vercel.app/</string>
+		<string>applinks:stealth-startup-apex-car.vercel.app</string>
 	</array>
 </dict>
 </plist>
