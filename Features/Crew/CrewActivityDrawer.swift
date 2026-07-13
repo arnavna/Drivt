@@ -6,20 +6,30 @@ import Nuke
 
 struct ActivityDrawerView: View {
     let pins: [MapActivityPin]
-    /// Read-only — the map, not the drawer, owns pin selection now that
-    /// tapping a row also drives `onSelectPin`.
-    let selectedPinID: UUID?
+    /// Rows to render as highlighted — read-only, the map owns focus/
+    /// selection now that tapping a row also drives `onSelectPin`. A single
+    /// selected pin highlights one row; a cluster filter highlights every
+    /// row shown (they're all members of the tapped cluster).
+    let highlightedPinIDs: Set<UUID>
+    /// When true, `pins` is already filtered down to one cluster's members —
+    /// the header swaps its title for a back button instead.
+    let isFilterActive: Bool
+    let onBack: () -> Void
     @Binding var scrollToPinID: UUID?
     /// Called with the tapped pin so the host can pan/zoom the map directly
     /// onto its coordinate, not just highlight it in the list.
     let onSelectPin: (MapActivityPin) -> Void
+    /// True whenever the drawer isn't at its full-height detent — the host
+    /// (`CrewMapView`) locks the list so a drag anywhere in the drawer moves
+    /// the drawer container itself rather than fighting a second, competing
+    /// scroll gesture. Only unlocked at 100% height (cluster filter, or a
+    /// manual drag all the way up).
+    let isScrollLocked: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Activity")
-                .font(.headline)
-                .foregroundColor(AppColor.textMain)
-                .padding(.horizontal, 16)
+            header
+                .padding(.horizontal, isFilterActive ? 12 : 16)
                 .padding(.bottom, 4)
 
             ScrollViewReader { proxy in
@@ -32,7 +42,7 @@ struct ActivityDrawerView: View {
                                 .padding(.vertical, 24)
                         } else {
                             ForEach(Array(pins.enumerated()), id: \.element.id) { index, pin in
-                                ActivityDrawerRow(pin: pin, isSelected: pin.id == selectedPinID)
+                                ActivityDrawerRow(pin: pin, isSelected: highlightedPinIDs.contains(pin.id))
                                     .id(pin.id)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
@@ -48,15 +58,43 @@ struct ActivityDrawerView: View {
                     .padding(.top, 4)
                     .padding(.bottom, 24)
                 }
+                .scrollDisabled(isScrollLocked)
                 .onChange(of: scrollToPinID) { _, pinID in
                     guard let pinID else { return }
+                    // `.top`, not `.center` — a selected pin should lead the
+                    // visible list rather than sit mid-scroll. If the row is
+                    // near the bottom of the list, SwiftUI naturally clamps
+                    // the scroll to however far it can actually go, so this
+                    // degrades to "as close to the top as the content
+                    // allows" rather than overshooting past the list's end.
                     withAnimation {
-                        proxy.scrollTo(pinID, anchor: .center)
+                        proxy.scrollTo(pinID, anchor: .top)
                     }
                 }
             }
         }
         .background(AppColor.background)
+    }
+
+    @ViewBuilder
+    private var header: some View {
+        if isFilterActive {
+            Button(action: onBack) {
+                Image(systemName: "chevron.left")
+                    .font(.headline)
+                    .foregroundColor(AppColor.textMain)
+                    // Apple's 44x44pt minimum tappable-target guideline —
+                    // the icon glyph alone was well under that, which is
+                    // what made it fiddly to hit cleanly.
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else {
+            Text("Activity")
+                .font(.headline)
+                .foregroundColor(AppColor.textMain)
+        }
     }
 }
 

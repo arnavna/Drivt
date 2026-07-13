@@ -15,11 +15,12 @@ struct AvatarView: View {
     var size: CGFloat = 36
     var onTap: (() -> Void)? = nil
 
+    /// Up to two letters ("Priya Nair" → "PN") — the standard initials
+    /// convention used throughout the app (see `ActivityCarSpotCard.initials`).
     private var initials: String {
         let source = displayName ?? username ?? ""
-        let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let first = trimmed.first else { return "?" }
-        return String(first).uppercased()
+        let letters = source.split(separator: " ").prefix(2).compactMap(\.first)
+        return letters.isEmpty ? "?" : String(letters).uppercased()
     }
 
     var body: some View {

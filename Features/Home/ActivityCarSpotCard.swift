@@ -25,11 +25,38 @@ struct ActivityCarSpotCard: View {
     var onToggleLike: (() -> Void)? = nil
     var onCommentCountChange: ((Int) -> Void)? = nil
     var onTapPerson: ((UUID) -> Void)? = nil
+    /// `false` (default) is the Home feed's small-thumbnail row card. `true`
+    /// is the Map drawer's `.postDetail` state / Garage's spot detail
+    /// screen — same small-thumbnail-left layout as Feed Mode, just with the
+    /// comment thread inlined below instead of behind a tap.
+    var isDetailView: Bool = false
 
     @State private var showFullPhoto = false
     @State private var showComments = false
 
     var body: some View {
+        SwiftUI.Group {
+            if isDetailView {
+                detailLayout
+            } else {
+                feedLayout
+                    .padding(14)
+                    .background(AppColor.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(AppColor.border, lineWidth: 1))
+            }
+        }
+        .fullScreenCover(isPresented: $showFullPhoto) {
+            ActivitySpotPhotoViewer(spot: spot)
+        }
+        .fullScreenCover(isPresented: $showComments) {
+            CommentsSheetView(activityID: spot.id, onTapPerson: onTapPerson, onCommentCountChange: onCommentCountChange)
+        }
+    }
+
+    // MARK: - Feed Mode (unchanged row layout)
+
+    private var feedLayout: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
             captionRow
@@ -40,16 +67,45 @@ struct ActivityCarSpotCard: View {
             }
             footer
         }
-        .padding(14)
-        .background(AppColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(AppColor.border, lineWidth: 1))
-        .fullScreenCover(isPresented: $showFullPhoto) {
-            ActivitySpotPhotoViewer(spot: spot)
+    }
+
+    // MARK: - Detail Mode (same compact thumbnail-left row as Feed Mode,
+    // plus the inline comment thread below)
+
+    /// This used to be a full-width hero photo ("Instagram-style" post).
+    /// Rolled back to the same small-thumbnail-left row `feedLayout` uses —
+    /// egress and decode cost for a spot's photo should be identical
+    /// whether it's shown in the Home feed, the Map drawer's post detail, or
+    /// Garage's spot detail, rather than paying for a second, larger
+    /// treatment just for these three "detail" call sites. Tapping the
+    /// thumbnail still opens the same full-screen `ActivitySpotPhotoViewer`
+    /// either way, so nothing about image *expansion* was lost — only the
+    /// always-large inline footprint.
+    private var detailLayout: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                header
+                captionRow
+                HStack(alignment: .top, spacing: 12) {
+                    thumbnail
+                        .onTapGesture { showFullPhoto = true }
+                    noteText
+                }
+                detailFooter
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 14)
+            .padding(.bottom, 12)
+
+            Divider()
+                .background(AppColor.border)
+                .padding(.horizontal, 14)
+
+            InlineCommentsSection(activityID: spot.id, onTapPerson: onTapPerson, onCommentCountChange: onCommentCountChange)
+                .padding(.horizontal, 14)
+                .padding(.top, 16)
         }
-        .fullScreenCover(isPresented: $showComments) {
-            CommentsSheetView(activityID: spot.id, onTapPerson: onTapPerson, onCommentCountChange: onCommentCountChange)
-        }
+        .background(AppColor.background)
     }
 
     // MARK: - Header
@@ -84,7 +140,7 @@ struct ActivityCarSpotCard: View {
                let url = URL(string: avatarURL)?.supabaseThumbnail(width: 40, height: 40) {
                 LazyImage(url: url) { state in
                     if let image = state.image {
-                        image.resizable().scaledToFill()
+                        image.resizable().scaledToFill().clipShape(Circle())
                     } else {
                         initialsBadge
                     }
@@ -96,6 +152,14 @@ struct ActivityCarSpotCard: View {
             }
         }
         .frame(width: 40, height: 40)
+        // `.compositingGroup()` flattens the ZStack/LazyImage content into a
+        // single layer *before* the outer `.clipShape(Circle())` masks it —
+        // without it, Nuke's content-transition `.animation()` on LazyImage
+        // could re-layout the image subview mid-frame in a way that broke
+        // out of the circular mask for a flash (square avatar during the
+        // fade-in), since the clip was being applied per-sublayer instead of
+        // to the composited result.
+        .compositingGroup()
         .clipShape(Circle())
         .contentShape(Circle())
         .onTapGesture { onTapPerson?(spot.actorID) }
@@ -181,21 +245,22 @@ struct ActivityCarSpotCard: View {
     /// closest existing field (optional, spotter-authored), so it fills
     /// this slot; falls back to a placeholder so the caption line's
     /// typography stays visually anchored even when the spotter didn't
-    /// write one. Wraps (no truncation) up to two lines, matching the
-    /// header's wrapping behavior rather than clipping with an ellipsis.
+    /// write one. Feed Mode wraps up to two lines (matching the header's
+    /// wrapping behavior rather than clipping with an ellipsis); Detail
+    /// Mode is the note's dedicated screen, so it's shown in full.
     private var noteText: some View {
         Text(spot.spot.note?.isEmpty == false ? spot.spot.note! : "No notes added for this spot.")
             .font(.subheadline)
             .italic(spot.spot.note?.isEmpty != false)
             .foregroundColor(spot.spot.note?.isEmpty == false ? AppColor.textMuted : AppColor.textFaint)
-            .lineLimit(2)
+            .lineLimit(isDetailView ? nil : 2)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - Footer
 
-    private var footer: some View {
-        HStack(spacing: 8) {
+    private var likeButton: some View {
+        SwiftUI.Group {
             if let onToggleLike {
                 Button(action: onToggleLike) {
                     HStack(spacing: 5) {
@@ -213,6 +278,12 @@ struct ActivityCarSpotCard: View {
                 }
                 .buttonStyle(.plain)
             }
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            likeButton
 
             Button { showComments = true } label: {
                 HStack(spacing: 5) {
@@ -235,6 +306,31 @@ struct ActivityCarSpotCard: View {
             Text("Tap photo for full view")
                 .font(.caption)
                 .foregroundColor(AppColor.textFaint)
+        }
+    }
+
+    /// Detail Mode's footer drops the modal-comments button (the thread is
+    /// already inline below, via `InlineCommentsSection`) and the "tap photo
+    /// for full view" hint (the photo is already shown at full width) —
+    /// just the like control plus a static comment-count readout.
+    private var detailFooter: some View {
+        HStack(spacing: 8) {
+            likeButton
+
+            HStack(spacing: 5) {
+                Image(systemName: "bubble.left")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(AppColor.textMain)
+                Text("\(commentCount)")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(AppColor.textMain)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(AppColor.raised)
+            .clipShape(Capsule())
+
+            Spacer(minLength: 8)
         }
     }
 }
@@ -369,7 +465,7 @@ private struct SpotPhotoPlaceholder: View {
     }
 }
 
-#Preview {
+#Preview("Feed Mode") {
     ScrollView {
         VStack(spacing: 16) {
             ForEach(HomeSampleData.activity) { item in
@@ -379,6 +475,17 @@ private struct SpotPhotoPlaceholder: View {
             }
         }
         .padding()
+    }
+    .background(AppColor.background)
+}
+
+#Preview("Detail Mode") {
+    ScrollView {
+        if case .spot(let spot) = HomeSampleData.activity.first(where: {
+            if case .spot = $0 { return true } else { return false }
+        }) {
+            ActivityCarSpotCard(spot: spot, likeCount: 87, isLiked: true, commentCount: 3, isDetailView: true)
+        }
     }
     .background(AppColor.background)
 }

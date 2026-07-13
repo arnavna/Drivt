@@ -6,7 +6,19 @@ struct SpottedCarsSection: View {
     /// means zero likes / not liked by the signed-in user, same as an
     /// explicit `SpotLikeSummary(count: 0, likedByMe: false)`.
     var likeSummaries: [UUID: SpotLikeSummary] = [:]
+    /// Keyed by activity id (`spotActivity(_:).id`, not the spot id) — see
+    /// `GarageViewModel.commentCounts`.
+    var commentCounts: [UUID: Int] = [:]
     var onToggleLike: ((Spot) -> Void)? = nil
+    /// Called with `(activityID, newCount)` whenever the detail sheet's
+    /// comment thread changes — see `GarageViewModel.setCommentCount`.
+    var onCommentCountChange: ((UUID, Int) -> Void)? = nil
+    /// Builds the `SpotActivity` the detail sheet needs for a tapped spot —
+    /// see `GarageViewModel.spotActivity(for:)`. Every spot in this grid
+    /// belongs to the same garage owner, so this isn't per-spot data.
+    var spotActivity: (Spot) -> SpotActivity = { spot in
+        SpotActivity(id: spot.id, spot: spot, actorID: spot.spotterID, personName: "Someone", avatarURL: nil, timeAgo: "")
+    }
     /// `false` when viewing someone else's garage — swaps the empty state's
     /// owner-facing "Head to Camera..." prompt for a static viewer-facing
     /// message.
@@ -52,11 +64,14 @@ struct SpottedCarsSection: View {
         }
         .sheet(item: $selectedSpot) { spot in
             let summary = likeSummaries[spot.id]
-            CarDetailView(
-                spot: spot,
+            let activity = spotActivity(spot)
+            GarageSpotDetailView(
+                spotActivity: activity,
                 likeCount: summary?.count ?? 0,
                 isLiked: summary?.likedByMe ?? false,
-                onToggleLike: onToggleLike.map { toggle in { toggle(spot) } }
+                commentCount: commentCounts[activity.id] ?? 0,
+                onToggleLike: onToggleLike.map { toggle in { toggle(spot) } },
+                onCommentCountChange: onCommentCountChange.map { handler in { count in handler(activity.id, count) } }
             )
         }
     }
