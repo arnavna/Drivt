@@ -128,6 +128,10 @@ struct SignInView: View {
             defer { isSubmitting = false }
             do {
                 try await auth.signIn(email: normalizedEmail, password: password)
+                // Signing in (as opposed to signing up) never attributes a
+                // referrer — clear any pending one so it can't wrongly stick
+                // around for a later signup on this device.
+                ReferralService.clearPendingReferrer()
                 // On success, RootView swaps to onboarding/tabs via the published session.
             } catch let error as AuthError {
                 if case .api(_, let errorCode, _, _) = error, errorCode == .invalidCredentials {
