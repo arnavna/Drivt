@@ -19,11 +19,14 @@ struct GameDetails {
 /// (as opposed to network/decode errors, which just propagate as-is).
 enum GameServiceError: LocalizedError {
     case alreadyInActiveGame
+    case groupAlreadyHasActiveGame
 
     var errorDescription: String? {
         switch self {
         case .alreadyInActiveGame:
             return "You're already in an active Spot Race game. Finish it or wait for it to end before starting another."
+        case .groupAlreadyHasActiveGame:
+            return "This group already has an active Spot Race game. Finish it or wait for it to end before starting another."
         }
     }
 }
@@ -60,6 +63,13 @@ struct GameService {
 
         guard try await fetchActiveGamesForCurrentUser().isEmpty else {
             throw GameServiceError.alreadyInActiveGame
+        }
+        // The check above only covers the creator's own games -- without
+        // this, a different member of the same group (with no active game
+        // of their own) could start a second, entirely separate game for
+        // a group that already has one running.
+        if let groupID, try await groupHasActiveGame(groupID: groupID) {
+            throw GameServiceError.groupAlreadyHasActiveGame
         }
 
         let endsAt: Date?
@@ -115,6 +125,19 @@ struct GameService {
         }
 
         return game
+    }
+
+    private func groupHasActiveGame(groupID: UUID) async throws -> Bool {
+        struct GameRow: Decodable { let id: UUID }
+        let rows: [GameRow] = try await supabase
+            .from("games")
+            .select("id")
+            .eq("group_id", value: groupID)
+            .eq("status", value: GameStatus.active.rawValue)
+            .limit(1)
+            .execute()
+            .value
+        return !rows.isEmpty
     }
 
     private func addParticipant(gameID: UUID, userID: UUID, invitedBy: UUID, autoJoin: Bool) async throws {
@@ -177,6 +200,13 @@ struct GameService {
     /// *now*, never backdated to the game's `startsAt` — their spots only
     /// start counting from this moment.
     func joinGame(gameID: UUID) async throws {
+        // Creating a game already re-checks this (see createSpotRaceGame);
+        // accepting an invite was the other, unguarded way to end up
+        // "active" in more than one game at once, since nothing here
+        // stopped someone from accepting several pending invites in a row.
+        guard try await fetchActiveGamesForCurrentUser().isEmpty else {
+            throw GameServiceError.alreadyInActiveGame
+        }
         let userID = try await requireUserID()
         struct JoinUpdate: Encodable {
             let status: String
