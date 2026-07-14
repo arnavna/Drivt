@@ -121,7 +121,7 @@ confirmation) is still a 6-digit emailed code via `verifyOTP`.
 - Upload path convention: `<userID>/<filename>`. RLS only lets a user write into
   their own `<userID>/` folder — respect this or uploads will be rejected.
 
-## Database tables (see schema.sql for full columns)
+## Database tables (update after adding to database)
 - `profiles`     — one per user; `daily_driver_car_id`, `avatar_url`, `created_at` (join date)
 - `cars`         — garage + dream cars; `car_type` is 'owned' or 'dream'; `owner_id`
 - `car_spots`    — spot events; `spotter_id`, `challenge_id`; leaderboard = COUNT per user
