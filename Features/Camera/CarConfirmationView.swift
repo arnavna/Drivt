@@ -9,47 +9,56 @@ struct CarConfirmationView: View {
     let image: UIImage
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                header
+        VStack(spacing: 0) {
+            // Fixed outside the ScrollView, not as its first child — a
+            // ScrollView's own pan gesture recognizer can eat quick taps on
+            // content pinned right at its top edge (compare CarCropView's
+            // "Retake", which sits in a plain VStack footer and has never
+            // had this problem). That's what made this button a no-op
+            // specifically when no auto-popping mismatch alert was around
+            // to serve as an alternate, non-scrolled retake path.
+            header
 
-                SpotPhotoPreview(image: image)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    SpotPhotoPreview(image: image)
+                        .padding(.horizontal, 16)
+
+                    if let aiResult = viewModel.aiResult {
+                        AIRecognitionCard(result: aiResult)
+                            .padding(.horizontal, 16)
+                    }
+
+                    SpotComposerFields(
+                        year: $viewModel.year,
+                        make: $viewModel.make,
+                        model: $viewModel.model,
+                        color: $viewModel.color,
+                        trim: $viewModel.trim,
+                        caption: $viewModel.caption,
+                        locationLabel: $viewModel.locationLabel,
+                        makeOptions: viewModel.makeOptions,
+                        colorOptions: viewModel.colorOptions
+                    )
                     .padding(.horizontal, 16)
 
-                if let aiResult = viewModel.aiResult {
-                    AIRecognitionCard(result: aiResult)
+                    if let mismatchReason = viewModel.mismatchReason {
+                        SpotRetakeRequiredBanner(reason: mismatchReason, onRetake: viewModel.retake)
+                            .padding(.horizontal, 16)
+                    } else if viewModel.isLikelyScreenPhoto {
+                        SpotScreenPhotoWarningBanner(onRetake: viewModel.retake)
+                            .padding(.horizontal, 16)
+                    } else {
+                        SpotPointsBanner(status: viewModel.effectiveVerificationStatus, earnsPoints: viewModel.earnsPoints)
+                            .padding(.horizontal, 16)
+                    }
+
+                    SpotSubmitButton(isEnabled: viewModel.canSubmit && !viewModel.requiresRetake, action: viewModel.submit)
                         .padding(.horizontal, 16)
+                        .padding(.bottom, 32)
                 }
-
-                SpotComposerFields(
-                    year: $viewModel.year,
-                    make: $viewModel.make,
-                    model: $viewModel.model,
-                    color: $viewModel.color,
-                    trim: $viewModel.trim,
-                    caption: $viewModel.caption,
-                    locationLabel: $viewModel.locationLabel,
-                    makeOptions: viewModel.makeOptions,
-                    colorOptions: viewModel.colorOptions
-                )
-                .padding(.horizontal, 16)
-
-                if let mismatchReason = viewModel.mismatchReason {
-                    SpotRetakeRequiredBanner(reason: mismatchReason, onRetake: viewModel.retake)
-                        .padding(.horizontal, 16)
-                } else if viewModel.isLikelyScreenPhoto {
-                    SpotScreenPhotoWarningBanner(onRetake: viewModel.retake)
-                        .padding(.horizontal, 16)
-                } else {
-                    SpotPointsBanner(status: viewModel.effectiveVerificationStatus, earnsPoints: viewModel.earnsPoints)
-                        .padding(.horizontal, 16)
-                }
-
-                SpotSubmitButton(isEnabled: viewModel.canSubmit && !viewModel.requiresRetake, action: viewModel.submit)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 32)
+                .padding(.top, 4)
             }
-            .padding(.top, 4)
         }
         .onAppear {
             // Catches toy_or_model/not_car, which are already known the
@@ -81,6 +90,8 @@ struct CarConfirmationView: View {
                 }
                 .font(.subheadline.weight(.medium))
                 .foregroundColor(AppColor.textMuted)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
             }
             Spacer()
             Text("Spot a car")
