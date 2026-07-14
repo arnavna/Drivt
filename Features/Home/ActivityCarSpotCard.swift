@@ -60,34 +60,45 @@ struct ActivityCarSpotCard: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             captionRow
-            if hasCaption {
-                HStack(alignment: .top, spacing: 12) {
-                    thumbnail
-                        .onTapGesture { showFullPhoto = true }
-                    noteText
-                }
-                statsView
-            } else if hasStats {
-                // No caption competing for the row's second column — stats
-                // take that spot instead of the "No notes added" filler,
-                // sized up and vertically centered against the thumbnail
-                // rather than left as a separate full-width block below it.
-                HStack(alignment: .center, spacing: 12) {
-                    thumbnail
-                        .onTapGesture { showFullPhoto = true }
-                    sideBySideStatsView
-                }
-            } else {
-                // Neither a caption nor a catalog match — fall back to the
-                // plain placeholder rather than leaving an empty gap next
-                // to the thumbnail.
-                HStack(alignment: .top, spacing: 12) {
-                    thumbnail
-                        .onTapGesture { showFullPhoto = true }
-                    noteText
-                }
-            }
+            photoAndStatsRow
             footer
+        }
+    }
+
+    /// Thumbnail + either the caption, or (when there's no caption to show
+    /// instead) the rarity/year/top-speed stats — shared by Feed Mode and
+    /// Detail Mode so the "no caption" placement fix only has to live in
+    /// one place.
+    ///
+    /// - Caption present: thumbnail + caption side by side, stats as their
+    ///   own inline line below (`statsView`).
+    /// - No caption, but a catalog match: stats take the caption's spot
+    ///   beside the thumbnail instead of the "No notes added" filler, sized
+    ///   up and vertically centered against it (`sideBySideStatsView`) —
+    ///   rather than left as a separate full-width block below the row.
+    /// - Neither: falls back to the plain placeholder so there's never an
+    ///   empty gap next to the thumbnail.
+    @ViewBuilder
+    private var photoAndStatsRow: some View {
+        if hasCaption {
+            HStack(alignment: .top, spacing: 12) {
+                thumbnail
+                    .onTapGesture { showFullPhoto = true }
+                noteText
+            }
+            statsView
+        } else if hasStats {
+            HStack(alignment: .center, spacing: 12) {
+                thumbnail
+                    .onTapGesture { showFullPhoto = true }
+                sideBySideStatsView
+            }
+        } else {
+            HStack(alignment: .top, spacing: 12) {
+                thumbnail
+                    .onTapGesture { showFullPhoto = true }
+                noteText
+            }
         }
     }
 
@@ -108,12 +119,7 @@ struct ActivityCarSpotCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 header
                 captionRow
-                HStack(alignment: .top, spacing: 12) {
-                    thumbnail
-                        .onTapGesture { showFullPhoto = true }
-                    noteText
-                }
-                statsView
+                photoAndStatsRow
                 detailFooter
             }
             .padding(.horizontal, 14)
