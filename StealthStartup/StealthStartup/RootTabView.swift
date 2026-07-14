@@ -35,6 +35,10 @@ struct RootTabView: View {
             NavigationStack(path: $homePath) { HomeView() }
                 .tabItem { Label("Home", systemImage: "house.fill") }
                 .tag(AppRouter.Tab.home)
+                // Dot-only, not a number — `.badge` needs `nil` (not "") to
+                // fully clear itself; an empty string leaves the badge
+                // container present and visible.
+                .badge(router.unreadNotificationCount > 0 ? "•" : nil)
 
             NavigationStack(path: $crewPath) { CrewView() }
                 .tabItem { Label("Map", systemImage: "map.fill") }
