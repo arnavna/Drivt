@@ -2,18 +2,18 @@ import Foundation
 import Combine
 
 /// The six real-world-rarity tiers a `CarDefinition` can belong to.
-/// Mirrors the `rarity_tiers.tier` values in Postgres. This enum only
-/// fixes the known set of tier names for exhaustive Swift `switch`es —
+/// Mirrors the `rarity_tiers.tier` values in Postgres exactly — 1:1,
+/// standard raw-value `Codable` synthesis, no aliasing needed.
 /// `rarity_tiers.base_points` (see `RarityTierInfo`) stays the single
 /// source of truth for point *values*, so tuning them never requires an
 /// app release.
 enum RarityTier: String, Codable, Sendable, CaseIterable, Equatable {
     case common
     case uncommon
+    case enthusiast
     case rare
-    case iconic
-    case legendary
-    case unicorn
+    case veryRare = "very_rare"
+    case ultraRare = "ultra_rare"
 
     /// Minimum AI `confidence` a spot matched to this tier must clear to be
     /// scored as verified (and earn points) rather than needing manual
@@ -26,29 +26,29 @@ enum RarityTier: String, Codable, Sendable, CaseIterable, Equatable {
     /// `CameraSpottingViewModel.effectiveVerificationStatus`.
     var requiredConfidence: Double {
         switch self {
-        case .common:    return 0.55
-        case .uncommon:  return 0.65
-        case .rare:      return 0.75
-        case .iconic:    return 0.80
-        case .legendary: return 0.85
-        case .unicorn:   return 0.90
+        case .common:     return 0.55
+        case .uncommon:   return 0.65
+        case .enthusiast: return 0.70
+        case .rare:       return 0.75
+        case .veryRare:   return 0.85
+        case .ultraRare:  return 0.90
         }
     }
 
     /// Tiers rare enough that a spot claiming one is worth a closer look —
     /// e.g. escalating to a second, higher-detail recognition pass before
     /// trusting it. See `RecognitionConfig.highRarityTiers`.
-    static let highRarityTiers: Set<RarityTier> = [.rare, .iconic, .legendary, .unicorn]
+    static let highRarityTiers: Set<RarityTier> = [.rare, .veryRare, .ultraRare]
 
     var isHighRarity: Bool { Self.highRarityTiers.contains(self) }
 }
 
 /// Ordering for "or higher" comparisons (e.g. a `first_to_rarity` game
-/// targeting "legendary or higher" — a unicorn spot should count too).
-/// The single source of truth for tier order is this enum's declaration
-/// order above, which is deliberately kept identical to `rarity_tiers.
-/// sort_order` in Postgres (daily=1 ... unicorn=6) — never hardcode the
-/// order a second time elsewhere.
+/// targeting "very_rare or higher" — an ultra_rare spot should count
+/// too). The single source of truth for tier order is this enum's
+/// declaration order above, which is deliberately kept identical to
+/// `rarity_tiers.sort_order` in Postgres (common=1 ... ultra_rare=6) —
+/// never hardcode the order a second time elsewhere.
 extension RarityTier: Comparable {
     private var sortOrder: Int { Self.allCases.firstIndex(of: self) ?? 0 }
 

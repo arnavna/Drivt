@@ -93,8 +93,8 @@ final class CameraSpottingViewModel: ObservableObject {
     /// The verification status that will actually be persisted with this
     /// spot. A "verified" AI result only stays "verified" if its
     /// confidence clears the *matched car's own rarity tier* bar (see
-    /// `RarityTier.requiredConfidence`) — a rare/iconic/legendary/unicorn
-    /// claim needs more confidence than a daily car does. This replaces
+    /// `RarityTier.requiredConfidence`) — a rare/very_rare/ultra_rare
+    /// claim needs more confidence than a common car does. This replaces
     /// the old hardcoded rare-make gate that used to live on
     /// `CarRecognitionResult`. No AI result at all (recognition failed, or
     /// hasn't run) is `.manual`. High-confidence mismatches are handled

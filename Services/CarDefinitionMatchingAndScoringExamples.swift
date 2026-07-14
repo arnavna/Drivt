@@ -85,7 +85,7 @@ enum CarDefinitionMatchingExamples {
         )
         check("unknown make/model falls back to generic sedan", unknownSedan?.definition.make == "Generic")
         check("generic fallback quality is .bodyStyleOnly", unknownSedan?.quality == .bodyStyleOnly)
-        check("generic fallback is always .daily tier", unknownSedan?.definition.rarityTier == .common)
+        check("generic fallback is always .common tier", unknownSedan?.definition.rarityTier == .common)
 
         // No make/model match AND no body style -> no match at all.
         let noMatch = CarDefinitionService.bestMatch(
@@ -136,12 +136,12 @@ enum CarDefinitionMatchingExamples {
             estimatedYearStart: 2008, estimatedYearEnd: 2008, bodyStyle: "sedan"
         )
         check("2008 Honda Civic resolves to the base Civic", civic2008?.definition.trim == nil)
-        check("2008 Honda Civic is daily tier", civic2008?.definition.rarityTier == .common)
+        check("2008 Honda Civic is common tier", civic2008?.definition.rarityTier == .common)
         let civic2008Points = SpotScoringService.calculateSpotPoints(
             basePoints: civic2008?.definition.basePoints ?? -1,
             isFirstTime: true, isHighConfidenceExactModel: false, imageQualityScore: nil
         )
-        check("2008 Honda Civic scores daily (10) base points", civic2008Points.basePoints == 10)
+        check("2008 Honda Civic scores common (10) base points", civic2008Points.basePoints == 10)
 
         // A duplicate Civic spot (same car_definition, not the user's
         // first) still earns points, just without the first-time bonus.
@@ -171,15 +171,15 @@ enum CarDefinitionMatchingExamples {
         // Rarity tiers require progressively higher confidence — a
         // confidence that would pass for a daily car must not pass for a
         // high-rarity one.
-        check("daily requires the lowest confidence", RarityTier.common.requiredConfidence == 0.60)
-        check("unicorn requires the highest confidence", RarityTier.unicorn.requiredConfidence == 0.90)
+        check("common requires the lowest confidence", RarityTier.common.requiredConfidence == 0.55)
+        check("ultra_rare requires the highest confidence", RarityTier.ultraRare.requiredConfidence == 0.90)
         check(
             "rarity confidence bars strictly increase with rarity",
             RarityTier.common.requiredConfidence < RarityTier.uncommon.requiredConfidence
-                && RarityTier.uncommon.requiredConfidence < RarityTier.rare.requiredConfidence
-                && RarityTier.rare.requiredConfidence < RarityTier.iconic.requiredConfidence
-                && RarityTier.iconic.requiredConfidence < RarityTier.legendary.requiredConfidence
-                && RarityTier.legendary.requiredConfidence < RarityTier.unicorn.requiredConfidence
+                && RarityTier.uncommon.requiredConfidence < RarityTier.enthusiast.requiredConfidence
+                && RarityTier.enthusiast.requiredConfidence < RarityTier.rare.requiredConfidence
+                && RarityTier.rare.requiredConfidence < RarityTier.veryRare.requiredConfidence
+                && RarityTier.veryRare.requiredConfidence < RarityTier.ultraRare.requiredConfidence
         )
         let midConfidence = 0.70
         check(
