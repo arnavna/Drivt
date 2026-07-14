@@ -42,6 +42,20 @@ struct CameraSpottingView: View {
         }
         .task { await viewModel.fetchActiveChallenge() }
         .task { await viewModel.loadMakeOptions() }
+        // This view is always the root of the Camera tab's own NavigationStack
+        // (see RootTabView) and never pushes anything onto it, so the system
+        // nav bar here is permanently empty — no title, no back button — yet
+        // still reserves space at the very top of the screen. Every stage
+        // already has its own custom header (CarConfirmationView's "Retake"
+        // row, CarCropView's header), so that reserved bar is pure dead
+        // space — except it isn't harmless: content that scrolls under it
+        // (CarConfirmationView's ScrollView) can have its top edge's touches
+        // swallowed by that empty system bar instead of reaching the custom
+        // header button underneath, which is exactly what made "Retake" a
+        // no-op right when the AI's guess didn't trigger the separate
+        // mismatch alert. Hiding it removes both the dead space and the
+        // touch conflict.
+        .toolbar(.hidden, for: .navigationBar)
     }
 
     private var successState: some View {
