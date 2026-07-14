@@ -29,6 +29,13 @@ final class CameraSpottingViewModel: ObservableObject {
     /// points-bonus calculation; see `runSecondPassIfWarranted`/
     /// `pointBreakdown`.
     @Published private(set) var localQualityScore: Double?
+    /// On-device (no AI) heuristic flag for "this looks like a photo of a
+    /// screen showing a car" — see `ScreenPhotoDetector`. Computed once per
+    /// capture, alongside plate blur. Never blocks submission (unlike
+    /// `requiresRetake`) — it only zeroes out points, via `earnsPoints`;
+    /// see `SpotScreenPhotoWarningBanner` for the soft-warning UI this
+    /// drives on the confirmation screen.
+    @Published private(set) var isLikelyScreenPhoto = false
 
     @Published var year = ""
     @Published var make = ""
@@ -108,8 +115,10 @@ final class CameraSpottingViewModel: ObservableObject {
         return aiResult.confidence >= requiredConfidence ? .verified : .uncertain
     }
 
-    /// Whether submitting right now would earn game points.
-    var earnsPoints: Bool { effectiveVerificationStatus == .verified }
+    /// Whether submitting right now would earn game points. A photo the
+    /// on-device screen-photo heuristic flags never earns points, even if
+    /// the AI itself came back verified — see `ScreenPhotoDetector`.
+    var earnsPoints: Bool { effectiveVerificationStatus == .verified && !isLikelyScreenPhoto }
 
     /// Call once when the camera screen appears so the active challenge ID is
     /// ready by the time the user hits Submit.
@@ -135,6 +144,10 @@ final class CameraSpottingViewModel: ObservableObject {
         let processed = await LicensePlateBlurService.blurLicensePlateIfPossible(image)
         debugLog("post-blur image size=\(Int(processed.size.width))x\(Int(processed.size.height))")
         processedImage = processed
+        // Runs on the full, uncropped photo — same reasoning as sending the
+        // AI a context image (see CarRecognitionService): a tight crop
+        // would strip out the screen bezel/UI chrome this depends on.
+        isLikelyScreenPhoto = await ScreenPhotoDetector.isLikelyScreenPhoto(processed)
         stage = .cropping
     }
 
@@ -310,6 +323,7 @@ final class CameraSpottingViewModel: ObservableObject {
         aiResult = nil
         matchedDefinition = nil
         localQualityScore = nil
+        isLikelyScreenPhoto = false
         uploadedImageURL = nil
         year = ""; make = ""; model = ""; color = ""; trim = ""; caption = ""; locationLabel = ""
         latitude = nil; longitude = nil

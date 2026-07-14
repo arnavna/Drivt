@@ -37,6 +37,9 @@ struct CarConfirmationView: View {
                 if let mismatchReason = viewModel.mismatchReason {
                     SpotRetakeRequiredBanner(reason: mismatchReason, onRetake: viewModel.retake)
                         .padding(.horizontal, 16)
+                } else if viewModel.isLikelyScreenPhoto {
+                    SpotScreenPhotoWarningBanner(onRetake: viewModel.retake)
+                        .padding(.horizontal, 16)
                 } else {
                     SpotPointsBanner(status: viewModel.effectiveVerificationStatus, earnsPoints: viewModel.earnsPoints)
                         .padding(.horizontal, 16)
