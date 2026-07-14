@@ -12,7 +12,7 @@ struct GarageCarGridCell: View {
     let onTap: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             // An explicit height (not left to size naturally) keeps every
             // grid row a consistent height regardless of a given car's
             // aspect ratio — a boxy off-road SUV and a low, long wagon
@@ -20,7 +20,6 @@ struct GarageCarGridCell: View {
             // height at the same width, making grid rows uneven.
             CarSilhouetteView(silhouetteType: silhouetteType)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
                 .overlay(alignment: .bottomTrailing) {
                     if !modifications.isEmpty {
                         ModificationBadgeRow(modifications: modifications)
