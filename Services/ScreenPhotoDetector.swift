@@ -20,9 +20,11 @@ import Vision
 /// `CameraSpottingViewModel.isLikelyScreenPhoto`/`earnsPoints`) — never a
 /// hard block — but it should still be rare enough not to be annoying.
 /// Structured as independent weighted signals (rather than a hardcoded
-/// AND) specifically so another detector — moiré/FFT analysis is the next
-/// candidate — can be added later as one more weighted term without
-/// touching this combining logic.
+/// AND) specifically so another detector can be added later as one more
+/// weighted term without touching this combining logic. `MoireDetector`
+/// (frequency-domain pixel-grid analysis) already runs alongside these
+/// three in shadow mode — computed and logged, not yet counted toward
+/// `score` — see its own doc comment for why.
 enum ScreenPhotoDetector {
     /// `VNDetectRectanglesRequest.minimumSize` is a fraction of *image
     /// area*, not of a linear dimension — a 0.5 here (the original value)
@@ -98,9 +100,18 @@ enum ScreenPhotoDetector {
     static func isLikelyScreenPhoto(_ image: UIImage) async -> Bool {
         guard let cgImage = image.cgImage else { return false }
 
-        async let hasDominantRectangle = hasScreenLikeRectangle(in: cgImage)
+        async let rectangleBoundingBox = screenLikeRectangleBoundingBox(in: cgImage)
         async let textAnalysis = analyzeText(in: cgImage)
-        let (rectangleFound, text) = await (hasDominantRectangle, textAnalysis)
+        let (rectangleBox, text) = await (rectangleBoundingBox, textAnalysis)
+        let rectangleFound = rectangleBox != nil
+
+        // Shadow mode only — computed and logged for calibration, never
+        // affects the score below. See MoireDetector's doc comment for why.
+        #if DEBUG
+        Task.detached(priority: .background) {
+            MoireDetector.logOnlyScore(for: image, rectangle: rectangleBox)
+        }
+        #endif
 
         var score = 0.0
         var reasons: [String] = []
@@ -123,17 +134,22 @@ enum ScreenPhotoDetector {
         return result
     }
 
-    private static func hasScreenLikeRectangle(in cgImage: CGImage) async -> Bool {
+    /// Normalized (Vision-space, bottom-left origin) bounding box of the
+    /// highest-confidence screen-like rectangle found, or `nil` if none
+    /// qualified. Returning the box (not just whether one exists) lets
+    /// `MoireDetector` analyze that specific region rather than the whole
+    /// frame — see its shadow-mode call above.
+    private static func screenLikeRectangleBoundingBox(in cgImage: CGImage) async -> CGRect? {
         await withCheckedContinuation { continuation in
             let request = VNDetectRectanglesRequest { request, error in
                 guard error == nil, let results = request.results as? [VNRectangleObservation] else {
                     if let error {
                         debugLog("rectangle detection failed: \(error.localizedDescription)")
                     }
-                    continuation.resume(returning: false)
+                    continuation.resume(returning: nil)
                     return
                 }
-                continuation.resume(returning: !results.isEmpty)
+                continuation.resume(returning: results.first?.boundingBox)
             }
             request.minimumConfidence = minRectangleConfidence
             request.minimumAspectRatio = screenAspectRatioRange.lowerBound
@@ -146,7 +162,7 @@ enum ScreenPhotoDetector {
                 try handler.perform([request])
             } catch {
                 debugLog("Vision rectangle request failed: \(error.localizedDescription)")
-                continuation.resume(returning: false)
+                continuation.resume(returning: nil)
             }
         }
     }
