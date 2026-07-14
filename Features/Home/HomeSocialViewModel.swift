@@ -14,10 +14,12 @@ final class HomeSocialViewModel: ObservableObject {
     @Published var suggestedFriends: [Profile] = []
     @Published var incomingRequests: [IncomingRequest] = []
     @Published var pendingIDs: Set<UUID> = []
+    @Published var unreadNotificationCount: Int = 0
     @Published var isLoading = false
     @Published var errorMessage: String?
 
     private let service = FriendService()
+    private let notificationService = NotificationService()
 
     // MARK: - Suggested friend carousel mapping
 
@@ -91,30 +93,52 @@ final class HomeSocialViewModel: ObservableObject {
     // MARK: - Load
 
     func load() async {
+        await load(refreshUnreadCount: true)
+    }
+
+    /// Called when the notification center sheet dismisses. Friend-request
+    /// state may have changed in there (accept/decline), so that still needs
+    /// a real refresh — but the unread notification count is already known
+    /// exactly from the sheet's own local state at the moment it closes, so
+    /// this skips `NotificationService.fetchUnreadCount()` entirely instead
+    /// of re-deriving a number the caller can just hand over directly.
+    func syncAfterNotificationCenterClose(unreadCount: Int) async {
+        unreadNotificationCount = unreadCount
+        await load(refreshUnreadCount: false)
+    }
+
+    private func load(refreshUnreadCount: Bool) async {
         loadTask?.cancel()
         let task = Task { [weak self] in
             guard let self else { return }
-            await self.performLoad()
+            await self.performLoad(refreshUnreadCount: refreshUnreadCount)
         }
         loadTask = task
         await task.value
     }
 
-    private func performLoad() async {
+    private func performLoad(refreshUnreadCount: Bool) async {
         isLoading = true
         defer { isLoading = false }
         await runCatchingCancellation {
             async let friends  = service.fetchSuggestedFriends()
             async let requests = service.fetchIncomingRequests()
+            async let unread    = fetchUnreadCountIfNeeded(refreshUnreadCount)
 
-            let (f, r) = try await (friends, requests)
+            let (f, r, u) = try await (friends, requests, unread)
             try Task.checkCancellation()
             suggestedFriends = f
             incomingRequests = r
+            if let u { unreadNotificationCount = u }
             errorMessage = nil
         } onError: { message in
             self.errorMessage = message
         }
+    }
+
+    private func fetchUnreadCountIfNeeded(_ shouldFetch: Bool) async throws -> Int? {
+        guard shouldFetch else { return nil }
+        return try await notificationService.fetchUnreadCount()
     }
 
     // MARK: - Send request

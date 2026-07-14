@@ -18,6 +18,66 @@ struct NotificationService {
         try await supabase.auth.session.user.id
     }
 
+    // MARK: - Feed (Home notification center)
+
+    /// This user's notifications, newest first, with the actor's profile
+    /// joined inline. Unlike `activities` (where `actor_id` is the only FK
+    /// to `profiles`, so `ActivityFeedEntry`'s plain `actor:profiles(...)`
+    /// is unambiguous), `notifications` also FKs `user_id` → `profiles` —
+    /// PostgREST can't infer which relationship `actor:profiles(...)` means
+    /// and errors on the ambiguity, so the join must be pinned to the
+    /// `actor_id` constraint with the `!actor_id` hint.
+    func fetchNotifications() async throws -> [NotificationFeedEntry] {
+        let userID = try await requireUserID()
+        return try await supabase
+            .from("notifications")
+            .select("""
+                id, actor_id, type, metadata, is_read, created_at,
+                actor:profiles!actor_id(display_name, username, avatar_url)
+                """)
+            .eq("user_id", value: userID)
+            .order("created_at", ascending: false)
+            .execute()
+            .value
+    }
+
+    /// Head-only count query for the Home bell badge — avoids pulling every
+    /// row (and their joined actor profiles) just to display a number, same
+    /// `head: true, count: .exact` pattern as `UserService.isUsernameAvailable`.
+    func fetchUnreadCount() async throws -> Int {
+        let userID = try await requireUserID()
+        let response = try await supabase
+            .from("notifications")
+            .select("id", head: true, count: .exact)
+            .eq("user_id", value: userID)
+            .eq("is_read", value: false)
+            .execute()
+        return response.count ?? 0
+    }
+
+    /// Single bulk UPDATE for "mark all as read" rather than one write per
+    /// row — `is_read = false` is indexed (`notifications_user_unread_idx`),
+    /// so this only touches the rows that actually need it.
+    func markAllAsRead() async throws {
+        struct ReadUpdate: Encodable { let is_read: Bool }
+        let userID = try await requireUserID()
+        try await supabase
+            .from("notifications")
+            .update(ReadUpdate(is_read: true))
+            .eq("user_id", value: userID)
+            .eq("is_read", value: false)
+            .execute()
+    }
+
+    func markAsRead(id: UUID) async throws {
+        struct ReadUpdate: Encodable { let is_read: Bool }
+        try await supabase
+            .from("notifications")
+            .update(ReadUpdate(is_read: true))
+            .eq("id", value: id)
+            .execute()
+    }
+
     // MARK: - Dispatch (shared by every notification type)
 
     /// Cap on recipients per INSERT — `notifyFriendsOfSpot` fans out to
@@ -299,4 +359,51 @@ struct NotificationService {
 
         return rows.map { $0.requesterID == userID ? $0.addresseeID : $0.requesterID }
     }
+}
+
+// MARK: - Feed entry (read model, Home notification center)
+
+/// Decoded result of `fetchNotifications()`: a `notifications` row with the
+/// actor's profile joined inline by PostgREST. Distinct from `AppNotification`
+/// (the plain table row used when writing), the same way `ActivityFeedEntry`
+/// sits alongside `Activity` in `ActivityService`.
+struct NotificationFeedEntry: Codable, Identifiable, Sendable {
+    let id: UUID
+    let actorID: UUID?
+    let type: AppNotificationType
+    let metadata: JSONObject
+    var isRead: Bool
+    let createdAt: Date
+    let actor: ActorSummary?
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, metadata, actor
+        case actorID   = "actor_id"
+        case isRead    = "is_read"
+        case createdAt = "created_at"
+    }
+
+    struct ActorSummary: Codable, Sendable {
+        let displayName: String?
+        let username: String?
+        let avatarURL: String?
+        enum CodingKeys: String, CodingKey {
+            case displayName = "display_name"
+            case username
+            case avatarURL   = "avatar_url"
+        }
+        var label: String { displayName ?? username ?? "Someone" }
+    }
+}
+
+extension NotificationFeedEntry {
+    private func uuid(_ key: String) -> UUID? {
+        metadata[key]?.stringValue.flatMap(UUID.init(uuidString:))
+    }
+
+    var carSpotID: UUID?   { uuid("car_spot_id") }
+    var gameID: UUID?      { uuid("game_id") }
+    var groupID: UUID?     { uuid("group_id") }
+    var commentID: UUID?   { uuid("comment_id") }
+    var newPosition: Int?  { metadata["new_position"]?.intValue }
 }
