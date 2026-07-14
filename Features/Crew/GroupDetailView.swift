@@ -249,16 +249,6 @@ private struct GroupActivityRow: View {
         case .carSpotted:
             let car = entry.spot.map { "\($0.make) \($0.model)" } ?? "a car"
             return "\(actor) spotted a \(car)"
-        case .carAdded:
-            let car = entry.car.map { "\($0.make) \($0.model)" } ?? "a car"
-            return "\(actor) added \(car) to their garage"
-        case .driveLogged:
-            if let miles = entry.drive?.distanceMiles {
-                return "\(actor) logged a \(String(format: "%.0f", miles))mi drive"
-            }
-            return "\(actor) logged a drive"
-        case .friendAccepted:
-            return "\(actor) made a new friend"
         default:
             return "\(actor) was active"
         }

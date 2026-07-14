@@ -27,5 +27,9 @@
 	</array>
 	<key>GIDClientID</key>
 	<string>906533556013-3olvl4qoj449268sfpujrgpm8jasag7h.apps.googleusercontent.com</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 </dict>
 </plist>

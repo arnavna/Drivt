@@ -16,6 +16,8 @@ final class GroupService {
     /// places a `group_members` row for the current user gets inserted.
     static let maxGroupsPerUser = 3
 
+    private let notificationService = NotificationService()
+
     private func requireUserID() async throws -> UUID {
         try await supabase.auth.session.user.id
     }
@@ -140,6 +142,8 @@ final class GroupService {
             .from("group_invites")
             .insert(NewInvite(group_id: groupID, inviter_id: myID, invitee_id: userID))
             .execute()
+
+        try? await notificationService.notifyGroupInvite(to: userID, groupID: groupID)
     }
 
     // MARK: - Invites (incoming)
@@ -180,6 +184,8 @@ final class GroupService {
             .from("group_members")
             .insert(NewMember(group_id: invite.groupID, user_id: userID, role: GroupMemberRole.member.rawValue))
             .execute()
+
+        try? await notificationService.notifyGroupRequestAccepted(to: invite.inviterID, groupID: invite.groupID)
     }
 
     func declineGroupInvite(_ invite: GroupInvite) async throws {
@@ -209,7 +215,7 @@ final class GroupService {
             .from("activities")
             .select("""
                 id, actor_id, type, created_at,
-                actor:profiles(display_name, username, avatar_url, activity_location_enabled),
+                actor:profiles(display_name, username, avatar_url, settings:user_settings(activity_location_enabled)),
                 car:cars(id, make, model, year, color, nickname, image_url, car_type),
                 spot:car_spots(make, model, location_label),
                 drive:drives(distance_miles),

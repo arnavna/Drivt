@@ -7,6 +7,8 @@ import Supabase
 /// around it, same division of responsibility as `SpotService`.
 struct SpotLikeService {
 
+    private let notificationService = NotificationService()
+
     private func requireUserID() async throws -> UUID {
         try await supabase.auth.session.user.id
     }
@@ -44,6 +46,26 @@ struct SpotLikeService {
             .from("spot_likes")
             .insert(NewLike(spot_id: spotID, user_id: userID))
             .execute()
+
+        try? await notifySpotOwner(spotID: spotID, likerID: userID)
+    }
+
+    /// `spot_likes` only stores `spot_id`, not the spot's owner — looked
+    /// up here to build the notification payload. Best-effort: a failed
+    /// lookup here shouldn't undo an already-successful like.
+    private func notifySpotOwner(spotID: UUID, likerID: UUID) async throws {
+        struct SpotRow: Decodable {
+            let spotterID: UUID
+            enum CodingKeys: String, CodingKey { case spotterID = "spotter_id" }
+        }
+        let spot: SpotRow = try await supabase
+            .from("car_spots")
+            .select("spotter_id")
+            .eq("id", value: spotID)
+            .single()
+            .execute()
+            .value
+        try await notificationService.notifySpotLiked(spotOwnerID: spot.spotterID, carSpotID: spotID, likerID: likerID)
     }
 
     func unlike(spotID: UUID) async throws {

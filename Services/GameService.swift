@@ -36,6 +36,8 @@ enum GameServiceError: LocalizedError {
 /// `GameProgressService`, called after a spot is successfully submitted.
 struct GameService {
 
+    private let notificationService = NotificationService()
+
     private func requireUserID() async throws -> UUID {
         try await supabase.auth.session.user.id
     }
@@ -138,7 +140,15 @@ struct GameService {
         return !rows.isEmpty
     }
 
+    /// How long a repeat invite from the same inviter to the same invitee
+    /// stays suppressed — see `recentlyInvited`.
+    private static let inviteThrottleWindow: TimeInterval = 10 * 60
+
     private func addParticipant(gameID: UUID, userID: UUID, invitedBy: UUID, autoJoin: Bool) async throws {
+        // Computed before the insert below, so this particular invite can't
+        // count as its own "recent" invite.
+        let shouldNotify = autoJoin ? false : await !recentlyInvited(inviterID: invitedBy, inviteeID: userID)
+
         struct NewParticipant: Encodable {
             let game_id: UUID
             let user_id: UUID
@@ -153,6 +163,36 @@ struct GameService {
             invited_by: invitedBy
         )
         try await supabase.from("game_participants").insert(payload).execute()
+
+        if shouldNotify {
+            try? await notificationService.notifyGameInvite(to: userID, gameID: gameID)
+        }
+    }
+
+    /// True if `inviterID` already invited `inviteeID` to *any* game within
+    /// `inviteThrottleWindow`. Unlike the like/comment dedup in
+    /// `NotificationService` (keyed on one shared resource id), each game
+    /// invite targets a different `game_id` — there's no single resource to
+    /// key a notifications-table dedup on — so this throttles at the
+    /// source instead: someone spinning up many games and inviting the same
+    /// person to each of them only pages that person once per window. The
+    /// `game_participants` row is still inserted either way (they need to
+    /// be a real participant to play); only the notification is suppressed.
+    /// Fails open (returns false) on a lookup error, same rationale as
+    /// `NotificationService`'s dedup checks.
+    private func recentlyInvited(inviterID: UUID, inviteeID: UUID) async -> Bool {
+        let cutoff = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-Self.inviteThrottleWindow))
+        struct ExistingRow: Decodable { let id: UUID }
+        let rows: [ExistingRow] = (try? await supabase
+            .from("game_participants")
+            .select("id")
+            .eq("invited_by", value: inviterID)
+            .eq("user_id", value: inviteeID)
+            .gte("created_at", value: cutoff)
+            .limit(1)
+            .execute()
+            .value) ?? []
+        return !rows.isEmpty
     }
 
     // MARK: - Invites
@@ -210,12 +250,22 @@ struct GameService {
             let status: String
             let joined_at: Date
         }
-        try await supabase
+        struct UpdatedRow: Decodable {
+            let invitedBy: UUID?
+            enum CodingKeys: String, CodingKey { case invitedBy = "invited_by" }
+        }
+        let updated: [UpdatedRow] = try await supabase
             .from("game_participants")
             .update(JoinUpdate(status: GameParticipantStatus.joined.rawValue, joined_at: Date()))
             .eq("game_id", value: gameID)
             .eq("user_id", value: userID)
+            .select("invited_by")
             .execute()
+            .value
+
+        if let inviterID = updated.first?.invitedBy {
+            try? await notificationService.notifyGameInviteAccepted(to: inviterID, gameID: gameID)
+        }
     }
 
     // MARK: - Delete / Leave

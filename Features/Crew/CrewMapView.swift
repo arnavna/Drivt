@@ -786,24 +786,14 @@ private extension ActivityType {
     var mapBadgeIcon: String {
         switch self {
         case .carSpotted:     return "camera.fill"
-        case .driveLogged:    return "road.lanes"
-        case .carAdded:       return "car.side.fill"
-        case .modificationAdded: return "wrench.and.screwdriver.fill"
-        case .friendAccepted: return "person.2.fill"
         case .gameWon:        return "flag.checkered"
-        case .gameProgress:   return "flag.fill"
         }
     }
 
     var mapBadgeColor: Color {
         switch self {
         case .carSpotted:     return AppColor.teal
-        case .driveLogged:    return AppColor.amber
-        case .carAdded:       return AppColor.garageBlue
-        case .modificationAdded: return AppColor.garageBlue
-        case .friendAccepted: return AppColor.teal
         case .gameWon:        return AppColor.brakeOrange
-        case .gameProgress:   return AppColor.brakeOrange
         }
     }
 }

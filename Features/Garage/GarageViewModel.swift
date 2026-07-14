@@ -43,8 +43,8 @@ final class GarageViewModel: ObservableObject {
     /// case the caller opened their own id via a profile preview) — the UI
     /// should generally gate on this only after the initial load completes.
     @Published private(set) var isCurrentUser: Bool
-    /// `profiles.stats_private` for `targetUserID` — irrelevant (`false`)
-    /// when `isCurrentUser`.
+    /// `user_settings.stats_private` for `targetUserID` — irrelevant
+    /// (`false`) when `isCurrentUser`.
     @Published private(set) var isPrivate = false
     /// Whether the signed-in user has an accepted friendship with
     /// `targetUserID` — irrelevant (`false`) when `isCurrentUser`.

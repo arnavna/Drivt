@@ -231,11 +231,6 @@ final class HomeViewModel: ObservableObject {
                 otherPlayers: others,
                 timeAgo: time
             ))
-        case .carAdded, .driveLogged, .friendAccepted, .gameProgress, .modificationAdded:
-            // Minor notifications — the server-side query already excludes
-            // these types, but keep the guard so a future query change
-            // fails closed (dropped row) rather than crashing the mapping.
-            return nil
         }
     }
 }

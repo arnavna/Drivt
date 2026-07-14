@@ -44,6 +44,8 @@ struct CommentService {
     /// Matches the migration's CHECK (char_length(body) BETWEEN 1 AND 150).
     static let maxBodyLength = 150
 
+    private let notificationService = NotificationService()
+
     private func requireUserID() async throws -> UUID {
         try await supabase.auth.session.user.id
     }
@@ -106,7 +108,36 @@ struct CommentService {
                 NSLocalizedDescriptionKey: "Comment insert returned no row."
             ])
         }
+
+        try? await notifySpotOwner(of: comment, activityID: activityID, commenterID: userID)
+
         return comment
+    }
+
+    /// Looks up the parent activity's actor (spot owner) + car_spot_id —
+    /// `activity_comments` only stores `activity_id`, not those directly —
+    /// to build the notification payload. Best-effort: a failed lookup here
+    /// shouldn't undo an already-successful comment post.
+    private func notifySpotOwner(of comment: ActivityComment, activityID: UUID, commenterID: UUID) async throws {
+        struct ActivityRow: Decodable {
+            let actorID: UUID
+            let carSpotID: UUID?
+            enum CodingKeys: String, CodingKey {
+                case actorID   = "actor_id"
+                case carSpotID = "car_spot_id"
+            }
+        }
+        let activity: ActivityRow = try await supabase
+            .from("activities")
+            .select("actor_id, car_spot_id")
+            .eq("id", value: activityID)
+            .single()
+            .execute()
+            .value
+        guard let carSpotID = activity.carSpotID else { return }
+        try await notificationService.notifySpotCommented(
+            spotOwnerID: activity.actorID, carSpotID: carSpotID, commentID: comment.id, commenterID: commenterID
+        )
     }
 
     /// Deletes one of the signed-in user's own comments (RLS also enforces

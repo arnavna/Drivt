@@ -150,7 +150,6 @@ final class ChallengeViewModel: ObservableObject {
             challengeID: challenge.id
         )
         try? await activityService.logCarSpotted(carSpotID: spot.id)
-        try? await activityService.logGameProgress()
 
         latestSubmission = spot
         let updated = try await challengeService.fetchUserProgress(for: challenge)
