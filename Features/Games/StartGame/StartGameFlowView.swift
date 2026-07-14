@@ -81,22 +81,16 @@ struct StartGameFlowView: View {
 
     // MARK: - Title
 
+    // Plain heading, not styled as an input — this is always just the
+    // selected game type's name (currently only "Spot Race" exists), never
+    // user-editable, so it shouldn't carry the same card/border treatment
+    // real fields below it use.
     private var titleSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            sectionLabel("Game Title")
-                .padding(.bottom, 8)
-            // Fixed, not editable, for now.
-            Text(viewModel.title)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundColor(GC.textMain)
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(GC.overlay(0.05))
-                .cornerRadius(16)
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(GC.overlay(0.08), lineWidth: 1))
-        }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 30)
+        Text(viewModel.title)
+            .font(.system(size: 22, weight: .bold))
+            .foregroundColor(GC.textMain)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 30)
     }
 
     // MARK: - Win condition

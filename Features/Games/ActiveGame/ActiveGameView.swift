@@ -277,7 +277,7 @@ struct ActiveGameView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Recent qualifying spots")
             if spots.isEmpty {
-                emptySpotsCard("No qualifying spots yet — go spot something!")
+                emptySpotsCard("No qualifying spots yet. Go spot something!")
             } else {
                 VStack(spacing: 10) {
                     ForEach(spots.prefix(10)) { spot in

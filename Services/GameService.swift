@@ -299,10 +299,16 @@ struct GameService {
     }
 
     func fetchParticipants(gameID: UUID) async throws -> [GameParticipantProfile] {
+        // Excludes `declined` — a user who turned down the invite should
+        // disappear from the game entirely on the inviter's side, not just
+        // stop being able to act on it themselves. Every other read path
+        // here (`fetchActiveGamesForCurrentUser`, `fetchPendingInvites`)
+        // already scopes by status; this was the one that didn't.
         let participants: [GameParticipant] = try await supabase
             .from("game_participants")
             .select()
             .eq("game_id", value: gameID)
+            .neq("status", value: GameParticipantStatus.declined.rawValue)
             .execute()
             .value
         let ids = participants.map(\.userID)

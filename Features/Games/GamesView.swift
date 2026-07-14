@@ -35,13 +35,13 @@ struct GamesView: View {
                                 .tracking(-0.6)
                                 .foregroundColor(GC.textMain)
                             Spacer()
-                            AvatarView(
-                                displayName: gamesViewModel.profile?.displayName,
-                                username: gamesViewModel.profile?.username,
-                                avatarURL: gamesViewModel.profile?.avatarURL,
-                                size: 40,
-                                onTap: { showSettings = true }
-                            )
+                            Button {
+                                showSettings = true
+                            } label: {
+                                Image(systemName: "gearshape")
+                                    .font(.system(size: 18, weight: .semibold))
+                                    .foregroundColor(GC.textMuted)
+                            }
                         }
                         .padding(.horizontal, 20)
                         .padding(.top, 6)
@@ -117,6 +117,7 @@ struct GamesView: View {
         }
         .sheet(isPresented: $isShowingStartGame) {
             StartGameFlowView { game in
+                isShowingStartGame = false
                 Task { await gamesViewModel.load() }
                 navigationPath.append(game.id)
             }

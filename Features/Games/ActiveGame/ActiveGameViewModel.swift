@@ -2,6 +2,14 @@ import Foundation
 import Combine
 import Supabase
 
+enum GameLoadError: LocalizedError {
+    case gameNotFound
+
+    var errorDescription: String? {
+        "This game no longer exists. It may have been deleted."
+    }
+}
+
 @MainActor
 final class ActiveGameViewModel: ObservableObject {
     let gameID: UUID
@@ -28,7 +36,16 @@ final class ActiveGameViewModel: ObservableObject {
         defer { isLoading = false }
         await runCatchingCancellation {
             currentUserID = try? await supabase.auth.session.user.id
-            details = try await gameService.fetchGameDetails(gameID: gameID)
+            do {
+                details = try await gameService.fetchGameDetails(gameID: gameID)
+            } catch let error as PostgrestError where error.code == "PGRST116" {
+                // `.single()` on a game that's been deleted (e.g. the owner
+                // deleted it between the invite being sent and the invitee
+                // opening/accepting it) surfaces as PostgREST's raw "no rows
+                // returned" — swap in a message that actually explains what
+                // happened instead of a JSON-shaped error string.
+                throw GameLoadError.gameNotFound
+            }
             errorMessage = nil
         } onError: { message in
             self.errorMessage = message
