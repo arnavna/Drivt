@@ -177,7 +177,7 @@ struct GarageCarCard: View {
                 id: UUID(), ownerID: UUID(), carType: .owned,
                 make: "Mazda", model: "MX-5", year: 2019, color: "Soul Red",
                 nickname: "The Weekend Car", notes: "Track days only, don't daily this.",
-                imageURL: nil, createdAt: .now
+                imageURL: nil, createdAt: .now, sortOrder: 0
             ),
             onEdit: {}, onDelete: {}
         )
