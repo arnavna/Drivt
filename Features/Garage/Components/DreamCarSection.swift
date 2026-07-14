@@ -113,7 +113,7 @@ private struct DreamCarCard: View {
         // so the two hero cards read as identically sized, not just
         // identically bounded.
         VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .bottomTrailing) {
+            ZStack {
                 if let car {
                     // maxHeight: .infinity, same reasoning as GarageCarCard's
                     // hero — a fixed height under-claimed space and let the
@@ -121,12 +121,6 @@ private struct DreamCarCard: View {
                     CarSilhouetteView(silhouetteType: silhouetteType)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(12)
-
-                    if !modifications.isEmpty {
-                        ModificationBadgeRow(modifications: modifications)
-                            .padding(.trailing, 10)
-                            .padding(.bottom, 6)
-                    }
                 } else {
                     // `.frame(height:)` alone only constrains height — in
                     // the leading-aligned outer VStack, the icon's small
@@ -186,11 +180,25 @@ private struct DreamCarCard: View {
 
                 if let notes = car?.notes, !notes.isEmpty {
                     Divider().background(GAC.border).padding(.top, 4)
-                    Text(notes)
-                        .font(.system(size: 13, weight: .regular))
-                        .foregroundColor(GAC.textMuted)
-                        .lineLimit(3)
-                        .padding(.top, 6)
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(notes)
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundColor(GAC.textMuted)
+                            .lineLimit(3)
+                            .padding(.top, 6)
+                        Spacer(minLength: 0)
+                        if !modifications.isEmpty {
+                            ModificationBadgeRow(modifications: modifications, compact: true)
+                                .padding(.top, 6)
+                        }
+                    }
+                } else if !modifications.isEmpty {
+                    Divider().background(GAC.border).padding(.top, 4)
+                    HStack {
+                        Spacer()
+                        ModificationBadgeRow(modifications: modifications, compact: true)
+                            .padding(.top, 6)
+                    }
                 }
             }
             .padding(.horizontal, 14)

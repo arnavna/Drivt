@@ -187,12 +187,11 @@ struct GarageView: View {
                 isDailyDriver: car.carType == .owned && viewModel.ownedCars.first?.id == car.id,
                 silhouetteType: viewModel.silhouetteType(for: car),
                 isEditable: viewModel.isCurrentUser,
-                onEdit: {
-                    detailCar = nil
-                    editorMode = .edit(car)
-                },
                 onDelete: {
                     Task { await viewModel.delete(car) }
+                },
+                onCarUpdated: { updatedCar in
+                    viewModel.upsertCar(updatedCar)
                 }
             )
         }
