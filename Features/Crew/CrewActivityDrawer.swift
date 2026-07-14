@@ -15,7 +15,6 @@ struct ActivityDrawerView: View {
     /// the header swaps its title for a back button instead.
     let isFilterActive: Bool
     let onBack: () -> Void
-    @Binding var scrollToPinID: UUID?
     /// Called with the tapped pin so the host can pan/zoom the map directly
     /// onto its coordinate, not just highlight it in the list.
     let onSelectPin: (MapActivityPin) -> Void
@@ -59,16 +58,23 @@ struct ActivityDrawerView: View {
                     .padding(.bottom, 24)
                 }
                 .scrollDisabled(isScrollLocked)
-                .onChange(of: scrollToPinID) { _, pinID in
-                    guard let pinID else { return }
-                    // `.top`, not `.center` — a selected pin should lead the
-                    // visible list rather than sit mid-scroll. If the row is
-                    // near the bottom of the list, SwiftUI naturally clamps
-                    // the scroll to however far it can actually go, so this
-                    // degrades to "as close to the top as the content
-                    // allows" rather than overshooting past the list's end.
+                .onChange(of: highlightedPinIDs) { _, newIDs in
+                    // Fires on every new pin/cluster selection — the drawer's
+                    // height changes with it (see `CrewMapView`'s
+                    // `setDrawerDetent`), which can otherwise leave the list
+                    // rendering mid-scroll from wherever a previous,
+                    // unrelated selection left it, hiding the newly active
+                    // cards behind the header. A single selected pin scrolls
+                    // to that exact row (`.top`, not `.center`, so it leads
+                    // the visible list rather than sitting mid-scroll); a
+                    // cluster filter has no one row to anchor on, so it
+                    // scrolls to the first member instead. Deselecting
+                    // (empty set) leaves the scroll position alone.
+                    guard !newIDs.isEmpty else { return }
+                    let targetID = newIDs.count == 1 ? newIDs.first : pins.first?.id
+                    guard let targetID else { return }
                     withAnimation {
-                        proxy.scrollTo(pinID, anchor: .top)
+                        proxy.scrollTo(targetID, anchor: .top)
                     }
                 }
             }
