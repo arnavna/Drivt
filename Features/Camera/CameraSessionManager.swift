@@ -160,11 +160,26 @@ final class CameraSessionManager: NSObject, ObservableObject {
         }
     }
 
+    /// Negative EV bias applied once zoom crosses into the telephoto
+    /// constituent lens's range. That lens has a narrower aperture than
+    /// the wide/ultra-wide lenses, so continuous auto exposure has to
+    /// raise gain further to hit the same target scene brightness —
+    /// which pushes already-bright point sources (streetlights,
+    /// headlights) further into clipping instead of just matching the
+    /// wide lens's look. Pulling exposure down here trades a touch of
+    /// overall brightness for keeping those highlights from blowing out
+    /// solid white in the captured photo.
+    private static let telephotoExposureBias: Float = -0.7
+
     /// Sets `videoZoomFactor` on the active device, clamped to its
-    /// available range. Safe to call rapidly (e.g. every frame of a pinch
-    /// gesture) — `lockForConfiguration`/`unlockForConfiguration` around a
-    /// single property set is cheap, and failures (device busy) are
-    /// silently ignored rather than surfaced, matching how `flipCamera`/
+    /// available range, and re-biases exposure depending on whether that
+    /// zoom level now sits on the telephoto constituent lens (see
+    /// `telephotoExposureBias`) — `virtualDeviceSwitchOverVideoZoomFactors`
+    /// is empty on single-lens devices, so this is a no-op bias there.
+    /// Safe to call rapidly (e.g. every frame of a pinch gesture) —
+    /// `lockForConfiguration`/`unlockForConfiguration` around these
+    /// property sets is cheap, and failures (device busy) are silently
+    /// ignored rather than surfaced, matching how `flipCamera`/
     /// `toggleFlash` already treat device-level hiccups as best-effort.
     func setZoomFactor(_ factor: CGFloat) {
         sessionQueue.async { [weak self] in
@@ -179,6 +194,9 @@ final class CameraSessionManager: NSObject, ObservableObject {
             let clamped = min(max(factor, device.minAvailableVideoZoomFactor), cap)
             guard (try? device.lockForConfiguration()) != nil else { return }
             device.videoZoomFactor = clamped
+            let onTelephoto = device.virtualDeviceSwitchOverVideoZoomFactors
+                .last.map { CGFloat(truncating: $0) <= clamped } ?? false
+            device.setExposureTargetBias(onTelephoto ? Self.telephotoExposureBias : 0)
             device.unlockForConfiguration()
             DispatchQueue.main.async { [weak self] in self?.zoomFactor = clamped }
         }
