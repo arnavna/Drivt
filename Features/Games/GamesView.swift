@@ -131,7 +131,9 @@ struct GamesView: View {
                 onCreate: { name, ids in Task { await groupsViewModel.createGroup(name: name, inviteFriendIDs: ids) } }
             )
         }
-        .sheet(item: $selectedGroup) { item in
+        .sheet(item: $selectedGroup, onDismiss: {
+            Task { await groupsViewModel.load() }
+        }) { item in
             NavigationStack {
                 GroupDetailView(group: item.group, userRole: item.role)
             }

@@ -5,6 +5,8 @@ struct GroupDetailView: View {
     @StateObject private var viewModel: GroupDetailViewModel
     @State private var showInvite = false
     @State private var previewedUserID: UUID?
+    @State private var showDeleteConfirmation = false
+    @Environment(\.dismiss) private var dismiss
 
     init(group: Group, userRole: GroupMemberRole) {
         _viewModel = StateObject(wrappedValue: GroupDetailViewModel(group: group, userRole: userRole))
@@ -34,6 +36,17 @@ struct GroupDetailView: View {
         .navigationTitle(viewModel.group.name)
         .navigationBarTitleDisplayMode(.large)
         .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbar {
+            if viewModel.userRole == .owner {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button(role: .destructive) {
+                        showDeleteConfirmation = true
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                }
+            }
+        }
         .task { await viewModel.load() }
         .sheet(isPresented: $showInvite, onDismiss: {
             Task { await viewModel.load() }
@@ -42,6 +55,21 @@ struct GroupDetailView: View {
         }
         .sheet(item: $previewedUserID) { userID in
             ProfilePreviewView(userID: userID)
+        }
+        .confirmationDialog(
+            "Delete \(viewModel.group.name)?",
+            isPresented: $showDeleteConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Delete Group", role: .destructive) {
+                Task { await viewModel.deleteGroup() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes the group for everyone in it. This can't be undone.")
+        }
+        .onChange(of: viewModel.didDeleteGroup) { _, didDelete in
+            if didDelete { dismiss() }
         }
         .alert("Error",
                isPresented: Binding(

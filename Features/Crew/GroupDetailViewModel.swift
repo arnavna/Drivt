@@ -9,6 +9,9 @@ final class GroupDetailViewModel: ObservableObject {
     @Published var eligibleFriends: [Profile] = []
     @Published var isLoading = false
     @Published var errorMessage: String?
+    /// Flipped to `true` once `deleteGroup()` succeeds — the view observes
+    /// this to pop itself, same pattern as `ActiveGameViewModel.didLeaveOrDeleteGame`.
+    @Published private(set) var didDeleteGroup = false
 
     let group: Group
     let userRole: GroupMemberRole
@@ -65,6 +68,17 @@ final class GroupDetailViewModel: ObservableObject {
         do {
             try await service.inviteFriend(groupID: group.id, userID: userID)
             eligibleFriends.removeAll { $0.id == userID }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Caller (the view) is expected to have already confirmed with the
+    /// user — this doesn't ask again.
+    func deleteGroup() async {
+        do {
+            try await service.deleteGroup(groupID: group.id)
+            didDeleteGroup = true
         } catch {
             errorMessage = error.localizedDescription
         }

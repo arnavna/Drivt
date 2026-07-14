@@ -2,15 +2,46 @@ import Foundation
 import Supabase
 import PostgREST
 
+enum GroupServiceError: LocalizedError {
+    case groupLimitReached
+
+    var errorDescription: String? {
+        "You can only be in up to \(GroupService.maxGroupsPerUser) groups at a time. Leave or delete a group before creating or joining another."
+    }
+}
+
 final class GroupService {
+    /// Total groups a user can belong to at once, owned + joined combined
+    /// — enforced in `createGroup` and `acceptGroupInvite`, the only two
+    /// places a `group_members` row for the current user gets inserted.
+    static let maxGroupsPerUser = 3
 
     private func requireUserID() async throws -> UUID {
         try await supabase.auth.session.user.id
     }
 
+    /// Every `group_members` row is a group the user counts against the
+    /// cap — the owner's own row (inserted by `createGroup`) and a joined
+    /// member's row (inserted by `acceptGroupInvite`) look identical here,
+    /// which is exactly "owned + joined together" per the cap's definition.
+    private func requireUnderGroupLimit() async throws {
+        let userID = try await requireUserID()
+        struct MemberRow: Decodable { let id: UUID }
+        let rows: [MemberRow] = try await supabase
+            .from("group_members")
+            .select("id")
+            .eq("user_id", value: userID)
+            .execute()
+            .value
+        guard rows.count < Self.maxGroupsPerUser else {
+            throw GroupServiceError.groupLimitReached
+        }
+    }
+
     // MARK: - Create
 
     func createGroup(name: String) async throws -> Group {
+        try await requireUnderGroupLimit()
         let userID = try await requireUserID()
 
         struct NewGroup: Encodable { let name: String; let owner_id: UUID }
@@ -29,6 +60,19 @@ final class GroupService {
             .execute()
 
         return group
+    }
+
+    // MARK: - Delete
+
+    /// Only the owner's RLS policy (`group_owner_delete`) allows this to
+    /// succeed — `group_members`/`group_invites` cascade-delete off
+    /// `groups(id)`, so no follow-up cleanup is needed here.
+    func deleteGroup(groupID: UUID) async throws {
+        try await supabase
+            .from("groups")
+            .delete()
+            .eq("id", value: groupID)
+            .execute()
     }
 
     // MARK: - Fetch user's groups
@@ -117,6 +161,11 @@ final class GroupService {
     }
 
     func acceptGroupInvite(_ invite: GroupInvite) async throws {
+        // Checked before the invite is marked accepted, not after — a
+        // failure post-accept would leave the invite stuck "accepted" with
+        // no matching group_members row, a broken state neither Accept nor
+        // Decline could recover from cleanly.
+        try await requireUnderGroupLimit()
         let userID = try await requireUserID()
 
         struct StatusUpdate: Encodable { let status: String }
