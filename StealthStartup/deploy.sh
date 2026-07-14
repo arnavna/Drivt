@@ -4,15 +4,14 @@
 set -e
 
 echo "🚀 Bumping build number..."
-# 1. Automatically increments the build number (e.g., 1 -> 2)
 agvtool next-version -all
 
 echo "📦 Archiving the app..."
-# 2. Archive the app
-xcodebuild archive -workspace StealthStartup.xcworkspace -scheme YourScheme -archivePath ./build/YourApp.xcarchive
+# We changed -workspace to -project, and replaced YourScheme with StealthStartup
+xcodebuild archive -project StealthStartup.xcodeproj -scheme StealthStartup -archivePath ./build/StealthStartup.xcarchive
 
 echo "📤 Uploading to TestFlight..."
-# 3. Export and Upload directly to TestFlight
+# We updated the archive path here to match
 xcodebuild -exportArchive -archivePath ./build/StealthStartup.xcarchive -exportPath ./build -exportOptionsPlist exportOptions.plist
 
 echo "✅ Done!"

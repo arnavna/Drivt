@@ -2,6 +2,7 @@ import SwiftUI
 import MapKit
 import NukeUI
 import Nuke
+import UIKit
 
 // MARK: - Host view
 
@@ -9,8 +10,14 @@ struct CrewMapView: View {
     @ObservedObject var viewModel: MapActivityViewModel
     @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var hasCenteredOnInitialRegion = false
-    @State private var scrollToPinID: UUID?
     @State private var showMapSettings = false
+    /// One-shot override consulted by `onChange(of: focusState)` the next
+    /// time it fires, then cleared — lets a specific transition (the
+    /// postDetail back button) land on a detent other than that focus
+    /// state's normal default, without racing `onChange`'s own assignment
+    /// (which runs *after* this closure, so setting `drawerDetent` directly
+    /// alongside `focusState` in the same action would just get clobbered).
+    @State private var pendingDetentOverride: DrawerDetent?
 
     /// Single source of truth for what the map/drawer is currently focused
     /// on. Replaces two separately-mutated `@State` vars (a selected pin ID
@@ -75,12 +82,15 @@ struct CrewMapView: View {
     /// The spring every drawer-detent transition snaps with — one constant
     /// so the tap-to-expand shortcut and any future programmatic detent
     /// change feel identical.
-    private static let drawerSpring = Animation.spring(response: 0.35, dampingFraction: 0.8)
+    // dampingFraction 0.78 (down from 0.8/0.85) across all three drawer
+    // springs — matches Find My's crisp, slightly bouncier detent-snap feel
+    // rather than the heavier, more damped motion 0.85 produced.
+    private static let drawerSpring = Animation.spring(response: 0.35, dampingFraction: 0.78)
     /// Specifically for the drag-release snap: `.interactiveSpring` stays
     /// responsive to the gesture's exit velocity instead of restarting from
     /// zero velocity like a plain `.spring`, which is what a natural,
     /// non-jittery release feels like.
-    private static let dragSnapSpring = Animation.interactiveSpring(response: 0.35, dampingFraction: 0.85)
+    private static let dragSnapSpring = Animation.interactiveSpring(response: 0.35, dampingFraction: 0.78)
     /// Retriggered on every `onChanged` update of the handle drag —
     /// `.interactiveSpring` is specifically designed to be re-fired mid-
     /// gesture like this: each call smoothly blends the live height toward
@@ -88,7 +98,7 @@ struct CrewMapView: View {
     /// turns raw per-frame finger tracking into the fluid, non-stuttery feel
     /// native sheets have. A plain (non-interactive) spring or no animation
     /// at all is what produced the frame-to-frame catching/jitter.
-    private static let liveDragSpring = Animation.interactiveSpring(response: 0.35, dampingFraction: 0.8)
+    private static let liveDragSpring = Animation.interactiveSpring(response: 0.35, dampingFraction: 0.78)
     private static let cameraMoveAnimation = Animation.easeInOut(duration: 0.5)
     /// Above this release velocity (points/sec), a flick jumps exactly one
     /// detent in the swipe direction regardless of how far the finger
@@ -112,29 +122,58 @@ struct CrewMapView: View {
     // drawer instead lives inline in this view's own ZStack, so it never
     // extends past the content area the TabView already reserves above its
     // tab bar, which stays fully visible and tappable.
-    private enum DrawerDetent { case collapsed, compact, expanded }
-    @State private var drawerDetent: DrawerDetent = .collapsed
+    //
+    // `.postDetail60` is reachable only programmatically (see
+    // `onChange(of: focusState)`'s `.postDetail` case) and only becomes a
+    // manual-drag snap target while `focusState` actually is `.postDetail`
+    // (see the candidate list built in `drawer(in:)`'s release handler) — a
+    // user just browsing clusters/pins can drag *through* 60% but never
+    // snaps there, keeping the detent exclusive to the post-detail view.
+    private enum DrawerDetent { case collapsed, compact, postDetail60, expanded }
+    // Defaults to `.compact` (40%), not `.collapsed` — the map now opens
+    // with the activity list already partially visible.
+    @State private var drawerDetent: DrawerDetent = .compact
     @State private var liveDragHeight: CGFloat?
     @State private var dragBaseHeight: CGFloat?
 
+    private static let collapsedDetentFraction: CGFloat = 0.15
+    private static let compactDetentFraction: CGFloat = 0.4
+    private static let postDetailDetentFraction: CGFloat = 0.6
+
     /// Mirrors the native detent fractions this drawer would use as a real
     /// `.presentationDetents` set (`.fraction(0.15)`, `.fraction(0.4)`,
-    /// `.large`) — kept as a plain height-driven inline container rather
-    /// than an actual `.sheet` so the tab bar underneath stays visible and
-    /// tappable at every detent (a real sheet covers the whole window,
-    /// including the tab bar, even at its smallest detent). Resizing is
-    /// exclusively via the handle-strip drag gesture below — no custom
-    /// scroll-offset tracking or drag-handoff. The inner list/ScrollView is
-    /// simply `.scrollDisabled` below `.expanded` (see `isScrollLocked` at
-    /// its call site) so a drag anywhere on the drawer moves the drawer
-    /// itself rather than fighting the list's own scroll gesture; at
-    /// `.expanded` it's unlocked and scrolls natively.
+    /// `.fraction(0.6)`, `.large`) — kept as a plain height-driven inline
+    /// container rather than an actual `.sheet` so the tab bar underneath
+    /// stays visible and tappable at every detent (a real sheet covers the
+    /// whole window, including the tab bar, even at its smallest detent).
+    /// Resizing is exclusively via the handle-strip drag gesture below — no
+    /// custom scroll-offset tracking or drag-handoff. The inner list/
+    /// ScrollView is simply `.scrollDisabled` at `.collapsed` (see
+    /// `isScrollLocked` at its call site) so a drag anywhere on the drawer
+    /// moves the drawer itself rather than fighting the list's own scroll
+    /// gesture there; at every taller detent it's unlocked and scrolls
+    /// natively.
     private func drawerHeight(for detent: DrawerDetent, in proxy: GeometryProxy) -> CGFloat {
         switch detent {
-        case .collapsed: return proxy.size.height * 0.15
-        case .compact:   return proxy.size.height * 0.4
-        case .expanded:  return proxy.size.height
+        case .collapsed:    return proxy.size.height * Self.collapsedDetentFraction
+        case .compact:      return proxy.size.height * Self.compactDetentFraction
+        case .postDetail60: return proxy.size.height * Self.postDetailDetentFraction
+        case .expanded:     return proxy.size.height
         }
+    }
+
+    /// Wraps every non-drag-driven detent change with the same spring and a
+    /// `.medium` impact, so `onChange(of: focusState)`'s cases (and the
+    /// postDetail-back override) can't drift out of sync on either. No-ops
+    /// if the target is already current, so e.g. re-tapping an
+    /// already-selected pin's already-compact detent doesn't buzz for
+    /// nothing. The drag-release snap has its own inline haptic instead of
+    /// this helper — it mutates `liveDragHeight`/`dragBaseHeight` atomically
+    /// alongside `drawerDetent`, which this single-detent helper doesn't do.
+    private func setDrawerDetent(_ target: DrawerDetent, animation: Animation = Self.drawerSpring) {
+        guard target != drawerDetent else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        withAnimation(animation) { drawerDetent = target }
     }
 
     /// Called once `viewModel.initialRegion` is available (on first load, or
@@ -144,6 +183,29 @@ struct CrewMapView: View {
         hasCenteredOnInitialRegion = true
         cameraPosition = .region(region)
         viewModel.updateVisibleItems(region: region)
+    }
+
+    /// Shifts a region's *center* south of `coordinate` (never the point
+    /// itself) so `coordinate` renders in the vertical middle of the map's
+    /// still-visible top portion — not the true center of the full screen,
+    /// which the drawer is about to cover — once `drawerFraction` of the
+    /// screen's bottom is taken up by the drawer. Moving the *center* south
+    /// is what pushes `coordinate` up on-screen; the offset is half of
+    /// `drawerFraction`'s share of the span because the target should land
+    /// in the middle of the remaining (1 - drawerFraction) visible strip,
+    /// not pinned to its very top edge.
+    private static func paddedCameraRegion(
+        centeredOn coordinate: CLLocationCoordinate2D,
+        metersSpan: CLLocationDistance,
+        drawerFraction: CGFloat
+    ) -> MKCoordinateRegion {
+        let base = MKCoordinateRegion(center: coordinate, latitudinalMeters: metersSpan, longitudinalMeters: metersSpan)
+        let latitudeOffset = base.span.latitudeDelta * Double(drawerFraction) / 2
+        let shiftedCenter = CLLocationCoordinate2D(
+            latitude: coordinate.latitude - latitudeOffset,
+            longitude: coordinate.longitude
+        )
+        return MKCoordinateRegion(center: shiftedCenter, span: base.span)
     }
 
     /// Called when a drawer row (activity card) is tapped while on the map:
@@ -156,7 +218,10 @@ struct CrewMapView: View {
         withAnimation(Self.drawerSpring) {
             focusState = .postDetail(pin.id)
         }
-        let region = MKCoordinateRegion(center: pin.coordinate, latitudinalMeters: 900, longitudinalMeters: 900)
+        // `.postDetail` lands the drawer at 60% (see `onChange(of:
+        // focusState)`), so the camera pads for that fraction — otherwise
+        // the post would center on a point the drawer is about to cover.
+        let region = Self.paddedCameraRegion(centeredOn: pin.coordinate, metersSpan: 900, drawerFraction: Self.postDetailDetentFraction)
         withAnimation(Self.cameraMoveAnimation) {
             cameraPosition = .region(region)
         }
@@ -170,7 +235,9 @@ struct CrewMapView: View {
         withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
             focusState = .clusterFiltered(clusterID: clusterID, pinIDs: pins.map { $0.id })
         }
-        let region = MKCoordinateRegion(center: coordinate, latitudinalMeters: 1600, longitudinalMeters: 1600)
+        // `.clusterFiltered` lands the drawer at 40% — pad for that fraction
+        // so the cluster's center stays visible above it.
+        let region = Self.paddedCameraRegion(centeredOn: coordinate, metersSpan: 1600, drawerFraction: Self.compactDetentFraction)
         withAnimation(Self.cameraMoveAnimation) {
             cameraPosition = .region(region)
         }
@@ -186,154 +253,187 @@ struct CrewMapView: View {
     }
 
     private var mapLayer: some View {
-        ZStack(alignment: .topLeading) {
-            Map(position: $cameraPosition) {
-                ForEach(viewModel.visibleItems) { item in
-                    Annotation("", coordinate: item.coordinate) {
-                        mapItemView(for: item)
+        MapReader { proxy in
+            ZStack(alignment: .topLeading) {
+                Map(position: $cameraPosition) {
+                    ForEach(viewModel.visibleItems) { item in
+                        Annotation("", coordinate: item.coordinate) {
+                            mapItemView(for: item)
+                        }
                     }
                 }
-            }
-            .mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll))
-            .colorScheme(.dark)
-            // Data-driven clustering (see `MapActivityViewModel.updateVisibleItems`)
-            // replaces MapKit's native `clusteringIdentifier` clustering, which
-            // proved unreliable with our custom annotation content — pins would
-            // fragment on zoom and never reliably recombine. Recomputing
-            // `visibleItems` fresh every time the camera settles guarantees
-            // clustering always matches the current viewport.
-            .onMapCameraChange(frequency: .onEnd) { context in
-                viewModel.updateVisibleItems(region: context.region)
-            }
-            .onTapGesture {
-                // Only reached for taps on empty map space — the pin/cluster
-                // `Button`s below are proper SwiftUI descendants of this
-                // view, so by SwiftUI's normal gesture-priority rules they
-                // already consume a tap at their own location before it
-                // reaches this exclusive `.onTapGesture` (this is the same
-                // depth-based priority every other tappable-row-inside-a-
-                // tappable-container in the app already relies on).
-                withAnimation(.easeOut(duration: 0.2)) {
-                    focusState = .feed
+                .mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll))
+                .colorScheme(.dark)
+                // Data-driven clustering (see `MapActivityViewModel.updateVisibleItems`)
+                // replaces MapKit's native `clusteringIdentifier` clustering, which
+                // proved unreliable with our custom annotation content — pins would
+                // fragment on zoom and never reliably recombine. Recomputing
+                // `visibleItems` fresh every time the camera settles guarantees
+                // clustering always matches the current viewport.
+                .onMapCameraChange(frequency: .onEnd) { context in
+                    viewModel.updateVisibleItems(region: context.region)
                 }
-            }
-            .onAppear { centerOnInitialRegionIfNeeded() }
-            // Keyed off a plain Bool rather than `.onChange(of:
-            // viewModel.initialRegion)` — `MKCoordinateRegion` isn't
-            // guaranteed `Equatable` across SDKs, and a Bool flip is all we
-            // actually need to detect "it just became available."
-            .onChange(of: viewModel.initialRegion == nil) { _, _ in centerOnInitialRegionIfNeeded() }
-            .ignoresSafeArea()
-
-            Button {
-                showMapSettings = true
-            } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(AppColor.textMain)
-                    .frame(width: 34, height: 34)
-                    .background(AppColor.surface.opacity(0.95))
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(AppColor.border, lineWidth: 1))
-            }
-            .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 2)
-            .padding(.top, 8)
-            .padding(.leading, 12)
-            .popover(isPresented: $showMapSettings, arrowEdge: .top) {
-                MapSettingsPanel(
-                    locationSharingEnabled: viewModel.locationSharingEnabled,
-                    locationPermissionDenied: viewModel.locationPermissionDenied,
-                    onToggle: { on in Task { await viewModel.toggleLocationSharing(on) } }
+                // Manual hit-testing via `MapReader`, replacing per-annotation
+                // `Button`s. SwiftUI's `Map`/`Annotation` hosts each
+                // annotation's content inside MapKit's own view hierarchy,
+                // where it has to resolve against `MKMapView`'s own pan/pinch
+                // gesture recognizers in the same UIKit gesture arena — a race
+                // app code doesn't control. That race is what read as "pins
+                // only clickable on a second tap, or right after tapping empty
+                // map space first": a tap right after a camera move/animation
+                // (or cold, before any other gesture has resolved the arena)
+                // could lose to MapKit's still-active recognizers. A single
+                // `SpatialTapGesture` on the `Map` itself — with no competing
+                // gesture recognizer on the annotations (see `mapItemView`'s
+                // `.allowsHitTesting(false)`) — sidesteps that arena entirely;
+                // hit-testing against `visibleItems` happens here, in plain
+                // Swift, keyed off `proxy.convert`.
+                .gesture(
+                    SpatialTapGesture()
+                        .onEnded { value in
+                            handleMapTap(at: value.location, proxy: proxy)
+                        }
                 )
-                .presentationCompactAdaptation(.popover)
-            }
+                .onAppear { centerOnInitialRegionIfNeeded() }
+                // Keyed off a plain Bool rather than `.onChange(of:
+                // viewModel.initialRegion)` — `MKCoordinateRegion` isn't
+                // guaranteed `Equatable` across SDKs, and a Bool flip is all we
+                // actually need to detect "it just became available."
+                .onChange(of: viewModel.initialRegion == nil) { _, _ in centerOnInitialRegionIfNeeded() }
+                .ignoresSafeArea()
 
-            // No on-map callout/popup for a single-pin tap — `mapItemView`'s
-            // Button sets `focusState = .singlePin(id)` directly, and the
-            // `onChange(of: focusState)` below raises the drawer straight to
-            // `.compact` (40%) as the only surface for that selection.
-            // Cluster taps work the same way, just to `.expanded` instead
-            // (see `drawerPins`/`isDrawerBackButtonActive`).
-        }
-        .onChange(of: focusState) { _, newValue in
-            // Every focus transition now drives the detent directly and
-            // deterministically, rather than only nudging up from
-            // `.collapsed` — a single pin (or a card tap into post detail)
-            // always lands at 40%, a cluster always snaps straight to full
-            // screen, and returning to the feed always collapses. Doing this
-            // unconditionally (not just "if collapsed") is what makes
-            // e.g. tapping a second pin while already at 40% stay locked at
-            // 40% instead of drifting, and a cluster tap while some other
-            // pin's card is open jump straight to full screen instead of
-            // stopping at 40% first.
-            switch newValue {
-            case .singlePin(let id):
-                scrollToPinID = id
-                withAnimation(Self.drawerSpring) { drawerDetent = .compact }
-            case .postDetail:
-                withAnimation(Self.drawerSpring) { drawerDetent = .compact }
-            case .clusterFiltered:
-                withAnimation(Self.drawerSpring) { drawerDetent = .expanded }
-            case .feed:
-                withAnimation(Self.drawerSpring) { drawerDetent = .collapsed }
+                Button {
+                    showMapSettings = true
+                } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(AppColor.textMain)
+                        .frame(width: 34, height: 34)
+                        .background(AppColor.surface.opacity(0.95))
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(AppColor.border, lineWidth: 1))
+                }
+                .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 2)
+                .padding(.top, 8)
+                .padding(.leading, 12)
+                .popover(isPresented: $showMapSettings, arrowEdge: .top) {
+                    MapSettingsPanel(
+                        locationSharingEnabled: viewModel.locationSharingEnabled,
+                        locationPermissionDenied: viewModel.locationPermissionDenied,
+                        onToggle: { on in Task { await viewModel.toggleLocationSharing(on) } }
+                    )
+                    .presentationCompactAdaptation(.popover)
+                }
+
+                // No on-map callout/popup for a single-pin tap — `handleMapTap`
+                // sets `focusState = .singlePin(id)` directly, and the
+                // `onChange(of: focusState)` below raises the drawer straight to
+                // `.compact` (40%) as the only surface for that selection.
+                // Cluster taps work the same way, also landing at `.compact`
+                // (see `drawerPins`/`isDrawerBackButtonActive`); only tapping
+                // an individual activity card pushes further, to 60%.
+            }
+            .onChange(of: focusState) { _, newValue in
+                // A pending override (currently only set by the postDetail
+                // back button) wins over the normal per-case default below,
+                // then clears itself — see `pendingDetentOverride`'s doc for
+                // why this indirection exists instead of setting
+                // `drawerDetent` directly alongside `focusState`.
+                if let override = pendingDetentOverride {
+                    pendingDetentOverride = nil
+                    setDrawerDetent(override)
+                    return
+                }
+                // Every focus transition drives the detent directly and
+                // deterministically: a single pin lands at 40%, a card tap
+                // into post detail lands at 60%, a cluster filter lands at
+                // 40%, and returning to the feed collapses to 15%. Doing
+                // this unconditionally (not just "if collapsed") is what
+                // makes e.g. tapping a second pin while already at 40% stay
+                // locked at 40% instead of drifting, and a cluster tap while
+                // some other pin's card is open jump straight back to 40%
+                // instead of stopping at 60% first.
+                switch newValue {
+                case .singlePin:
+                    setDrawerDetent(.compact)
+                case .postDetail:
+                    // The one transition that pushes past 40% — everything
+                    // else here (selecting a pin, filtering a cluster) stays
+                    // at browsing height, so 60% is reserved for actually
+                    // reading a post. See `DrawerDetent.postDetail60`.
+                    setDrawerDetent(.postDetail60)
+                case .clusterFiltered:
+                    setDrawerDetent(.compact)
+                case .feed:
+                    setDrawerDetent(.collapsed)
+                }
             }
         }
     }
 
-    // `Button` rather than `.onTapGesture` here deliberately — annotation
-    // content sits inside MapKit's own view hierarchy, which adds its own
-    // pan/tap `UIGestureRecognizer`s underneath. A bare `.onTapGesture`
-    // (backed by a plain `UITapGestureRecognizer`) can lose the gesture-arena
-    // race against those, especially right after a programmatic camera move
-    // like `focusMap` triggers — which is what read as "intermittently
-    // unclickable until a hard reload." `Button`'s `UIControl`-based touch
-    // handling resolves against UIKit's recognizers more reliably.
-    // `.frame(width: 66, height: 66)` + `.contentShape(Rectangle())` are
-    // applied directly to the `Button` itself, after the label, rather than
-    // to the label's own content — that pins the hit-testing geometry
-    // MapKit registers for this annotation to one fixed rectangle. 66pt
-    // (not 44) specifically to cover the *selected* pin's full visual
-    // extent — 50pt circle + 14pt glow ring on each side — so the hit box
-    // never shrinks smaller than what's actually on screen; a tap anywhere
-    // in that box resolves as one definitive tap regardless of `isSelected`.
+    /// Finds the closest `visibleItems` entry within `hitRadius` of a raw tap
+    /// point and drives `focusState` exactly like the old per-annotation
+    /// `Button`s did — same actions, just triggered from one manual hit-test
+    /// instead of per-pin gesture recognizers competing with MapKit's own.
+    /// Falls back to `.feed` (deselect) when nothing is hit, matching the old
+    /// exclusive `.onTapGesture` behavior for taps on empty map space.
+    private func handleMapTap(at point: CGPoint, proxy: MapProxy) {
+        // Half of the 66pt frame every pin/cluster annotation renders at
+        // (see `mapItemView`) — matches the same tappable extent the old
+        // `Button` hit boxes covered.
+        let hitRadius: CGFloat = 33
+
+        var closestItem: MapItem?
+        var closestDistance = CGFloat.greatestFiniteMagnitude
+        for item in viewModel.visibleItems {
+            guard let itemPoint = proxy.convert(item.coordinate, to: .local) else { continue }
+            let distance = hypot(itemPoint.x - point.x, itemPoint.y - point.y)
+            guard distance <= hitRadius, distance < closestDistance else { continue }
+            closestDistance = distance
+            closestItem = item
+        }
+
+        guard let item = closestItem else {
+            withAnimation(.easeOut(duration: 0.2)) {
+                focusState = .feed
+            }
+            return
+        }
+
+        // `.light` — a tap that actually hit a pin/cluster, not the
+        // deselect-on-empty-space fallback above.
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+
+        switch item {
+        case .single(let pin):
+            let isSelected = pin.id == selectedPinID
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                focusState = isSelected ? .feed : .singlePin(pin.id)
+            }
+        case .cluster:
+            focusMap(onCluster: item)
+        }
+    }
+
+    /// Tap handling for both cases lives entirely in `handleMapTap` now —
+    /// this just renders the visual content. `.allowsHitTesting(false)` is
+    /// deliberate: with no `Button`/gesture on the annotation itself, every
+    /// touch passes straight through to the underlying `MKMapView`, where the
+    /// single `SpatialTapGesture` attached to the `Map` in `mapLayer` is the
+    /// only thing resolving taps — see the comment there for why that avoids
+    /// the gesture-arena race per-annotation `Button`s used to lose.
     @ViewBuilder
     private func mapItemView(for item: MapItem) -> some View {
         switch item {
         case .single(let pin):
             let isSelected = pin.id == selectedPinID
-            Button {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                    focusState = isSelected ? .feed : .singlePin(pin.id)
-                }
-            } label: {
-                ActivityMapPin(pin: pin, isSelected: isSelected)
-            }
-            .buttonStyle(.plain)
-            .frame(width: 66, height: 66)
-            .contentShape(Rectangle())
-            .allowsHitTesting(true)
-            // `.highPriorityGesture(TapGesture().onChanged { ... })` isn't
-            // usable here — `TapGesture`'s `Value` is `Void` and it has no
-            // "changing" phase to observe, only `onEnded`, so `.onChanged`
-            // on a `TapGesture` never fires. `.zIndex` is the actual lever:
-            // raising the *selected* pin above its neighbors so it's the
-            // topmost view at any point where its (larger, 66pt) hit box
-            // overlaps a neighboring pin's. Note this only reorders SwiftUI
-            // content within a single parent; if MapKit hosts each
-            // `Annotation` as its own independent overlay rather than true
-            // ZStack siblings, this has no effect on hit-testing there — it
-            // costs nothing to include either way.
-            .zIndex(isSelected ? 100 : 0)
+            ActivityMapPin(pin: pin, isSelected: isSelected)
+                .frame(width: 66, height: 66)
+                .allowsHitTesting(false)
         case .cluster(_, let count, _, _):
-            Button {
-                focusMap(onCluster: item)
-            } label: {
-                ClusterBadge(count: count)
-            }
-            .buttonStyle(.plain)
-            .frame(width: 66, height: 66)
-            .contentShape(Rectangle())
-            .allowsHitTesting(true)
+            ClusterBadge(count: count)
+                .frame(width: 66, height: 66)
+                .allowsHitTesting(false)
         }
     }
 
@@ -341,6 +441,7 @@ struct CrewMapView: View {
     private func drawer(in proxy: GeometryProxy) -> some View {
         let collapsedHeight = drawerHeight(for: .collapsed, in: proxy)
         let compactHeight = drawerHeight(for: .compact, in: proxy)
+        let postDetailHeight = drawerHeight(for: .postDetail60, in: proxy)
         let expandedHeight = drawerHeight(for: .expanded, in: proxy)
         let restingHeight = drawerHeight(for: drawerDetent, in: proxy)
         let height = liveDragHeight ?? restingHeight
@@ -384,9 +485,19 @@ struct CrewMapView: View {
                             // change to the same rendered height in one
                             // update, which is what read as jitter.
                             let base = dragBaseHeight ?? restingHeight
-                            let candidates: [(DrawerDetent, CGFloat)] = [
+                            // `.postDetail60` only joins the snap candidates
+                            // while actually viewing a post — otherwise a
+                            // normal browsing drag (feed/pin/cluster) could
+                            // land on it, which is exactly what "exclusive to
+                            // postDetail" rules out. Dragging *through* 60%
+                            // while browsing still works fine (the height is
+                            // continuous); only the snap target set changes.
+                            var candidates: [(DrawerDetent, CGFloat)] = [
                                 (.collapsed, collapsedHeight), (.compact, compactHeight), (.expanded, expandedHeight)
                             ]
+                            if case .postDetail = focusState {
+                                candidates.insert((.postDetail60, postDetailHeight), at: 2)
+                            }
 
                             let nearest: DrawerDetent
                             // A fast flick — either direction, from any
@@ -417,6 +528,9 @@ struct CrewMapView: View {
                                 nearest = candidates.min { abs($0.1 - projected) < abs($1.1 - projected) }!.0
                             }
 
+                            if nearest != drawerDetent {
+                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            }
                             withAnimation(Self.dragSnapSpring) {
                                 drawerDetent = nearest
                                 liveDragHeight = nil
@@ -452,9 +566,15 @@ struct CrewMapView: View {
                 highlightedPinIDs: drawerHighlightedPinIDs,
                 isFilterActive: isDrawerBackButtonActive,
                 onBack: { withAnimation(Self.drawerSpring) { focusState = .feed } },
-                scrollToPinID: $scrollToPinID,
                 onSelectPin: focusMap,
-                isScrollLocked: drawerDetent != .expanded
+                // Was locked below `.expanded` entirely, but the resize
+                // `DragGesture` lives only on the handle strip (see
+                // `drawer(in:)`) — the list itself has no competing drag
+                // gesture to protect against at 40%/60%. Only `.collapsed`
+                // (15%) still needs the lock: the list is barely visible
+                // there, so a stray touch is ambiguous between "scroll" and
+                // "expand."
+                isScrollLocked: drawerDetent == .collapsed
             )
         }
     }
@@ -462,6 +582,11 @@ struct CrewMapView: View {
     private func postDetailContent(for pin: MapActivityPin) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
+                // Overrides the generic `.feed`-transition default
+                // (`.collapsed`, 15%) with `.compact` (40%) — leaving a post
+                // should return to browsing height, not collapse the drawer
+                // almost entirely away. See `pendingDetentOverride`.
+                pendingDetentOverride = .compact
                 withAnimation(Self.drawerSpring) { focusState = .feed }
             } label: {
                 Image(systemName: "chevron.left")
@@ -486,7 +611,7 @@ struct CrewMapView: View {
                 )
                 .padding(.bottom, 24)
             }
-            .scrollDisabled(drawerDetent != .expanded)
+            .scrollDisabled(drawerDetent == .collapsed)
         }
         .background(AppColor.background)
     }
@@ -552,7 +677,14 @@ private struct ActivityMapPin: View {
 
     var body: some View {
         VStack(spacing: -2) {
-            ZStack(alignment: .bottomTrailing) {
+            // Plain (centered) `ZStack` — the glow ring and the main circle
+            // are different diameters, so aligning them by corner (as
+            // `.bottomTrailing` used to) offsets the glow up-and-left instead
+            // of surrounding the pin evenly. Centering them here makes them
+            // concentric; the badge, which does need a corner anchor, gets
+            // its own `.overlay(alignment: .bottomTrailing)` on the main
+            // circle below instead of sharing this ZStack's alignment.
+            ZStack {
                 if isSelected {
                     Circle()
                         .fill(AppColor.teal.opacity(0.22))
@@ -581,16 +713,18 @@ private struct ActivityMapPin: View {
                             }
                         }
                     }
-                ZStack {
-                    Circle()
-                        .fill(pin.activityType.mapBadgeColor)
-                        .frame(width: 18, height: 18)
-                        .overlay(Circle().stroke(AppColor.background, lineWidth: 1.5))
-                    Image(systemName: pin.activityType.mapBadgeIcon)
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundColor(.white)
-                }
-                .offset(x: 4, y: 4)
+                    .overlay(alignment: .bottomTrailing) {
+                        ZStack {
+                            Circle()
+                                .fill(pin.activityType.mapBadgeColor)
+                                .frame(width: 18, height: 18)
+                                .overlay(Circle().stroke(AppColor.background, lineWidth: 1.5))
+                            Image(systemName: pin.activityType.mapBadgeIcon)
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundColor(.white)
+                        }
+                        .offset(x: 4, y: 4)
+                    }
             }
             TriangleTail()
                 .fill(strokeColor)
