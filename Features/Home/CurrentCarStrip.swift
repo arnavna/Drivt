@@ -51,7 +51,7 @@ struct CurrentCarStrip: View {
     CurrentCarStrip(car: GarageCar(
         id: UUID(), ownerID: UUID(), carType: .owned,
         make: "Mazda", model: "MX-5", year: 2019, color: "Gray",
-        nickname: nil, notes: nil, imageURL: nil, createdAt: .now
+        nickname: nil, notes: nil, imageURL: nil, createdAt: .now, sortOrder: 0
     ))
     .padding()
     .background(AppColor.background)

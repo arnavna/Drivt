@@ -16,13 +16,13 @@ struct ModificationBadgeRow: View {
             let overflow = modifications.count - maxVisible
             if overflow > 0 {
                 Text("+\(overflow)")
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(GAC.textFaint)
-                    .padding(.horizontal, 4)
-                    .frame(height: 18)
+                    .padding(.horizontal, 8)
+                    .frame(height: 36)
                     .background(GAC.surface.opacity(0.88))
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(GAC.border, lineWidth: 0.5))
-                    .cornerRadius(4)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(GAC.border, lineWidth: 1))
+                    .cornerRadius(8)
             }
         }
     }
@@ -33,11 +33,11 @@ struct ModificationBadge: View {
 
     var body: some View {
         Image(systemName: type.symbolName)
-            .font(.system(size: 8, weight: .semibold))
+            .font(.system(size: 16, weight: .semibold))
             .foregroundColor(GAC.textMuted)
-            .frame(width: 18, height: 18)
+            .frame(width: 36, height: 36)
             .background(GAC.surface.opacity(0.88))
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(GAC.border, lineWidth: 0.5))
-            .cornerRadius(4)
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(GAC.border, lineWidth: 1))
+            .cornerRadius(8)
     }
 }

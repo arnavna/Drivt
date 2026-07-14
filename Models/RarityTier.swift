@@ -2,8 +2,8 @@ import Foundation
 import Combine
 
 /// The six real-world-rarity tiers a `CarDefinition` can belong to.
-/// Mirrors the `rarity_tiers.tier` values in Postgres. This enum only
-/// fixes the known set of tier names for exhaustive Swift `switch`es —
+/// Mirrors the `rarity_tiers.tier` values in Postgres exactly — 1:1,
+/// standard raw-value `Codable` synthesis, no aliasing needed.
 /// `rarity_tiers.base_points` (see `RarityTierInfo`) stays the single
 /// source of truth for point *values*, so tuning them never requires an
 /// app release.
@@ -57,11 +57,11 @@ enum RarityTier: String, Codable, Sendable, CaseIterable, Equatable {
 }
 
 /// Ordering for "or higher" comparisons (e.g. a `first_to_rarity` game
-/// targeting "legendary or higher" — a unicorn spot should count too).
-/// The single source of truth for tier order is this enum's declaration
-/// order above, which is deliberately kept identical to `rarity_tiers.
-/// sort_order` in Postgres (daily=1 ... unicorn=6) — never hardcode the
-/// order a second time elsewhere.
+/// targeting "very_rare or higher" — an ultra_rare spot should count
+/// too). The single source of truth for tier order is this enum's
+/// declaration order above, which is deliberately kept identical to
+/// `rarity_tiers.sort_order` in Postgres (common=1 ... ultra_rare=6) —
+/// never hardcode the order a second time elsewhere.
 extension RarityTier: Comparable {
     private var sortOrder: Int { Self.allCases.firstIndex(of: self) ?? 0 }
 

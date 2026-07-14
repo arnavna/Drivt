@@ -11,3 +11,7 @@ supabase/.temp/
 
 web/node_modules/
 web/.next/
+
+buildServer.json
+
+.vscode/settings.json

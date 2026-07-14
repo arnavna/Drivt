@@ -389,6 +389,12 @@ struct GarageView: View {
                 onTap: { detailCar = $0 },
                 onEdit: { editorMode = .edit($0) },
                 onDelete: { pendingDeleteCar = $0 },
+                onCommitReorder: { reordered in
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                        viewModel.applyReorder(reordered)
+                    }
+                    Task { await viewModel.saveReorder() }
+                },
                 allowAdd: viewModel.isCurrentUser,
                 allowEdit: viewModel.isCurrentUser,
                 isCurrentUser: viewModel.isCurrentUser

@@ -18,7 +18,9 @@ final class GarageService {
 
     // MARK: - Cars (owned + dream)
 
-    /// Fetches all of the signed-in user's cars, most recent first.
+    /// Fetches all of the signed-in user's cars ordered by sort_order, then
+    /// created_at as a tiebreaker for rows that share the same sort_order
+    /// (e.g. before the first reorder-save normalises the values).
     /// Both categories come back together — split by `car.carType`.
     func fetchCars() async throws -> [GarageCar] {
         let userID = try await requireUserID()
@@ -26,9 +28,27 @@ final class GarageService {
             .from("cars")
             .select()
             .eq("owner_id", value: userID)
-            .order("created_at", ascending: false)
+            .order("sort_order", ascending: true)
+            .order("created_at", ascending: true)
             .execute()
             .value
+    }
+
+    /// Rewrites sort_order for every car in `orderedIDs` so that index 0 is
+    /// the daily driver. Called once when the user taps "Done" in reorder
+    /// mode — all individual swaps are local-only until then.
+    func updateSortOrder(orderedIDs: [UUID]) async throws {
+        struct SortUpdate: Encodable {
+            let id: UUID
+            let sort_order: Int
+        }
+        for (index, carID) in orderedIDs.enumerated() {
+            try await supabase
+                .from("cars")
+                .update(SortUpdate(id: carID, sort_order: index))
+                .eq("id", value: carID)
+                .execute()
+        }
     }
 
     @discardableResult
@@ -281,7 +301,8 @@ final class GarageService {
             .from("cars")
             .select()
             .eq("owner_id", value: ownerID)
-            .order("created_at", ascending: false)
+            .order("sort_order", ascending: true)
+            .order("created_at", ascending: true)
             .execute()
             .value
     }

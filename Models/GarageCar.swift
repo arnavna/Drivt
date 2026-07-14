@@ -15,7 +15,10 @@ enum CarCategory: String, Codable, Sendable {
 /// `notes` requires the additive `garage_spotting_migration.sql` column;
 /// it's declared Optional so decoding degrades gracefully to `nil` on
 /// projects that haven't run that migration yet.
-struct GarageCar: Codable, Identifiable, Sendable, Equatable {
+///
+/// `sortOrder` requires the `20260713010000_cars_sort_order` migration;
+/// it's decoded with a default of 0 so older rows still decode cleanly.
+struct GarageCar: Identifiable, Sendable, Equatable {
     let id: UUID
     let ownerID: UUID
     var carType: CarCategory
@@ -27,15 +30,7 @@ struct GarageCar: Codable, Identifiable, Sendable, Equatable {
     var notes: String?
     var imageURL: String?
     let createdAt: Date
-
-    enum CodingKeys: String, CodingKey {
-        case id
-        case ownerID   = "owner_id"
-        case carType   = "car_type"
-        case make, model, year, color, nickname, notes
-        case imageURL  = "image_url"
-        case createdAt = "created_at"
-    }
+    var sortOrder: Int
 
     /// "2019 Mazda MX-5" — falls back gracefully when year is unknown.
     var displayTitle: String {
@@ -64,5 +59,38 @@ struct GarageCar: Codable, Identifiable, Sendable, Equatable {
             ("gold", GAC.amber), ("bronze", GAC.amber), ("amber", GAC.amber),
         ]
         return keywordMap.first { name.contains($0.keyword) }?.color
+    }
+}
+
+// MARK: - Codable
+// Kept in an extension so Swift still synthesises the memberwise init
+// (used in previews and tests). The custom decoder adds graceful fallback
+// for sort_order, which may be absent on rows from before the migration.
+
+extension GarageCar: Codable {
+    enum CodingKeys: String, CodingKey {
+        case id
+        case ownerID   = "owner_id"
+        case carType   = "car_type"
+        case make, model, year, color, nickname, notes
+        case imageURL  = "image_url"
+        case createdAt = "created_at"
+        case sortOrder = "sort_order"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id        = try c.decode(UUID.self,         forKey: .id)
+        ownerID   = try c.decode(UUID.self,         forKey: .ownerID)
+        carType   = try c.decode(CarCategory.self,  forKey: .carType)
+        make      = try c.decode(String.self,       forKey: .make)
+        model     = try c.decode(String.self,       forKey: .model)
+        year      = try c.decodeIfPresent(Int.self,    forKey: .year)
+        color     = try c.decodeIfPresent(String.self, forKey: .color)
+        nickname  = try c.decodeIfPresent(String.self, forKey: .nickname)
+        notes     = try c.decodeIfPresent(String.self, forKey: .notes)
+        imageURL  = try c.decodeIfPresent(String.self, forKey: .imageURL)
+        createdAt = try c.decode(Date.self,         forKey: .createdAt)
+        sortOrder = (try? c.decodeIfPresent(Int.self,  forKey: .sortOrder)) ?? 0
     }
 }

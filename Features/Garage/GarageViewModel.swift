@@ -317,6 +317,31 @@ final class GarageViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Reorder
+
+    /// Applies the reordered owned-car array from the section's working copy
+    /// into the published `ownedCars`, making the new index-0 car the hero
+    /// immediately. Dream cars are untouched.
+    func applyReorder(_ reordered: [GarageCar]) {
+        ownedCars = reordered
+    }
+
+    /// Writes the current `ownedCars` order to Supabase as sort_order values.
+    /// On failure, re-fetches from the server to restore a consistent state.
+    func saveReorder() async {
+        let orderedIDs = ownedCars.map(\.id)
+        do {
+            try await garageService.updateSortOrder(orderedIDs: orderedIDs)
+            actionErrorMessage = nil
+        } catch {
+            actionErrorMessage = "Couldn't save order: \(error.localizedDescription)"
+            if let cars = try? await garageService.fetchCars() {
+                ownedCars = cars.filter { $0.carType == .owned }
+                dreamCars = cars.filter { $0.carType == .dream }
+            }
+        }
+    }
+
     /// Keeps the Garage stats row's friend count in sync when a friend is
     /// removed from the stats modal (which owns its own friends list), so the
     /// count doesn't stay stale until the next full `load()`.
