@@ -19,6 +19,11 @@ struct HomeView: View {
     @State private var showingRequests = false
     @State private var showSettings = false
     @State private var showInviteShareSheet = false
+    /// Kept in sync via `NotificationCenterView`'s `onUnreadCountChange` while
+    /// the sheet is open, so its dismissal can hand the exact final count
+    /// back to `HomeSocialViewModel` without an extra count query — see
+    /// `HomeSocialViewModel.syncAfterNotificationCenterClose`.
+    @State private var latestUnreadNotificationCount = 0
 
     var body: some View {
         ZStack {
@@ -87,8 +92,10 @@ struct HomeView: View {
             ProfilePreviewView(userID: userID)
         }
         .sheet(isPresented: $showingRequests) {
-            RequestsView()
-                .onDisappear { Task { await social.load() } }
+            NotificationCenterView(onUnreadCountChange: { latestUnreadNotificationCount = $0 })
+                .onDisappear {
+                    Task { await social.syncAfterNotificationCenterClose(unreadCount: latestUnreadNotificationCount) }
+                }
         }
         .sheet(isPresented: $showInviteShareSheet) {
             if let referrerID = auth.currentUserID {
@@ -120,11 +127,16 @@ struct HomeView: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundColor(AppColor.textMuted)
                     .overlay(alignment: .topTrailing) {
-                        if !social.incomingRequests.isEmpty {
-                            Circle()
-                                .fill(AppColor.brakeOrange)
-                                .frame(width: 8, height: 8)
-                                .offset(x: 4, y: -2)
+                        if social.unreadNotificationCount > 0 {
+                            Text(social.unreadNotificationCount > 9 ? "9+" : "\(social.unreadNotificationCount)")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 1)
+                                .frame(minWidth: 16, minHeight: 16)
+                                .background(AppColor.brakeOrange)
+                                .clipShape(Capsule())
+                                .offset(x: 8, y: -8)
                         }
                     }
             }

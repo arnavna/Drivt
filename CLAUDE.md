@@ -1,211 +1,107 @@
 # CarApp — Project Context
 
-A car-focused social app for iOS. Users log a garage of cars, spot cars in the wild
-during weekly challenges, add friends, and see a live activity feed.
+iOS car-social app. Garage of cars, weekly spotting challenges, friends, live activity feed.
 
 ## Stack
-- **iOS / SwiftUI**, Swift concurrency (async/await everywhere — no completion handlers).
-- **Supabase** backend: Postgres + Auth + Storage + Realtime.
-- Swift SDK: `supabase-swift`. Auth SDK: `GoogleSignIn-iOS`.
+- iOS/SwiftUI, Swift concurrency (async/await only — no completion handlers).
+- Supabase: Postgres + Auth + Storage + Realtime. SDK: `supabase-swift`.
+- Auth SDK: `GoogleSignIn-iOS`.
 
 ## Supabase
-- Shared client lives in `SupabaseClient.swift` as a global `supabase`.
-- Uses the **publishable** key (`sb_publishable_...`) — safe to ship. The **secret**
-  key must NEVER appear in the app. RLS is what protects data, not key secrecy.
-- Full database schema is in `schema.sql` (already applied to the project). Treat the
-  table/column names there as the source of truth; do not invent new ones.
+- Global client: `supabase` in `SupabaseClient.swift`.
+- Uses **publishable** key (`sb_publishable_...`) only. Secret key NEVER in app. RLS protects data, not key secrecy.
+- `schema.sql` = source of truth for table/column names. Do not invent new ones.
 
-## Auth (Google, native)
-- Native Google Sign In via `GoogleSignIn-iOS`, then
-  `supabase.auth.signInWithIdToken(credentials: OpenIDConnectCredentials(provider: .google, idToken:, accessToken:))`.
-- `GIDClientID` is set in Info.plist; the reversed client ID is a URL scheme.
-- Supabase Google provider has **Skip nonce checks** ON (required for the iOS SDK).
-- A DB trigger auto-creates a `profiles` row on first sign-in, pulling name from
-  Google metadata. Do not insert into `profiles` manually on signup.
+## Auth — Google (native)
+- `GoogleSignIn-iOS` → `supabase.auth.signInWithIdToken(credentials: OpenIDConnectCredentials(provider: .google, idToken:, accessToken:))`.
+- `GIDClientID` in Info.plist; reversed client ID = URL scheme.
+- Supabase Google provider: **Skip nonce checks ON** (required for iOS SDK).
+- DB trigger auto-creates `profiles` row on first sign-in. Never insert into `profiles` manually on signup.
 
-## Auth flow (routing + email/password)
-All auth lives in `AuthService` (owns `session`, published) + `Features/Auth/`.
-`AuthService` is created once in `StealthStartupApp` and injected into `RootView`.
-Sign In and Sign Up are two clearly separate screens (no shared "smart email"
-funnel, no account-linking side flow) — `WelcomeView` → `SignUpView` /
-`SignInView`, each with its own Google button. The one deep link handled in
-this app is the password-reset link (see below); everything else (signup
-confirmation) is still a 6-digit emailed code via `verifyOTP`.
+## Auth — routing & email/password
+- All logic in `AuthService` (owns `session`, published), created once in `StealthStartupApp`, injected into `RootView`. Views in `Features/Auth/`.
+- Sign In / Sign Up are separate screens, no shared funnel, each with own Google button: `WelcomeView` → `SignUpView` / `SignInView`.
+- Only deep link handled: password-reset. Signup confirmation = 6-digit OTP via `verifyOTP`.
 
-- **Routing state machine** is `RootView`, which branches on `AuthService`:
-  1. `session == nil` → `WelcomeView` (the auth `NavigationStack`: Create
-     Account / Sign In / Continue with Google).
-  2. session + `profile.username == nil` → `OnboardingView`; else `RootTabView`.
-  `ResetPasswordView` is *not* a branch of this — see below for why it's a
-  separate `fullScreenCover`.
-- **`isRecoveringPassword`** exists because a password-reset link establishes a
-  *real* session on exchange — which would otherwise route straight to Home
-  before the user actually sets a new password. Set by
-  `handlePasswordRecoveryLink` (before the exchange even starts), cleared by
-  `updatePassword` on success (or on a failed exchange).
-  - `RootView` does **not** branch directly on this flag the way the old
-    `isLinkingPassword` used to. It's presented via
-    `.fullScreenCover(isPresented: $showResetPassword)`, where
-    `showResetPassword` is local `@State` that an `.onChange(of:
-    auth.isRecoveringPassword)` flips to `true` — but never back to `false`
-    automatically. Two reasons: (1) the flag flips on *before* `session(from:)`
-    resolves, so a plain `if session == nil { WelcomeView } else if
-    isRecoveringPassword { ResetPasswordView }` branch would keep showing
-    WelcomeView during that gap (or forever, if the exchange fails) because
-    `session == nil` is checked first; a cover presents immediately regardless
-    of `session`. (2) `updatePassword` clears the flag the instant it succeeds,
-    which would yank the screen away before the user sees a confirmation —
-    `ResetPasswordView` dismisses itself (via `@Environment(\.dismiss)`) only
-    after the user acknowledges a success alert.
-- **Sign up**: `SignUpView` collects email + password + confirm password →
-  `signUp` → if confirmation required, push `EmailVerificationView` (6-digit
-  code, `verifyOTP type: .signup`). An unverified account never reaches Home.
-  - **The `.emailInUse` case**: when "Confirm email" is on, Supabase does
-    *not* error on `signUp` for an already-registered address — it silently
-    returns an obfuscated user with no identities and sends no email, to avoid
-    account enumeration. `AuthService.signUp` detects this
-    (`user.identities?.isEmpty ?? true`) and returns `.emailInUse` instead of
-    `.confirmationRequired`, so `SignUpView` can tell the user to sign in
-    instead of leaving them stuck on the OTP screen waiting for a code that's
-    never coming. (A real `.emailExists` thrown error — the non-obfuscated
-    case — is also handled, separately.)
-- **Sign in**: `SignInView` collects email + password → `signIn`. The Google
-  edge case: a Google-only account has no password, so a wrong-password
-  attempt here comes back as `.invalidCredentials`, identical to a genuine
-  typo. On that error, `SignInView` calls `authProviders(for:)` — if the email
-  resolves to a Google-only identity, it tells the user to use the Google
-  button instead of a generic "wrong password" message.
-- **Forgot password is link-based, not OTP** — this is the one place in the
-  app with real deep-link handling:
-  - `requestPasswordReset` calls `resetPasswordForEmail(email:redirectTo:)`
-    with `redirectTo` fixed to `apex://reset-password` (reusing the existing
-    `apex://` scheme registered for referral links — see `ReferralService`).
-    Supabase's "Reset Password" email template is a clickable link
-    (`{{ .ConfirmationURL }}`), unlike signup confirmation — leave that
-    template on its default, do NOT switch it to `{{ .Token }}`.
-  - `StealthStartupApp`'s `.onOpenURL` calls
-    `auth.handlePasswordRecoveryLink(url)` for every incoming URL, alongside
-    the existing Google callback and referral-link handling. It matches the
-    URL's scheme+host against `apex://reset-password` (the fixed `redirectTo`
-    above) — **not** by sniffing a `type=recovery` query param. Supabase's docs
-    only confirm that param on the server-side `/verify` link, not on what
-    actually lands back on our own `redirectTo`; relying on it silently no-op'd
-    this method with the deep link doing nothing visible. Since we chose
-    `redirectTo` ourselves, matching against it directly is the one signal
-    guaranteed to be there.
-  - This project's default auth flow type is **PKCE**, and in PKCE mode
-    `session(from:)` only ever emits a `.signedIn` `AuthChangeEvent` — never
-    `.passwordRecovery` (that event is implicit-flow only). So
-    `handlePasswordRecoveryLink` cannot rely on `authStateChanges` to detect a
-    recovery link either.
-  - `ResetPasswordView` (New Password + Confirm Password) is presented as soon
-    as the redirect is recognized, not once the exchange finishes — see the
-    `isRecoveringPassword` bullet above. It calls `updatePassword`.
-- **`updatePassword`**: only the actual password write decides success/failure;
-  the follow-up `refreshSessionUser()` (`GET /user`) is best-effort (`try?`) and
-  must never turn a successful write into a thrown error. On success it clears
-  `isRecoveringPassword`; the session from the recovery link is still valid at
-  that point, so once `ResetPasswordView` dismisses, `RootView` naturally shows
-  onboarding/tabs underneath rather than forcing a fresh sign-in.
-- **Supabase dashboard requirement** (not settable from code): the "Confirm
-  signup" email template must use `{{ .Token }}` (not `{{ .ConfirmationURL }}`)
-  so Supabase emails a numeric code instead of a link. The "Reset Password"
-  template is the opposite — leave it on `{{ .ConfirmationURL }}` (the
-  default), since the app now handles that one as a real link via
-  `apex://reset-password`. Also add `apex://reset-password` to the project's
-  Auth → URL Configuration → Redirect URLs allow-list, or `resetPasswordForEmail`'s
-  `redirectTo` will be rejected.
+**RootView routing:**
+1. `session == nil` → `WelcomeView`.
+2. session + `profile.username == nil` → `OnboardingView`; else `RootTabView`.
+3. `ResetPasswordView` NOT a branch — presented via `.fullScreenCover(isPresented: $showResetPassword)`. `showResetPassword` set true by `.onChange(of: auth.isRecoveringPassword)`; never auto-reset false (dismiss is user-ack'd, via `@Environment(\.dismiss)`).
+
+**`isRecoveringPassword` flag:**
+- Set by `handlePasswordRecoveryLink` before exchange starts. Cleared by `updatePassword` on success or failed exchange.
+- Do NOT branch `RootView` directly on this flag or replace with a simple if/else — the cover-based approach is required (flag flips before session resolves; `session==nil` check would race it).
+
+**Sign up** (`SignUpView` → `signUp` → `EmailVerificationView` OTP):
+- `.emailInUse`: Supabase returns obfuscated user + no email for existing addresses (anti-enumeration). Detected via `user.identities?.isEmpty ?? true`. Distinct from a real thrown `.emailExists`.
+
+**Sign in** (`SignInView` → `signIn`):
+- Google-only account + wrong password → `.invalidCredentials` (same as real typo). On this error, call `authProviders(for:)`; if Google-only, prompt Google button instead of generic error.
+
+**Forgot password** (link-based, not OTP — only real deep link in app):
+- `requestPasswordReset` → `resetPasswordForEmail(email:redirectTo:)`, `redirectTo` fixed to `apex://reset-password` (shares `apex://` scheme with `ReferralService`).
+- Supabase "Reset Password" template MUST stay `{{ .ConfirmationURL }}` — do not switch to `{{ .Token }}`.
+- `StealthStartupApp.onOpenURL` → `auth.handlePasswordRecoveryLink(url)` for every URL. Matches by scheme+host == `apex://reset-password`, NOT by `type=recovery` param (unreliable on client redirect).
+- Flow is **PKCE** — `session(from:)` only emits `.signedIn`, never `.passwordRecovery`. Do not rely on `authStateChanges` to detect recovery links.
+- `ResetPasswordView` presents immediately on link recognition (not after exchange completes), calls `updatePassword`.
+
+**`updatePassword`**: only password write determines success/fail. `refreshSessionUser()` is `try?` best-effort, must never fail the call. Clears `isRecoveringPassword` on success.
+
+**Supabase dashboard (manual, not code):**
+- "Confirm signup" template → `{{ .Token }}` (numeric code, not link).
+- "Reset Password" template → leave `{{ .ConfirmationURL }}` (default).
+- Add `apex://reset-password` to Auth → URL Configuration → Redirect URLs allow-list.
 
 ## Storage
-- Buckets: `avatars`, `car-images`, `spot-images` (all public read).
-- Upload path convention: `<userID>/<filename>`. RLS only lets a user write into
-  their own `<userID>/` folder — respect this or uploads will be rejected.
+- Buckets: `avatars`, `car-images`, `spot-images` — all public read.
+- Upload path: `<userID>/<filename>`. RLS restricts writes to own `<userID>/` folder.
 
-## Database tables (update after adding to database)
-- `profiles`     — one per user; `daily_driver_car_id`, `avatar_url`, `created_at` (join date)
-- `cars`         — garage + dream cars; `car_type` is 'owned' or 'dream'; `owner_id`
-- `car_spots`    — spot events; `spotter_id`, `challenge_id`; leaderboard = COUNT per user
-- `drives`       — logged drives; `driver_id`, `car_id`
-- `friendships`  — requests + friends in one; `requester_id`, `addressee_id`, `status`
-- `groups` / `group_members` — named subsets of friends
-- `challenges`   — the weekly challenge; one `is_active` at a time for MVP
-- `activities`   — unified feed; `type` in ('car_spotted','car_added','drive_logged'),
-                   with the matching `car_id` / `car_spot_id` / `drive_id` set
+## Database tables (keep current)
+- `profiles` — 1/user; `daily_driver_car_id`, `avatar_url`, `created_at`.
+- `cars` — garage + dream; `car_type` = 'owned'|'dream'; `owner_id`.
+- `car_spots` — spot events; `spotter_id`, `challenge_id`; leaderboard = COUNT/user.
+- `drives` — `driver_id`, `car_id`.
+- `friendships` — requests + friends, one table; `requester_id`, `addressee_id`, `status`.
+- `groups` / `group_members` — friend subsets.
+- `challenges` — weekly; one `is_active` at a time (MVP).
+- `activities` — public feed; `type` ∈ {`car_spotted`, `game_won`}; `car_spot_id`/`game_id`.
+- `notifications` — per-user inbox; `type` (11-value enum) + `metadata` JSONB.
+- `user_settings` — 1/user; all toggles.
+- `device_tokens` — APNs tokens for push.
+
+## Notifications & Settings Quick-Ref
+- **activities table**: Public feed ONLY (`car_spotted`, `game_won`). Legacy types dropped.
+- **notifications table**: Per-user inbox. Uses `type` (Postgres enum of 11 types) + `metadata` JSONB. New enum value = separate migration, committed before use.
+- **Routing**: All writes MUST go through `NotificationService.dispatch()`. Never insert directly. Per-type callers: `NotificationService.notifyX(...)`.
+- **Unwired type**: `friend_position_change` — no rank-tracking exists yet (see TODO in `NotificationService.swift`). Do not wire without designing the Postgres trigger first.
+- **user_settings table**: 1-to-1 with `profiles` (no auto-create trigger). Holds all toggles (`stats_private`, `activity_location_enabled`, `location_sharing_enabled`, and 3 notification categories). Reads use `.first ?? default`, never `.single()`. Writes use `.upsert(..., onConflict: "user_id")`.
+- **Joins**: settings read via nested join — `actor:profiles(..., settings:user_settings(activity_location_enabled))`. Flat `profiles(..., activity_location_enabled)` no longer works.
+- **Anti-Spam**: 24h dedup on `car_spot_id` for likes/comments (`NotificationService.recentDuplicateExists`). 10m lookback throttle for game invites (`GameService.recentlyInvited`). 500-recipient batch chunking for fan-outs (`NotificationService.dispatch`, `maxBatchSize`). All fail open (lookup error ≠ duplicate).
+- **Push (Inert)**: `device_tokens` table active via `PushTokenService`. `send-push` Edge Function scaffolded but awaiting Xcode capability, Apple `.p8` key, and Supabase webhook secrets config (`APNS_KEY`/`APNS_KEY_ID`/`APNS_TEAM_ID`/`APNS_BUNDLE_ID`/`APNS_ENVIRONMENT`/`PUSH_WEBHOOK_SECRET`).
 
 ## Conventions
-- Data access goes through a **service layer** (e.g. `AuthService`, `UserService`,
-  `GarageService`, `SocialService`), never raw `supabase.from(...)` calls in views.
-- Services are actors or classes with async methods that throw. Views call them via
-  `.task { }` and handle errors in the UI.
-- Model structs are `Codable` and match table columns exactly (snake_case columns →
-  use CodingKeys or a snake_case decoder).
-- RLS gotcha: a table with RLS enabled but no policy rejects everything. Any NEW table
-  needs its policies added in the same migration.
+- All DB access via service layer (`AuthService`, `UserService`, `GarageService`, `SocialService`, etc.) — never raw `supabase.from(...)` in views.
+- Services = actors/classes, async throws. Views call via `.task { }`, handle errors in UI.
+- Models: `Codable`, match columns exactly (snake_case → CodingKeys or snake_case decoder).
+- RLS: enabled table + no policy = rejects everything. New table → policies in same migration.
 
-## Image Optimization & Egress Guardrails
-**This project is on Supabase's Free Tier — Storage's `render/image` Image
-Transformation add-on (server-side, on-download resizing) is a Pro-tier
-feature and is NOT available here.** It doesn't hard-404 when called; it
-appears to silently serve the original, untransformed object back with a
-200, ignoring any width/height/quality params — so a `render/image` URL
-*looks* like it's working (the image loads) while doing nothing for egress.
-An earlier pass at this app's egress problem built a download-side
-`URL+SupabaseThumbnail.swift` helper around that endpoint; it's still in the
-codebase as an inert pass-through (kept only so the `resize:`/`quality:`
-parameters don't have to be ripped out of every call site), but it does not
-resize anything. **Do not resurrect that approach or add new download-side
-transform logic without first confirming in the Supabase dashboard that
-Image Transformation is enabled on this project's plan.**
+## Image Optimization & Egress (Free Tier — no server-side resize)
+- Storage `render/image` Image Transformation is Pro-tier only. On Free Tier it silently 200s with the *original* untransformed file — looks like it works, does nothing.
+- `URL+SupabaseThumbnail.swift` = inert pass-through (kept only so `resize:`/`quality:` params don't need ripping out). Do NOT resurrect download-side transforms without confirming Image Transformation is enabled on the dashboard.
+- **Only lever = upload-time size.** Every image upload path must downscale + recompress on-device before upload:
+  - Avatars: max 200×200px, JPEG q=0.7. → `UserService.uploadAvatar`.
+  - Car/spot photos: max 1200px longest edge, JPEG q=0.7. → `StorageService.upload` (`maxUploadDimension = 1200`), used by `CameraSpottingViewModel` + `GarageCarEditorView`.
+  - Any new upload path MUST go through one of these two, or add an equivalent downscale step (redraw via fresh `UIGraphicsImageRenderer`, not in-place resize — also strips EXIF/GPS). Never call `supabase.storage.from(...).upload(...)` with raw picker/camera `Data`.
+- `ImageProcessors.Resize` on `LazyImage` = client-only memory optimization, does NOT fix egress.
+- If upgraded to Pro / Image Transformation add-on purchased: restore `.supabaseThumbnail(...)` to transform-building form (signature/call sites unchanged, designed for this).
 
-The only lever that actually controls egress on this tier is **upload-time
-size**: an object's bytes on disk in Storage are exactly the bytes served on
-every download, at every size it's ever displayed, forever — there is no
-per-request resizing step to fall back on. So every image-producing upload
-path must downscale and recompress **on-device, before the bytes leave the
-phone**:
+## Build & Compilation Restrictions
+- DO NOT run `xcodebuild` or attempt to compile. No Xcode environment access.
+- Edit Swift files, UI layouts, config only.
+- On task completion: instruct user to build in Xcode to verify.
 
-- **Avatars/profile pictures**: downscale to fit within a **200×200px**
-  bounding box, re-encode as JPEG at **quality 0.7**. Implemented in
-  `UserService.uploadAvatar` — it decodes the caller's `Data`, resizes via a
-  private `resized(_:maxDimension:)` helper, and re-encodes before upload.
-  200px covers every `AvatarView` call site in the app (none render larger
-  than ~72pt) with headroom for 3x Retina.
-- **Car and spot photos**: downscale to fit within a **1200px** longest-edge
-  bounding box, re-encode as JPEG at **quality 0.7**. Implemented in
-  `StorageService.upload` (`maxUploadDimension = 1200`), shared by both the
-  camera-spotting flow (`CameraSpottingViewModel`) and the garage car editor
-  (`GarageCarEditorView`) — anything going through `StorageService.upload`
-  already gets this for free.
-- **Any new upload path must go through one of these two functions.** Don't
-  call `supabase.storage.from(...).upload(...)` directly with unprocessed
-  `PhotosPickerItem`/camera `Data` — that's exactly the bug that caused the
-  original egress spike (`UserService.uploadAvatar` uploaded raw picker
-  bytes, uncompressed, for every avatar). If a new upload doesn't fit either
-  existing function's shape (e.g. a new bucket, a non-square/non-1200-class
-  asset), add a new downscale step following the same pattern — redraw into
-  a fresh `UIGraphicsImageRenderer` bitmap rather than resizing in place,
-  which also strips EXIF/location metadata as a side effect — never skip
-  straight to `.upload(...)` with raw bytes.
-- **`ImageProcessors.Resize` on `LazyImage` call sites is still worth
-  keeping** — it caps decode/memory cost to the on-screen size — but it is
-  a client-side-only optimization and does nothing for egress on this tier.
-  Don't mistake its presence at a call site for evidence that egress is
-  handled; the fix has to be upstream, at upload time.
-- If this project is ever upgraded to Supabase Pro (or the Image
-  Transformation add-on is purchased separately), the download-side
-  `.supabaseThumbnail(...)` helper can be restored to its transform-building
-  form — its call sites and signature were deliberately left unchanged when
-  it was reverted to a pass-through, specifically so that re-enabling it
-  later doesn't require touching every screen again.
-
-  ## Build & Compilation Restrictions
-- DO NOT attempt to run `xcodebuild` or compile the iOS project. 
-- You do not have access to the Xcode build environment.
-- Focus entirely on editing Swift files, UI layouts, and configuration files.
-- If you complete a task, instruct the user to run the build in Xcode to verify.
-
-## Working agreement
-- Before editing, read the relevant files, report findings + a short plan, and wait for my OK.
+## Working Agreement
+- Before editing: read relevant files, report findings + short plan, wait for OK.
 - Implement ONE step at a time; stop after each for review. No multi-file dumps.
-- Any new table ships with its RLS policies in the same migration.
-- When asked to build in one person's area, do not generate files from another's.
+- New table → RLS policies in same migration.
+- Building in one person's area → do not touch/generate files in another's.
