@@ -19,3 +19,6 @@ buildServer.json
 # Xcode build and archive outputs
 StealthStartup/build/
 DerivedData/
+
+# macOS Finder metadata
+.DS_Store

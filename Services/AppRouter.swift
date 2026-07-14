@@ -14,6 +14,12 @@ final class AppRouter: ObservableObject {
 
     @Published var selectedTab: Tab = .home
 
+    /// Mirrored from `HomeSocialViewModel.unreadNotificationCount` (the
+    /// actual fetcher) so the Home tab badge in `RootTabView` — which sits
+    /// above `HomeView` and has no access to its private `@StateObject` —
+    /// can see the current count.
+    @Published var unreadNotificationCount: Int = 0
+
     /// Set alongside `selectedTab` when deep-linking into a specific game.
     /// The Games tab observes this, pushes it onto its own `navigationPath`,
     /// and clears it back to nil once consumed.
