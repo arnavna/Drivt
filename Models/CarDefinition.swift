@@ -36,6 +36,15 @@ struct CarDefinition: Codable, Sendable, Equatable, Identifiable {
     /// `car_definitions_with_points` — not stored on `car_definitions`
     /// itself, so this is always current with the tier's live value.
     var basePoints: Int
+    /// Approximate top speed in mph, from the catalog CSV. Nullable — not
+    /// every row (e.g. a hand-seeded row the CSV import never touched) has
+    /// one.
+    var topSpeedMph: Int?
+    /// The model's real-world nameplate launch year, from the catalog CSV
+    /// — a display fact, distinct from `yearStart`/`yearEnd` above (which
+    /// are a broad AI-matching range, not a launch date). Nullable for the
+    /// same reason as `topSpeedMph`.
+    var productionStartYear: Int?
     /// Restricted at the database level (see the migration's check
     /// constraint) to a fixed vocabulary — jdm, muscle, exotic, etc.
     var tags: [String]
@@ -56,6 +65,8 @@ struct CarDefinition: Codable, Sendable, Equatable, Identifiable {
         case silhouetteType = "silhouette_type"
         case rarityTier = "rarity_tier"
         case basePoints = "base_points"
+        case topSpeedMph = "top_speed_mph"
+        case productionStartYear = "production_start_year"
         case tags, region
         case isActive = "is_active"
         case assetKey = "asset_key"

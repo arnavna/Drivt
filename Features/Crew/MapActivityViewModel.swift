@@ -18,6 +18,12 @@ struct MapActivityPin: Identifiable {
     let timeAgo: String
     let imageURL: String?
     let isCurrentUser: Bool
+    /// The spot's own caption, if the spotter wrote one — drives
+    /// `SpotStatsView`'s inline-vs-stacked layout in the callout card.
+    let note: String?
+    let rarityTier: RarityTier?
+    let productionStartYear: Int?
+    let topSpeedMph: Int?
 }
 
 // MARK: - Map item (data-driven clustering)
@@ -212,7 +218,11 @@ final class MapActivityViewModel: ObservableObject {
                     locationLabel: spot.locationLabel,
                     timeAgo: entry.createdAt.mapRelativeLabel(),
                     imageURL: spot.imageURL,
-                    isCurrentUser: isOwn
+                    isCurrentUser: isOwn,
+                    note: spot.note,
+                    rarityTier: spot.carDefinition?.rarityTier,
+                    productionStartYear: spot.carDefinition?.productionStartYear,
+                    topSpeedMph: spot.carDefinition?.topSpeedMph
                 )
             }
             errorMessage = nil

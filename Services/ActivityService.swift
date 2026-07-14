@@ -151,10 +151,13 @@ struct MapActivityEntry: Codable, Identifiable, Sendable {
         let longitude: Double?
         let locationLabel: String?
         let imageURL: String?
+        let note: String?
+        let carDefinition: SpotCarDefinitionSummary?
         enum CodingKeys: String, CodingKey {
-            case make, model, latitude, longitude
+            case make, model, latitude, longitude, note
             case locationLabel = "location_label"
             case imageURL      = "image_url"
+            case carDefinition = "car_definition"
         }
     }
 }
@@ -249,7 +252,7 @@ struct ActivityService {
                 id, actor_id, type, created_at,
                 actor:profiles(display_name, username, avatar_url, activity_location_enabled),
                 car:cars(id, make, model, year, color, nickname, image_url, car_type),
-                spot:car_spots(id, spotter_id, make, model, year, color, trim, image_url, location_label, note, spotted_at),
+                spot:car_spots(id, spotter_id, make, model, year, color, trim, image_url, location_label, note, spotted_at, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph)),
                 drive:drives(distance_miles),
                 modification:car_modifications(type, car:cars(id, make, model, year, color, nickname, image_url, car_type)),
                 game:games(id, participants:game_participants(user_id, status, profile:profiles!user_id(display_name, username, avatar_url)))
@@ -301,7 +304,7 @@ struct ActivityService {
             .select("""
                 id, actor_id, type, created_at,
                 actor:profiles(display_name, username, avatar_url, location_sharing_enabled),
-                spot:car_spots(make, model, latitude, longitude, location_label, image_url)
+                spot:car_spots(make, model, latitude, longitude, location_label, image_url, note, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph))
             """)
             .eq("type", value: ActivityType.carSpotted.rawValue)
             .in("actor_id", values: actorIDs)

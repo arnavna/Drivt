@@ -22,23 +22,24 @@ enum CarDefinitionMatchingExamples {
             CarDefinition(
                 id: UUID(), make: make, model: model, trim: trim, generationName: nil,
                 yearStart: yearStart, yearEnd: yearEnd, bodyStyle: bodyStyle,
-                rarityTier: rarityTier, basePoints: basePoints, tags: [], region: "US",
+                rarityTier: rarityTier, basePoints: basePoints,
+                topSpeedMph: nil, productionStartYear: nil, tags: [], region: "US",
                 isActive: true, assetKey: nil, fallbackAssetKey: nil,
                 createdAt: now, updatedAt: now
             )
         }
 
         return [
-            definition(make: "Honda", model: "Civic", yearStart: 1996, yearEnd: 2026, bodyStyle: "sedan", rarityTier: .daily, basePoints: 10),
-            definition(make: "Honda", model: "Civic", trim: "Type R", yearStart: 2017, yearEnd: 2026, bodyStyle: "hatchback", rarityTier: .rare, basePoints: 75),
-            definition(make: "BMW", model: "M3", yearStart: 1990, yearEnd: 2000, bodyStyle: "coupe", rarityTier: .rare, basePoints: 75),
-            definition(make: "BMW", model: "M3", yearStart: 2001, yearEnd: 2026, bodyStyle: "coupe", rarityTier: .rare, basePoints: 75),
+            definition(make: "Honda", model: "Civic", yearStart: 1996, yearEnd: 2026, bodyStyle: "sedan", rarityTier: .common, basePoints: 10),
+            definition(make: "Honda", model: "Civic", trim: "Type R", yearStart: 2017, yearEnd: 2026, bodyStyle: "hatchback", rarityTier: .enthusiast, basePoints: 75),
+            definition(make: "BMW", model: "M3", yearStart: 1990, yearEnd: 2000, bodyStyle: "coupe", rarityTier: .enthusiast, basePoints: 75),
+            definition(make: "BMW", model: "M3", yearStart: 2001, yearEnd: 2026, bodyStyle: "coupe", rarityTier: .enthusiast, basePoints: 75),
             definition(make: "BMW", model: "3 Series", yearStart: 1990, yearEnd: 2026, bodyStyle: "sedan", rarityTier: .uncommon, basePoints: 25),
             // A "3 Series" row with an M3 trim — exists only so the self-check
             // below can prove a user-typed (not AI-confirmed) trim never
             // matches into it.
-            definition(make: "BMW", model: "3 Series", trim: "M3", yearStart: 1990, yearEnd: 2026, bodyStyle: "sedan", rarityTier: .rare, basePoints: 75),
-            definition(make: "Generic", model: "Sedan", yearStart: 1990, yearEnd: 2026, bodyStyle: "sedan", rarityTier: .daily, basePoints: 10),
+            definition(make: "BMW", model: "3 Series", trim: "M3", yearStart: 1990, yearEnd: 2026, bodyStyle: "sedan", rarityTier: .enthusiast, basePoints: 75),
+            definition(make: "Generic", model: "Sedan", yearStart: 1990, yearEnd: 2026, bodyStyle: "sedan", rarityTier: .common, basePoints: 10),
         ]
     }
 
@@ -85,7 +86,7 @@ enum CarDefinitionMatchingExamples {
         )
         check("unknown make/model falls back to generic sedan", unknownSedan?.definition.make == "Generic")
         check("generic fallback quality is .bodyStyleOnly", unknownSedan?.quality == .bodyStyleOnly)
-        check("generic fallback is always .daily tier", unknownSedan?.definition.rarityTier == .daily)
+        check("generic fallback is always .common tier", unknownSedan?.definition.rarityTier == .common)
 
         // No make/model match AND no body style -> no match at all.
         let noMatch = CarDefinitionService.bestMatch(
@@ -130,18 +131,18 @@ enum CarDefinitionMatchingExamples {
         // --- Acceptance scenarios from the submit-flow wiring task ---
 
         // A 2008 Honda Civic sedan resolves to the base Civic (not Type R,
-        // which didn't exist until 2017) and scores daily-tier points.
+        // which didn't exist until 2017) and scores common-tier points.
         let civic2008 = CarDefinitionService.bestMatch(
             among: candidates, make: "Honda", model: "Civic", trim: nil,
             estimatedYearStart: 2008, estimatedYearEnd: 2008, bodyStyle: "sedan"
         )
         check("2008 Honda Civic resolves to the base Civic", civic2008?.definition.trim == nil)
-        check("2008 Honda Civic is daily tier", civic2008?.definition.rarityTier == .daily)
+        check("2008 Honda Civic is common tier", civic2008?.definition.rarityTier == .common)
         let civic2008Points = SpotScoringService.calculateSpotPoints(
             basePoints: civic2008?.definition.basePoints ?? -1,
             isFirstTime: true, isHighConfidenceExactModel: false, imageQualityScore: nil
         )
-        check("2008 Honda Civic scores daily (10) base points", civic2008Points.basePoints == 10)
+        check("2008 Honda Civic scores common (10) base points", civic2008Points.basePoints == 10)
 
         // A duplicate Civic spot (same car_definition, not the user's
         // first) still earns points, just without the first-time bonus.
@@ -162,29 +163,29 @@ enum CarDefinitionMatchingExamples {
             estimatedYearStart: 2015, estimatedYearEnd: 2019, bodyStyle: "sedan"
         )
         check("BMW 3 Series (AI's trim: none) does not resolve to the M3 trim row", threeSeriesAIVerified?.definition.trim == nil)
-        check("BMW 3 Series (AI's trim: none) is uncommon, not rare", threeSeriesAIVerified?.definition.rarityTier == .uncommon)
+        check("BMW 3 Series (AI's trim: none) is uncommon, not enthusiast", threeSeriesAIVerified?.definition.rarityTier == .uncommon)
         check(
             "BMW 3 Series does not receive M3-level (75) points",
             (threeSeriesAIVerified?.definition.basePoints ?? -1) != 75
         )
 
         // Rarity tiers require progressively higher confidence — a
-        // confidence that would pass for a daily car must not pass for a
+        // confidence that would pass for a common car must not pass for a
         // high-rarity one.
-        check("daily requires the lowest confidence", RarityTier.daily.requiredConfidence == 0.60)
-        check("unicorn requires the highest confidence", RarityTier.unicorn.requiredConfidence == 0.90)
+        check("common requires the lowest confidence", RarityTier.common.requiredConfidence == 0.60)
+        check("ultra_rare requires the highest confidence", RarityTier.ultraRare.requiredConfidence == 0.90)
         check(
             "rarity confidence bars strictly increase with rarity",
-            RarityTier.daily.requiredConfidence < RarityTier.uncommon.requiredConfidence
-                && RarityTier.uncommon.requiredConfidence < RarityTier.rare.requiredConfidence
-                && RarityTier.rare.requiredConfidence < RarityTier.iconic.requiredConfidence
-                && RarityTier.iconic.requiredConfidence < RarityTier.legendary.requiredConfidence
-                && RarityTier.legendary.requiredConfidence < RarityTier.unicorn.requiredConfidence
+            RarityTier.common.requiredConfidence < RarityTier.uncommon.requiredConfidence
+                && RarityTier.uncommon.requiredConfidence < RarityTier.enthusiast.requiredConfidence
+                && RarityTier.enthusiast.requiredConfidence < RarityTier.rare.requiredConfidence
+                && RarityTier.rare.requiredConfidence < RarityTier.veryRare.requiredConfidence
+                && RarityTier.veryRare.requiredConfidence < RarityTier.ultraRare.requiredConfidence
         )
         let midConfidence = 0.70
         check(
-            "a mid confidence clears daily/uncommon but not rare+",
-            midConfidence >= RarityTier.uncommon.requiredConfidence && midConfidence < RarityTier.rare.requiredConfidence
+            "a mid confidence clears common/uncommon but not enthusiast+",
+            midConfidence >= RarityTier.uncommon.requiredConfidence && midConfidence < RarityTier.enthusiast.requiredConfidence
         )
 
         // NOTE: "image cache hit avoids a second recognition call" isn't

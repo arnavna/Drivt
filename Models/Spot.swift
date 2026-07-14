@@ -52,6 +52,14 @@ struct Spot: Codable, Identifiable, Sendable, Equatable {
     var basePointsAwarded: Int?
     var bonusPointsAwarded: Int?
     var awardedPoints: Int?
+    /// Rarity/year/top-speed for this spot's matched catalog entry —
+    /// joined in by `car_definition_id` wherever a query asks for it (see
+    /// `ActivityService.fetchHomeFeed`/`GarageService.fetchSpots`). `nil`
+    /// whenever `carDefinitionID` is nil (unmatched spot) or a query
+    /// didn't request the join — see `SpotStatsView`, which treats both
+    /// cases identically (hides the stats block rather than showing
+    /// partial data).
+    var carDefinition: SpotCarDefinitionSummary?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -75,6 +83,7 @@ struct Spot: Codable, Identifiable, Sendable, Equatable {
         case basePointsAwarded = "base_points_awarded"
         case bonusPointsAwarded = "bonus_points_awarded"
         case awardedPoints = "awarded_points"
+        case carDefinition = "car_definition"
     }
 
     var displayTitle: String {
@@ -86,5 +95,21 @@ struct Spot: Codable, Identifiable, Sendable, Equatable {
 
     var displayLocation: String {
         locationLabel ?? "Unknown area"
+    }
+}
+
+/// The slice of a matched `CarDefinition` a spot's stats display needs —
+/// deliberately lighter than the full `CarDefinition` (no tags/asset keys/
+/// etc.), same pattern as `ActivityFeedEntry.CarSummary` elsewhere: a
+/// purpose-built join projection, not a reuse of the full model.
+struct SpotCarDefinitionSummary: Codable, Sendable, Equatable {
+    let rarityTier: RarityTier
+    let productionStartYear: Int?
+    let topSpeedMph: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case rarityTier = "rarity_tier"
+        case productionStartYear = "production_start_year"
+        case topSpeedMph = "top_speed_mph"
     }
 }

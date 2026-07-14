@@ -418,6 +418,12 @@ private struct ActivityCalloutCard: View {
                         .foregroundColor(AppColor.teal)
                     }
                 }
+                SpotStatsView(
+                    rarityTier: pin.rarityTier,
+                    productionStartYear: pin.productionStartYear,
+                    topSpeedMph: pin.topSpeedMph,
+                    layout: (pin.note?.isEmpty == false) ? .inline : .stacked
+                )
             }
             if let urlStr = pin.imageURL,
                let url = URL(string: urlStr)?.supabaseThumbnail(width: 62, height: 62) {

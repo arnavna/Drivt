@@ -38,6 +38,7 @@ struct ActivityCarSpotCard: View {
                     .onTapGesture { showFullPhoto = true }
                 noteText
             }
+            statsView
             footer
         }
         .padding(14)
@@ -190,6 +191,20 @@ struct ActivityCarSpotCard: View {
             .foregroundColor(spot.spot.note?.isEmpty == false ? AppColor.textMuted : AppColor.textFaint)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: - Stats
+
+    /// Inline (one line, shares the row with the caption above) when the
+    /// spotter wrote a note; stacked (own larger lines) when they didn't
+    /// — see `SpotStatsView`. Renders nothing at all for an unmatched spot.
+    private var statsView: some View {
+        SpotStatsView(
+            rarityTier: spot.spot.carDefinition?.rarityTier,
+            productionStartYear: spot.spot.carDefinition?.productionStartYear,
+            topSpeedMph: spot.spot.carDefinition?.topSpeedMph,
+            layout: (spot.spot.note?.isEmpty == false) ? .inline : .stacked
+        )
     }
 
     // MARK: - Footer

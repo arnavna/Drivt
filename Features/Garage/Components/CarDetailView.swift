@@ -115,6 +115,17 @@ struct CarDetailView: View {
                         }
                     }
 
+                    SpotStatsView(
+                        rarityTier: spot.carDefinition?.rarityTier,
+                        productionStartYear: spot.carDefinition?.productionStartYear,
+                        topSpeedMph: spot.carDefinition?.topSpeedMph,
+                        layout: (spot.note?.isEmpty == false) ? .inline : .stacked,
+                        labelColor: GAC.textFaint,
+                        valueColor: GAC.textMuted
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 20)
+
                     // Car info
                     sectionBlock(title: "Info") {
                         VStack(spacing: 0) {

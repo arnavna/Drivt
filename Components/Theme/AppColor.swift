@@ -36,4 +36,34 @@ enum AppColor {
     static let textMain  = Color(hex: 0xF7F2EA)
     static let textMuted = Color(hex: 0xA69A8D)
     static let textFaint = Color(hex: 0x6F665E)
+
+    // Rarity — a dedicated ramp for `RarityTier`, deliberately not reusing
+    // any color above: every existing accent already has a single fixed
+    // meaning per the usage rules at the top of this file (orange = primary
+    // action, teal = map, blue = garage, amber = urgency, green = success),
+    // and rarity is none of those. Ascends common -> ultra_rare from a
+    // neutral gray up through blue/violet/magenta to gold, the same shape
+    // most loot-rarity UIs use, so "common" reads as unremarkable and
+    // "ultra rare" reads as the top prize without touching the reserved
+    // green/orange.
+    static let rarityCommon    = Color(hex: 0x9C9488)
+    static let rarityUncommon  = Color(hex: 0x5AC8FA)
+    static let rarityEnthusiast = Color(hex: 0x6C7CFF)
+    static let rarityRare      = Color(hex: 0xC77DFF)
+    static let rarityVeryRare  = Color(hex: 0xE0529C)
+    static let rarityUltraRare = Color(hex: 0xFFD54A)
+}
+
+extension RarityTier {
+    /// The badge color for this tier — see the "Rarity" ramp in `AppColor`.
+    var badgeColor: Color {
+        switch self {
+        case .common:     return AppColor.rarityCommon
+        case .uncommon:   return AppColor.rarityUncommon
+        case .enthusiast: return AppColor.rarityEnthusiast
+        case .rare:       return AppColor.rarityRare
+        case .veryRare:   return AppColor.rarityVeryRare
+        case .ultraRare:  return AppColor.rarityUltraRare
+        }
+    }
 }

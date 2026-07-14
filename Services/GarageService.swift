@@ -184,7 +184,7 @@ final class GarageService {
         let userID = try await requireUserID()
         var query = supabase
             .from("car_spots")
-            .select()
+            .select("*, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph)")
             .eq("spotter_id", value: userID)
             .order("spotted_at", ascending: false)
         if let limit {
@@ -292,7 +292,7 @@ final class GarageService {
     func fetchSpots(spotterID: UUID, limit: Int? = nil) async throws -> [Spot] {
         var query = supabase
             .from("car_spots")
-            .select()
+            .select("*, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph)")
             .eq("spotter_id", value: spotterID)
             .order("spotted_at", ascending: false)
         if let limit {

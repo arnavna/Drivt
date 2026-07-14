@@ -19,7 +19,7 @@ struct CarDefinitionService {
         /// any candidate's year range (or no range was given).
         case makeModel
         /// No make/model match at all — fell back to a generic, always-
-        /// `.daily`-tier placeholder keyed only on body style.
+        /// `.common`-tier placeholder keyed only on body style.
         case bodyStyleOnly
     }
 
@@ -183,7 +183,7 @@ struct CarDefinitionService {
     /// 1. make + model + year-range-overlap + trim
     /// 2. make + model + year-range-overlap
     /// 3. make + model only (year range didn't overlap, or wasn't given)
-    /// 4. body style only, against the generic `.daily`-tier placeholder
+    /// 4. body style only, against the generic `.common`-tier placeholder
     ///    rows seeded for exactly this case — never a specific real car,
     ///    since guessing a specific model from body style alone would
     ///    risk awarding a real car's rarity tier to an unidentified one

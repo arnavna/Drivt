@@ -27,7 +27,8 @@ enum GameProgressExamples {
             countsForPoints: countsForPoints, carDefinitionID: carDefinitionID,
             aiMake: "Honda", aiModel: "Civic", aiEstimatedYearStart: 2019, aiEstimatedYearEnd: 2021,
             aiBodyStyle: "sedan", aiImageQualityScore: 0.9,
-            basePointsAwarded: awardedPoints, bonusPointsAwarded: 0, awardedPoints: awardedPoints
+            basePointsAwarded: awardedPoints, bonusPointsAwarded: 0, awardedPoints: awardedPoints,
+            carDefinition: nil
         )
     }
 
@@ -35,7 +36,8 @@ enum GameProgressExamples {
         CarDefinition(
             id: UUID(), make: make, model: model, trim: trim, generationName: nil,
             yearStart: 1990, yearEnd: 2026, bodyStyle: "sedan", rarityTier: rarityTier,
-            basePoints: 10, tags: [], region: "US", isActive: true,
+            basePoints: 10, topSpeedMph: nil, productionStartYear: nil,
+            tags: [], region: "US", isActive: true,
             assetKey: nil, fallbackAssetKey: nil, createdAt: now, updatedAt: now
         )
     }
@@ -79,7 +81,7 @@ enum GameProgressExamples {
 
         // --- Point race counts awarded_points; same spot counts toward multiple games ---
 
-        let civicDefinition = makeDefinition(make: "Honda", model: "Civic", rarityTier: .daily)
+        let civicDefinition = makeDefinition(make: "Honda", model: "Civic", rarityTier: .common)
         let pointSpot = makeSpot(awardedPoints: 42, carDefinitionID: civicDefinition.id)
         let mostPointsGame = makeGame(winCondition: .mostPointsByEndTime)
         let civicSpecificCarGame = makeGame(winCondition: .firstToSpecificCar, targetCarMake: "Honda", targetCarModel: "Civic")
@@ -106,9 +108,9 @@ enum GameProgressExamples {
         // --- first-to-specific-car matches make/model only, not trim ---
 
         let f150Game = makeGame(winCondition: .firstToSpecificCar, targetCarMake: "Ford", targetCarModel: "F-150")
-        let f150 = makeDefinition(make: "Ford", model: "F-150", rarityTier: .daily)
-        let f150WithTrim = makeDefinition(make: "Ford", model: "F-150", trim: "Raptor", rarityTier: .daily)
-        let unrelatedCar = makeDefinition(make: "Toyota", model: "Tacoma", rarityTier: .daily)
+        let f150 = makeDefinition(make: "Ford", model: "F-150", rarityTier: .common)
+        let f150WithTrim = makeDefinition(make: "Ford", model: "F-150", trim: "Raptor", rarityTier: .common)
+        let unrelatedCar = makeDefinition(make: "Toyota", model: "Tacoma", rarityTier: .common)
 
         check(
             "an exact make+model match qualifies for a specific-car game",
