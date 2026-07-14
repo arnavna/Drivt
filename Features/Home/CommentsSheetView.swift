@@ -191,69 +191,14 @@ struct CommentsSheetView: View {
     // MARK: - Composer
 
     private var composer: some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            HStack(alignment: .bottom, spacing: 10) {
-                TextField("Add a comment…", text: $viewModel.draftText, axis: .vertical)
-                    .font(.subheadline)
-                    .foregroundColor(AppColor.textMain)
-                    .lineLimit(1...4)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(AppColor.raised)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                    .focused($isComposerFocused)
-                    .onChange(of: viewModel.draftText) { _, newValue in
-                        // Hard lock at the cap — the field simply refuses
-                        // to grow past it rather than letting the user type
-                        // over the limit and only complaining afterward.
-                        if newValue.count > CommentService.maxBodyLength {
-                            viewModel.draftText = String(newValue.prefix(CommentService.maxBodyLength))
-                        }
-                    }
-
-                postButton
-            }
-
-            Text("\(viewModel.draftText.count)/\(CommentService.maxBodyLength)")
-                .font(.caption2.weight(.semibold))
-                .foregroundColor(counterColor)
+        CommentComposerBar(draftText: $viewModel.draftText, isPosting: viewModel.isPosting, isFocused: $isComposerFocused) {
+            Task { await viewModel.post() }
+            isComposerFocused = false
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
         .padding(.bottom, 12)
         .background(AppColor.surface)
-    }
-
-    private var canPost: Bool {
-        !viewModel.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private var counterColor: Color {
-        let count = viewModel.draftText.count
-        if count >= CommentService.maxBodyLength { return AppColor.brakeOrange }
-        if count >= 130 { return AppColor.amber }
-        return AppColor.textFaint
-    }
-
-    private var postButton: some View {
-        Button {
-            Task { await viewModel.post() }
-            isComposerFocused = false
-        } label: {
-            ZStack {
-                Circle().fill(canPost ? AppColor.brakeOrange : AppColor.raised)
-                if viewModel.isPosting {
-                    ProgressView().tint(.black)
-                } else {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(canPost ? .black : AppColor.textFaint)
-                }
-            }
-            .frame(width: 34, height: 34)
-        }
-        .buttonStyle(.plain)
-        .disabled(!canPost || viewModel.isPosting)
     }
 
     // MARK: - Drag-to-dismiss
@@ -315,9 +260,79 @@ struct CommentsSheetView: View {
     }
 }
 
+// MARK: - Shared composer
+
+/// Comment text field + post button, shared by `CommentsSheetView`'s modal
+/// composer and `InlineCommentsSection`'s embedded one — the two differ only
+/// in surrounding chrome (bottom sheet vs. inline card section), not in this
+/// control itself.
+struct CommentComposerBar: View {
+    @Binding var draftText: String
+    var isPosting: Bool
+    var isFocused: FocusState<Bool>.Binding
+    var onPost: () -> Void
+
+    private var canPost: Bool {
+        !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var counterColor: Color {
+        let count = draftText.count
+        if count >= CommentService.maxBodyLength { return AppColor.brakeOrange }
+        if count >= 130 { return AppColor.amber }
+        return AppColor.textFaint
+    }
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack(alignment: .bottom, spacing: 10) {
+                TextField("Add a comment…", text: $draftText, axis: .vertical)
+                    .font(.subheadline)
+                    .foregroundColor(AppColor.textMain)
+                    .lineLimit(1...4)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(AppColor.raised)
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .focused(isFocused)
+                    .onChange(of: draftText) { _, newValue in
+                        // Hard lock at the cap — the field simply refuses
+                        // to grow past it rather than letting the user type
+                        // over the limit and only complaining afterward.
+                        if newValue.count > CommentService.maxBodyLength {
+                            draftText = String(newValue.prefix(CommentService.maxBodyLength))
+                        }
+                    }
+
+                Button {
+                    onPost()
+                } label: {
+                    ZStack {
+                        Circle().fill(canPost ? AppColor.brakeOrange : AppColor.raised)
+                        if isPosting {
+                            ProgressView().tint(.black)
+                        } else {
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(canPost ? .black : AppColor.textFaint)
+                        }
+                    }
+                    .frame(width: 34, height: 34)
+                }
+                .buttonStyle(.plain)
+                .disabled(!canPost || isPosting)
+            }
+
+            Text("\(draftText.count)/\(CommentService.maxBodyLength)")
+                .font(.caption2.weight(.semibold))
+                .foregroundColor(counterColor)
+        }
+    }
+}
+
 // MARK: - Comment row
 
-private struct CommentRow: View {
+struct CommentRow: View {
     let comment: ActivityComment
     let isMine: Bool
     let onTapPerson: ((UUID) -> Void)?
@@ -359,6 +374,103 @@ private struct CommentRow: View {
                         .foregroundColor(AppColor.textFaint)
                 }
                 .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+// MARK: - Inline comments (non-modal)
+
+/// Embedded comment thread for `ActivityCarSpotCard`'s Detail Mode — same
+/// `CommentsViewModel`/`CommentRow`/`CommentComposerBar` as the modal
+/// `CommentsSheetView`, laid out inline in the parent's own scroll view
+/// instead of a separate bottom sheet (no scrim, no drag-to-dismiss, no
+/// fixed height, no `GeometryReader`-based sizing).
+struct InlineCommentsSection: View {
+    let activityID: UUID
+    var onTapPerson: ((UUID) -> Void)? = nil
+    var onCommentCountChange: ((Int) -> Void)? = nil
+
+    @StateObject private var viewModel: CommentsViewModel
+    @FocusState private var isComposerFocused: Bool
+    @State private var commentPendingDelete: ActivityComment?
+
+    init(activityID: UUID, onTapPerson: ((UUID) -> Void)? = nil, onCommentCountChange: ((Int) -> Void)? = nil) {
+        self.activityID = activityID
+        self.onTapPerson = onTapPerson
+        self.onCommentCountChange = onCommentCountChange
+        _viewModel = StateObject(wrappedValue: CommentsViewModel(activityID: activityID))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Comments")
+                .font(.subheadline.weight(.bold))
+                .foregroundColor(AppColor.textMain)
+
+            commentList
+
+            CommentComposerBar(draftText: $viewModel.draftText, isPosting: viewModel.isPosting, isFocused: $isComposerFocused) {
+                Task { await viewModel.post() }
+                isComposerFocused = false
+            }
+        }
+        .task { await viewModel.load() }
+        .onChange(of: viewModel.comments.count) { _, newCount in
+            onCommentCountChange?(newCount)
+        }
+        .alert("Error", isPresented: Binding(
+            get: { viewModel.errorMessage != nil },
+            set: { if !$0 { viewModel.errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { viewModel.errorMessage = nil }
+        } message: {
+            Text(viewModel.errorMessage ?? "")
+        }
+        .confirmationDialog(
+            "Delete this comment?",
+            isPresented: Binding(
+                get: { commentPendingDelete != nil },
+                set: { if !$0 { commentPendingDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                if let comment = commentPendingDelete {
+                    Task { await viewModel.delete(comment) }
+                }
+                commentPendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { commentPendingDelete = nil }
+        } message: {
+            Text("This can't be undone.")
+        }
+    }
+
+    @ViewBuilder
+    private var commentList: some View {
+        if viewModel.isLoading && viewModel.comments.isEmpty {
+            HStack {
+                Spacer()
+                ProgressView().tint(AppColor.textFaint)
+                Spacer()
+            }
+            .padding(.vertical, 16)
+        } else if viewModel.comments.isEmpty {
+            Text("No comments yet. Be the first to say something.")
+                .font(.subheadline)
+                .foregroundColor(AppColor.textFaint)
+                .padding(.vertical, 8)
+        } else {
+            VStack(alignment: .leading, spacing: 16) {
+                ForEach(viewModel.comments) { comment in
+                    CommentRow(
+                        comment: comment,
+                        isMine: viewModel.isMine(comment),
+                        onTapPerson: onTapPerson,
+                        onDelete: { commentPendingDelete = comment }
+                    )
+                }
             }
         }
     }

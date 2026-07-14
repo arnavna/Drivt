@@ -3,7 +3,8 @@ import SwiftUI
 private extension Profile {
     var initials: String {
         let name = displayName ?? username ?? ""
-        return String(name.prefix(1)).uppercased()
+        let letters = name.split(separator: " ").prefix(2).compactMap(\.first)
+        return letters.isEmpty ? "?" : String(letters).uppercased()
     }
     var label: String {
         displayName ?? username ?? "Unknown"

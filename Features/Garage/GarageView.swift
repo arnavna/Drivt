@@ -424,7 +424,10 @@ struct GarageView: View {
             SpottedCarsSection(
                 spots: viewModel.spots,
                 likeSummaries: viewModel.likeSummaries,
+                commentCounts: viewModel.commentCounts,
                 onToggleLike: { spot in Task { await viewModel.toggleLike(spot) } },
+                onCommentCountChange: { activityID, count in viewModel.setCommentCount(activityID: activityID, count: count) },
+                spotActivity: { spot in viewModel.spotActivity(for: spot) },
                 isCurrentUser: viewModel.isCurrentUser
             )
             .padding(.top, 16)
