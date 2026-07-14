@@ -104,7 +104,7 @@ final class CameraSpottingViewModel: ObservableObject {
         guard let aiResult else { return .manual }
         guard aiResult.verificationStatus == .verified else { return aiResult.verificationStatus }
 
-        let requiredConfidence = (matchedDefinition?.definition.rarityTier ?? .daily).requiredConfidence
+        let requiredConfidence = (matchedDefinition?.definition.rarityTier ?? .common).requiredConfidence
         return aiResult.confidence >= requiredConfidence ? .verified : .uncertain
     }
 
@@ -291,7 +291,7 @@ final class CameraSpottingViewModel: ObservableObject {
     /// retake-blocking conflict — rather than guessed at blind.
     private func logVerificationReasoning(for result: CarRecognitionResult) {
         #if DEBUG
-        let tier = matchedDefinition?.definition.rarityTier ?? .daily
+        let tier = matchedDefinition?.definition.rarityTier ?? .common
         debugLog(
             "verification: aiStatus=\(result.verificationStatus.rawValue) confidence=\(result.confidence)" +
             " matchedTier=\(tier.rawValue) requiredConfidence=\(tier.requiredConfidence)" +

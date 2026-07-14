@@ -29,7 +29,7 @@ enum CarDefinitionMatchingExamples {
         }
 
         return [
-            definition(make: "Honda", model: "Civic", yearStart: 1996, yearEnd: 2026, bodyStyle: "sedan", rarityTier: .daily, basePoints: 10),
+            definition(make: "Honda", model: "Civic", yearStart: 1996, yearEnd: 2026, bodyStyle: "sedan", rarityTier: .common, basePoints: 10),
             definition(make: "Honda", model: "Civic", trim: "Type R", yearStart: 2017, yearEnd: 2026, bodyStyle: "hatchback", rarityTier: .rare, basePoints: 75),
             definition(make: "BMW", model: "M3", yearStart: 1990, yearEnd: 2000, bodyStyle: "coupe", rarityTier: .rare, basePoints: 75),
             definition(make: "BMW", model: "M3", yearStart: 2001, yearEnd: 2026, bodyStyle: "coupe", rarityTier: .rare, basePoints: 75),
@@ -38,7 +38,7 @@ enum CarDefinitionMatchingExamples {
             // below can prove a user-typed (not AI-confirmed) trim never
             // matches into it.
             definition(make: "BMW", model: "3 Series", trim: "M3", yearStart: 1990, yearEnd: 2026, bodyStyle: "sedan", rarityTier: .rare, basePoints: 75),
-            definition(make: "Generic", model: "Sedan", yearStart: 1990, yearEnd: 2026, bodyStyle: "sedan", rarityTier: .daily, basePoints: 10),
+            definition(make: "Generic", model: "Sedan", yearStart: 1990, yearEnd: 2026, bodyStyle: "sedan", rarityTier: .common, basePoints: 10),
         ]
     }
 
@@ -85,7 +85,7 @@ enum CarDefinitionMatchingExamples {
         )
         check("unknown make/model falls back to generic sedan", unknownSedan?.definition.make == "Generic")
         check("generic fallback quality is .bodyStyleOnly", unknownSedan?.quality == .bodyStyleOnly)
-        check("generic fallback is always .daily tier", unknownSedan?.definition.rarityTier == .daily)
+        check("generic fallback is always .daily tier", unknownSedan?.definition.rarityTier == .common)
 
         // No make/model match AND no body style -> no match at all.
         let noMatch = CarDefinitionService.bestMatch(
@@ -136,7 +136,7 @@ enum CarDefinitionMatchingExamples {
             estimatedYearStart: 2008, estimatedYearEnd: 2008, bodyStyle: "sedan"
         )
         check("2008 Honda Civic resolves to the base Civic", civic2008?.definition.trim == nil)
-        check("2008 Honda Civic is daily tier", civic2008?.definition.rarityTier == .daily)
+        check("2008 Honda Civic is daily tier", civic2008?.definition.rarityTier == .common)
         let civic2008Points = SpotScoringService.calculateSpotPoints(
             basePoints: civic2008?.definition.basePoints ?? -1,
             isFirstTime: true, isHighConfidenceExactModel: false, imageQualityScore: nil
@@ -171,11 +171,11 @@ enum CarDefinitionMatchingExamples {
         // Rarity tiers require progressively higher confidence — a
         // confidence that would pass for a daily car must not pass for a
         // high-rarity one.
-        check("daily requires the lowest confidence", RarityTier.daily.requiredConfidence == 0.60)
+        check("daily requires the lowest confidence", RarityTier.common.requiredConfidence == 0.60)
         check("unicorn requires the highest confidence", RarityTier.unicorn.requiredConfidence == 0.90)
         check(
             "rarity confidence bars strictly increase with rarity",
-            RarityTier.daily.requiredConfidence < RarityTier.uncommon.requiredConfidence
+            RarityTier.common.requiredConfidence < RarityTier.uncommon.requiredConfidence
                 && RarityTier.uncommon.requiredConfidence < RarityTier.rare.requiredConfidence
                 && RarityTier.rare.requiredConfidence < RarityTier.iconic.requiredConfidence
                 && RarityTier.iconic.requiredConfidence < RarityTier.legendary.requiredConfidence

@@ -9,7 +9,6 @@ import Combine
 /// app release.
 enum RarityTier: String, Codable, Sendable, CaseIterable, Equatable {
     case common
-    case daily
     case uncommon
     case rare
     case iconic
@@ -28,7 +27,6 @@ enum RarityTier: String, Codable, Sendable, CaseIterable, Equatable {
     var requiredConfidence: Double {
         switch self {
         case .common:    return 0.55
-        case .daily:     return 0.60
         case .uncommon:  return 0.65
         case .rare:      return 0.75
         case .iconic:    return 0.80
