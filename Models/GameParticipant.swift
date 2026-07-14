@@ -72,16 +72,14 @@ struct GameInvite: Decodable, Identifiable, Sendable {
         let title: String
         let winCondition: GameWinCondition
         let endsAt: Date?
-        let targetCarMake: String?
-        let targetCarModel: String?
+        let targetRarityTier: RarityTier?
         let group: GroupSummary?
 
         enum CodingKeys: String, CodingKey {
             case title, group
             case winCondition = "win_condition"
             case endsAt = "ends_at"
-            case targetCarMake = "target_car_make"
-            case targetCarModel = "target_car_model"
+            case targetRarityTier = "target_rarity_tier"
         }
 
         /// Mirrors `Game.winConditionTargetLabel` — kept as its own small
@@ -91,8 +89,8 @@ struct GameInvite: Decodable, Identifiable, Sendable {
             switch winCondition {
             case .mostPointsByEndTime:
                 return "Ends " + (endsAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "—")
-            case .firstToSpecificCar:
-                return "First to spot a \(targetCarMake ?? "") \(targetCarModel ?? "")"
+            case .firstToSpecificRarity:
+                return "First to spot: \(targetRarityTier?.displayName ?? "—")"
             }
         }
     }

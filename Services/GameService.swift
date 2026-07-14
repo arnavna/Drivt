@@ -55,8 +55,7 @@ struct GameService {
         title: String,
         winCondition: GameWinCondition,
         durationDays: Int? = nil,
-        targetCarMake: String? = nil,
-        targetCarModel: String? = nil,
+        targetRarityTier: RarityTier? = nil,
         groupID: UUID? = nil
     ) async throws -> Game {
         let userID = try await requireUserID()
@@ -86,15 +85,14 @@ struct GameService {
             let game_type: String
             let win_condition: String
             let ends_at: Date?
-            let target_car_make: String?
-            let target_car_model: String?
+            let target_rarity_tier: String?
         }
 
         let payload = NewGame(
             creator_id: userID, group_id: groupID, title: title,
             game_type: GameType.spotRace.rawValue, win_condition: winCondition.rawValue,
             ends_at: endsAt,
-            target_car_make: targetCarMake, target_car_model: targetCarModel
+            target_rarity_tier: targetRarityTier?.rawValue
         )
 
         let game: Game = try await supabase
@@ -169,7 +167,7 @@ struct GameService {
             .from("game_participants")
             .select("""
                 id, game_id, created_at,
-                game:games(title, win_condition, ends_at, target_car_make, target_car_model, group:groups(name)),
+                game:games(title, win_condition, ends_at, target_rarity_tier, group:groups(name)),
                 inviter:profiles!invited_by(display_name, username)
             """)
             .eq("user_id", value: userID)

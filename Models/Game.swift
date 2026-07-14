@@ -9,27 +9,31 @@ enum GameType: String, Codable, Sendable, Equatable {
 
 /// How a `Game` is won. Each case requires its own configuration on the
 /// `games` row (enforced by a check constraint per case in the migration)
-/// — see `Game.targetCarMake`+`targetCarModel`/`endsAt`.
+/// — see `Game.targetRarityTier`/`endsAt`.
 ///
-/// `first_to_points`/`first_to_rarity` were removed from the selectable
-/// set — see `games_win_condition_check` in the games migration. The
-/// underlying `target_points`/`target_rarity_tier` columns are left in
-/// place (unused, harmless) rather than dropped.
+/// `first_to_specific_car` (targeting `targetCarMake`/`targetCarModel`) was
+/// replaced by `first_to_rarity` — product decision: target a rarity tier,
+/// not one specific model, since "first to spot a specific car" often just
+/// never completed at all (see `GameProgressService.qualifies`'s old
+/// exact-match requirement). `first_to_points` was never shipped either —
+/// see `games_win_condition_check` in the games migration. The now-unused
+/// `target_points`/`target_car_make`/`target_car_model` columns are left in
+/// place (unused, harmless) rather than dropped, same as before.
 enum GameWinCondition: String, Codable, Sendable, CaseIterable, Equatable {
-    case mostPointsByEndTime = "most_points_by_end_time"
-    case firstToSpecificCar  = "first_to_specific_car"
+    case mostPointsByEndTime  = "most_points_by_end_time"
+    case firstToSpecificRarity = "first_to_rarity"
 
     var displayName: String {
         switch self {
-        case .mostPointsByEndTime: return "Most points by end time"
-        case .firstToSpecificCar:  return "First to spot a specific car"
+        case .mostPointsByEndTime:   return "Most points by end time"
+        case .firstToSpecificRarity: return "First to spot a specific rarity"
         }
     }
 
     var shortDescription: String {
         switch self {
-        case .mostPointsByEndTime: return "Highest score when time runs out wins."
-        case .firstToSpecificCar:  return "First verified spot of the target car wins."
+        case .mostPointsByEndTime:   return "Highest score when time runs out wins."
+        case .firstToSpecificRarity: return "First verified spot at the target rarity wins."
         }
     }
 }
@@ -99,8 +103,8 @@ struct Game: Codable, Identifiable, Sendable, Equatable {
         switch winCondition {
         case .mostPointsByEndTime:
             return "Ends " + (endsAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "—")
-        case .firstToSpecificCar:
-            return "First to spot a \(targetCarMake ?? "") \(targetCarModel ?? "")"
+        case .firstToSpecificRarity:
+            return "First to spot: \(targetRarityTier?.displayName ?? "—")"
         }
     }
 

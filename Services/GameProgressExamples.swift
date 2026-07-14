@@ -45,16 +45,14 @@ enum GameProgressExamples {
     private static func makeGame(
         winCondition: GameWinCondition,
         targetPoints: Int? = nil,
-        targetRarityTier: RarityTier? = nil,
-        targetCarMake: String? = nil,
-        targetCarModel: String? = nil
+        targetRarityTier: RarityTier? = nil
     ) -> Game {
         Game(
             id: UUID(), creatorID: UUID(), groupID: nil, title: "Spot Race",
             gameType: .spotRace, winCondition: winCondition, status: .active, visibility: .private,
             startsAt: now, endsAt: winCondition == .mostPointsByEndTime ? now.addingTimeInterval(86400) : nil,
             targetPoints: targetPoints, targetRarityTier: targetRarityTier,
-            targetCarMake: targetCarMake, targetCarModel: targetCarModel,
+            targetCarMake: nil, targetCarModel: nil,
             winnerUserID: nil, completedAt: nil, createdAt: now, updatedAt: now
         )
     }
@@ -84,15 +82,15 @@ enum GameProgressExamples {
         let civicDefinition = makeDefinition(make: "Honda", model: "Civic", rarityTier: .common)
         let pointSpot = makeSpot(awardedPoints: 42, carDefinitionID: civicDefinition.id)
         let mostPointsGame = makeGame(winCondition: .mostPointsByEndTime)
-        let civicSpecificCarGame = makeGame(winCondition: .firstToSpecificCar, targetCarMake: "Honda", targetCarModel: "Civic")
+        let commonRarityGame = makeGame(winCondition: .firstToSpecificRarity, targetRarityTier: .common)
 
         check(
             "a verified spot qualifies for a most-points-by-end-time game",
             GameProgressService.qualifies(spot: pointSpot, matchedDefinition: civicDefinition, for: mostPointsGame)
         )
         check(
-            "the SAME spot also qualifies for a different active game (specific-car) it's also in",
-            GameProgressService.qualifies(spot: pointSpot, matchedDefinition: civicDefinition, for: civicSpecificCarGame)
+            "the SAME spot also qualifies for a different active game (specific-rarity) it's also in",
+            GameProgressService.qualifies(spot: pointSpot, matchedDefinition: civicDefinition, for: commonRarityGame)
         )
         // Points-based qualification never looks at the spot's own points
         // value (that's just what gets recorded, always spot.awardedPoints
@@ -105,24 +103,28 @@ enum GameProgressExamples {
             !GameProgressService.isSpotEligibleForGames(unverifiedSpot)
         )
 
-        // --- first-to-specific-car matches make/model only, not trim ---
+        // --- first-to-specific-rarity matches the rarity tier only, regardless of make/model ---
 
-        let f150Game = makeGame(winCondition: .firstToSpecificCar, targetCarMake: "Ford", targetCarModel: "F-150")
-        let f150 = makeDefinition(make: "Ford", model: "F-150", rarityTier: .common)
-        let f150WithTrim = makeDefinition(make: "Ford", model: "F-150", trim: "Raptor", rarityTier: .common)
-        let unrelatedCar = makeDefinition(make: "Toyota", model: "Tacoma", rarityTier: .common)
+        let rareGame = makeGame(winCondition: .firstToSpecificRarity, targetRarityTier: .rare)
+        let rareF150 = makeDefinition(make: "Ford", model: "F-150", rarityTier: .rare)
+        let rareTacoma = makeDefinition(make: "Toyota", model: "Tacoma", rarityTier: .rare)
+        let commonCivic = makeDefinition(make: "Honda", model: "Civic", rarityTier: .common)
 
         check(
-            "an exact make+model match qualifies for a specific-car game",
-            GameProgressService.qualifies(spot: makeSpot(carDefinitionID: f150.id), matchedDefinition: f150, for: f150Game)
+            "a car at the target rarity qualifies for a specific-rarity game",
+            GameProgressService.qualifies(spot: makeSpot(carDefinitionID: rareF150.id), matchedDefinition: rareF150, for: rareGame)
         )
         check(
-            "make+model still matches even when the definition has a trim (trim is ignored)",
-            GameProgressService.qualifies(spot: makeSpot(carDefinitionID: f150WithTrim.id), matchedDefinition: f150WithTrim, for: f150Game)
+            "a completely different make/model at the SAME target rarity also qualifies",
+            GameProgressService.qualifies(spot: makeSpot(carDefinitionID: rareTacoma.id), matchedDefinition: rareTacoma, for: rareGame)
         )
         check(
-            "a different make/model does not qualify for a specific-car game",
-            !GameProgressService.qualifies(spot: makeSpot(carDefinitionID: unrelatedCar.id), matchedDefinition: unrelatedCar, for: f150Game)
+            "a car at a different rarity does not qualify for a specific-rarity game",
+            !GameProgressService.qualifies(spot: makeSpot(carDefinitionID: commonCivic.id), matchedDefinition: commonCivic, for: rareGame)
+        )
+        check(
+            "no catalog match at all never qualifies for a specific-rarity game",
+            !GameProgressService.qualifies(spot: makeSpot(), matchedDefinition: nil, for: rareGame)
         )
 
         // --- Late-joining player starts at joined_at, not game starts_at ---

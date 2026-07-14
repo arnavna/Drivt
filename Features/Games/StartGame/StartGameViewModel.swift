@@ -10,8 +10,7 @@ final class StartGameViewModel: ObservableObject {
 
     @Published var winCondition: GameWinCondition = .mostPointsByEndTime
     @Published var durationDays = 3
-    @Published var targetCarMake: String?
-    @Published var targetCarModel: String?
+    @Published var targetRarityTier: RarityTier?
 
     /// Accepted friends — used only as the picker inside the "Invite
     /// Friends & Create Group" flow (`CreateGroupView`), not for a direct
@@ -22,8 +21,6 @@ final class StartGameViewModel: ObservableObject {
     @Published private(set) var groups: [PlayerGroup] = []
     @Published var selectedGroupID: UUID?
 
-    @Published private(set) var availableCarOptions: [(make: String, model: String)] = []
-
     @Published var isLoadingOptions = false
     @Published var isCreating = false
     @Published var errorMessage: String?
@@ -31,22 +28,16 @@ final class StartGameViewModel: ObservableObject {
     private let gameService = GameService()
     private let friendService = FriendService()
     private let groupService = GroupService()
-    private let carDefinitionService = CarDefinitionService()
 
     var configIsValid: Bool {
         switch winCondition {
-        case .mostPointsByEndTime: return true
-        case .firstToSpecificCar:  return targetCarMake != nil && targetCarModel != nil
+        case .mostPointsByEndTime:   return true
+        case .firstToSpecificRarity: return targetRarityTier != nil
         }
     }
 
     var canCreate: Bool {
         configIsValid && selectedGroupID != nil
-    }
-
-    var targetCarLabel: String? {
-        guard let targetCarMake, let targetCarModel else { return nil }
-        return "\(targetCarMake) \(targetCarModel)"
     }
 
     func loadOptions() async {
@@ -67,8 +58,6 @@ final class StartGameViewModel: ObservableObject {
         }
         let recencyByGroupID = (try? await gameService.fetchMostRecentGameDates(forGroupIDs: allGroups.map(\.id))) ?? [:]
         groups = Self.topRecentGroups(allGroups, recencyByGroupID: recencyByGroupID)
-
-        availableCarOptions = (try? await carDefinitionService.fetchDistinctMakeModels()) ?? []
     }
 
     /// Sorts by most-recent game usage (falling back to the group's own
@@ -116,8 +105,7 @@ final class StartGameViewModel: ObservableObject {
                 title: title,
                 winCondition: winCondition,
                 durationDays: winCondition == .mostPointsByEndTime ? durationDays : nil,
-                targetCarMake: winCondition == .firstToSpecificCar ? targetCarMake : nil,
-                targetCarModel: winCondition == .firstToSpecificCar ? targetCarModel : nil,
+                targetRarityTier: winCondition == .firstToSpecificRarity ? targetRarityTier : nil,
                 groupID: selectedGroupID
             )
         } catch {

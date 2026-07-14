@@ -13,7 +13,6 @@ struct StartGameFlowView: View {
 
     @StateObject private var viewModel = StartGameViewModel()
     @Environment(\.dismiss) private var dismiss
-    @State private var isShowingCarPicker = false
     @State private var isShowingCreateGroup = false
 
     var body: some View {
@@ -39,16 +38,6 @@ struct StartGameFlowView: View {
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .bottom) {
                 createButton
-            }
-            .sheet(isPresented: $isShowingCarPicker) {
-                SpecificCarPickerView(
-                    options: viewModel.availableCarOptions,
-                    selectedMake: viewModel.targetCarMake,
-                    selectedModel: viewModel.targetCarModel
-                ) { make, model in
-                    viewModel.targetCarMake = make
-                    viewModel.targetCarModel = model
-                }
             }
             .sheet(isPresented: $isShowingCreateGroup) {
                 CreateGroupView(friends: viewModel.friends) { name, friendIDs in
@@ -150,31 +139,39 @@ struct StartGameFlowView: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 30)
 
-        case .firstToSpecificCar:
+        case .firstToSpecificRarity:
             VStack(alignment: .leading, spacing: 10) {
-                sectionLabel("Target Car")
-                Button {
-                    isShowingCarPicker = true
-                } label: {
-                    HStack {
-                        Text(viewModel.targetCarLabel ?? "Choose a car")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(viewModel.targetCarLabel == nil ? GC.textOnDark(0.4) : GC.textMain)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundColor(GC.textOnDark(0.4))
+                sectionLabel("Target Rarity")
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                    ForEach(RarityTier.allCases, id: \.self) { tier in
+                        rarityPill(tier)
                     }
-                    .padding(16)
-                    .background(GC.overlay(0.035))
-                    .cornerRadius(16)
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(GC.overlay(0.07), lineWidth: 1))
                 }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 30)
         }
+    }
+
+    private func rarityPill(_ tier: RarityTier) -> some View {
+        let isSelected = viewModel.targetRarityTier == tier
+        return Button {
+            viewModel.targetRarityTier = tier
+        } label: {
+            Text(tier.displayName)
+                .font(.system(size: 13, weight: isSelected ? .heavy : .bold))
+                .multilineTextAlignment(.center)
+                .foregroundColor(isSelected ? Color(hex: "1A0C08") : GC.textOnDark(0.6))
+                .frame(maxWidth: .infinity)
+                .frame(height: 50)
+                .background(isSelected ? tier.badgeColor : GC.overlay(0.05))
+                .cornerRadius(14)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(isSelected ? Color.clear : GC.overlay(0.08), lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
     }
 
     private func durationPill(_ days: Int) -> some View {

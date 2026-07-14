@@ -51,9 +51,9 @@ struct GameProgressService {
         guard !activeGames.isEmpty else { return }
 
         // Resolve the spot's matched catalog entry once — needed for the
-        // specific-car win condition. `nil` here means the spot can still
-        // qualify for most-points-by-end-time, just never for
-        // specific-car (there's nothing to compare).
+        // specific-rarity win condition. `nil` here means the spot can
+        // still qualify for most-points-by-end-time, just never for
+        // specific-rarity (there's no rarity to compare).
         var matchedDefinition: CarDefinition?
         if let definitionID = spot.carDefinitionID {
             matchedDefinition = try? await carDefinitionService.fetchDefinition(id: definitionID)
@@ -104,13 +104,11 @@ struct GameProgressService {
         case .mostPointsByEndTime:
             // Any verified, point-counting spot contributes.
             return true
-        case .firstToSpecificCar:
-            guard let targetMake = game.targetCarMake, let targetModel = game.targetCarModel,
-                  let definition = matchedDefinition else {
+        case .firstToSpecificRarity:
+            guard let targetRarityTier = game.targetRarityTier, let definition = matchedDefinition else {
                 return false
             }
-            return normalize(definition.make) == normalize(targetMake)
-                && normalize(definition.model) == normalize(targetModel)
+            return definition.rarityTier == targetRarityTier
         }
     }
 
@@ -135,7 +133,7 @@ struct GameProgressService {
         switch game.winCondition {
         case .mostPointsByEndTime:
             return // time-based only — see completeIfTimeExpired
-        case .firstToSpecificCar:
+        case .firstToSpecificRarity:
             // "First participant to submit a verified qualifying spot" —
             // reaching this point (an entry was just recorded) means it
             // just happened.
@@ -202,9 +200,5 @@ struct GameProgressService {
         }
 
         return updated.first ?? game
-    }
-
-    private static func normalize(_ text: String) -> String {
-        text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
