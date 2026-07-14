@@ -60,12 +60,33 @@ struct ActivityCarSpotCard: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             captionRow
-            HStack(alignment: .top, spacing: 12) {
-                thumbnail
-                    .onTapGesture { showFullPhoto = true }
-                noteText
+            if hasCaption {
+                HStack(alignment: .top, spacing: 12) {
+                    thumbnail
+                        .onTapGesture { showFullPhoto = true }
+                    noteText
+                }
+                statsView
+            } else if hasStats {
+                // No caption competing for the row's second column — stats
+                // take that spot instead of the "No notes added" filler,
+                // sized up and vertically centered against the thumbnail
+                // rather than left as a separate full-width block below it.
+                HStack(alignment: .center, spacing: 12) {
+                    thumbnail
+                        .onTapGesture { showFullPhoto = true }
+                    sideBySideStatsView
+                }
+            } else {
+                // Neither a caption nor a catalog match — fall back to the
+                // plain placeholder rather than leaving an empty gap next
+                // to the thumbnail.
+                HStack(alignment: .top, spacing: 12) {
+                    thumbnail
+                        .onTapGesture { showFullPhoto = true }
+                    noteText
+                }
             }
-            statsView
             footer
         }
     }
@@ -261,15 +282,44 @@ struct ActivityCarSpotCard: View {
 
     // MARK: - Stats
 
+    private var hasCaption: Bool { spot.spot.note?.isEmpty == false }
+
+    /// Mirrors `SpotStatsView`'s own "all three or nothing" gate — used so
+    /// Feed Mode's no-caption branch can tell in advance whether it'll
+    /// actually have something to show beside the thumbnail, rather than
+    /// rendering `sideBySideStatsView` and finding out it drew nothing.
+    private var hasStats: Bool {
+        spot.spot.carDefinition?.rarityTier != nil
+            && spot.spot.carDefinition?.productionStartYear != nil
+            && spot.spot.carDefinition?.topSpeedMph != nil
+    }
+
     /// Inline (one line, shares the row with the caption above) when the
     /// spotter wrote a note; stacked (own larger lines) when they didn't
     /// — see `SpotStatsView`. Renders nothing at all for an unmatched spot.
+    /// Used by Detail Mode (Map `.postDetail` / Garage), and by Feed Mode
+    /// whenever there *is* a caption — see `sideBySideStatsView` for Feed
+    /// Mode's no-caption case.
     private var statsView: some View {
         SpotStatsView(
             rarityTier: spot.spot.carDefinition?.rarityTier,
             productionStartYear: spot.spot.carDefinition?.productionStartYear,
             topSpeedMph: spot.spot.carDefinition?.topSpeedMph,
-            layout: (spot.spot.note?.isEmpty == false) ? .inline : .stacked
+            layout: hasCaption ? .inline : .stacked
+        )
+    }
+
+    /// Feed Mode's no-caption case only: stats sit beside the thumbnail
+    /// (where the "No notes added" placeholder used to go) rather than
+    /// below the row, sized up so the block reads closer to the
+    /// thumbnail's own height instead of looking small next to it.
+    private var sideBySideStatsView: some View {
+        SpotStatsView(
+            rarityTier: spot.spot.carDefinition?.rarityTier,
+            productionStartYear: spot.spot.carDefinition?.productionStartYear,
+            topSpeedMph: spot.spot.carDefinition?.topSpeedMph,
+            layout: .stacked,
+            stackedFont: .callout
         )
     }
 

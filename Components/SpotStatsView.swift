@@ -25,6 +25,11 @@ struct SpotStatsView: View {
     /// `AppColor`, which is what Home/Map already use.
     var labelColor: Color = AppColor.textFaint
     var valueColor: Color = AppColor.textMuted
+    /// Font for `.stacked` mode only — callers placing the stacked block
+    /// next to a fixed-height thumbnail (e.g. the Home feed row when there's
+    /// no caption to fill that space instead) can size it up to better match
+    /// the thumbnail's height. `.inline` always uses `.caption` regardless.
+    var stackedFont: Font = .subheadline
 
     enum Layout {
         case inline
@@ -65,7 +70,7 @@ struct SpotStatsView: View {
             Text("Top Speed: ").foregroundColor(labelColor)
                 + Text("\(speed) MPH").foregroundColor(valueColor)
         }
-        .font(.subheadline)
+        .font(stackedFont)
     }
 }
 
