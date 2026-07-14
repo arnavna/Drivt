@@ -8,6 +8,7 @@ import Combine
 /// source of truth for point *values*, so tuning them never requires an
 /// app release.
 enum RarityTier: String, Codable, Sendable, CaseIterable, Equatable {
+    case common
     case daily
     case uncommon
     case rare
@@ -26,6 +27,7 @@ enum RarityTier: String, Codable, Sendable, CaseIterable, Equatable {
     /// `CameraSpottingViewModel.effectiveVerificationStatus`.
     var requiredConfidence: Double {
         switch self {
+        case .common:    return 0.55
         case .daily:     return 0.60
         case .uncommon:  return 0.65
         case .rare:      return 0.75

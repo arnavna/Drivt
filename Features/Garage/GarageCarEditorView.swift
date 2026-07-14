@@ -298,8 +298,6 @@ private struct AddCarWizardView: View {
             .filter { $0.make.lowercased() == effectiveMake.lowercased() }
             .map { $0.model }
         let sorted = Array(Set(models)).sorted()
-        // DIAG
-        print("[DIAG:modelOptions] make=\(make.debugDescription) effectiveMake=\(effectiveMake.debugDescription) pairsLoaded=\(makeModelPairs.count) matchedModels=\(models.count) result=\(sorted.count)")
         return sorted.isEmpty ? [] : sorted + ["Other"]
     }
 
@@ -469,14 +467,6 @@ private struct AddCarWizardView: View {
                 "What's the model?",
                 subtitle: effectiveMake.isEmpty ? nil : effectiveMake
             )
-
-            // DIAG
-            let _ = { () -> Void in
-                let branch = (make == "Other") ? "Other-make→textField"
-                    : modelOptions.isEmpty ? "emptyOptions→textField(pairsLoaded=\(makeModelPairs.count))"
-                    : "dropdown(\(modelOptions.count) options)"
-                print("[DIAG:step3] make=\(make.debugDescription) branch=\(branch)")
-            }()
 
             if make == "Other" || modelOptions.isEmpty {
                 inputField("e.g. Civic, Mustang, 911", text: $customModel)
@@ -828,22 +818,13 @@ private struct AddCarWizardView: View {
     }
 
     private func loadCatalog() async {
-        print("[DIAG:loadCatalog] started")
         async let makesTask = carDefinitionService.fetchDistinctMakes()
         async let pairsTask = carDefinitionService.fetchDistinctMakeModels()
         if let makes = try? await makesTask {
             makeOptions = CarCatalog.mergedMakes(catalogMakes: makes)
-            print("[DIAG:loadCatalog] makes OK → \(makeOptions.count) options")
-        } else {
-            print("[DIAG:loadCatalog] ❌ fetchDistinctMakes threw — makeOptions stays at supplemental-only default (\(makeOptions.count))")
         }
-        do {
-            let pairs = try await carDefinitionService.fetchDistinctMakeModels()
+        if let pairs = try? await pairsTask {
             makeModelPairs = pairs
-            let acuraCount = pairs.filter { $0.make.lowercased() == "acura" }.count
-            print("[DIAG:loadCatalog] pairs OK → \(pairs.count) total, \(acuraCount) Acura models: \(pairs.filter { $0.make.lowercased() == "acura" }.map(\.model))")
-        } catch {
-            print("[DIAG:loadCatalog] ❌ fetchDistinctMakeModels threw: \(error)")
         }
     }
 
