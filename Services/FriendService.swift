@@ -9,7 +9,7 @@ import Supabase
 /// the status column is the source of truth.
 final class FriendService {
 
-    private let activityService = ActivityService()
+    private let notificationService = NotificationService()
 
     // MARK: - Auth helper
 
@@ -112,6 +112,12 @@ final class FriendService {
         let userID = try await requireUserID()
         guard userID != addresseeID else { return }
 
+        // Checked before the upsert so a repeat call against an
+        // already-pending request (e.g. a mis-tap loop on "Add Friend")
+        // still resets/no-ops the row as before, but doesn't re-trigger
+        // notifyFriendRequest on every tap.
+        let alreadyPending = try await hasPendingRequest(to: addresseeID)
+
         struct NewFriendship: Encodable {
             let requester_id: UUID
             let addressee_id: UUID
@@ -129,6 +135,9 @@ final class FriendService {
                 onConflict: "requester_id,addressee_id"
             )
             .execute()
+
+        guard !alreadyPending else { return }
+        try? await notificationService.notifyFriendRequest(to: addresseeID)
     }
 
     /// Whether the signed-in user has already sent `addresseeID` a pending
@@ -186,7 +195,7 @@ final class FriendService {
             .eq("id", value: friendship.id)
             .execute()
 
-        try? await activityService.logFriendAccepted()
+        try? await notificationService.notifyFriendRequestAccepted(to: friendship.requesterID)
     }
 
     // MARK: - Decline

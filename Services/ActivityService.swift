@@ -28,18 +28,31 @@ struct ActivityFeedEntry: Codable, Identifiable, Sendable {
         let displayName: String?
         let username: String?
         let avatarURL: String?
-        /// Whether this actor has opted in to showing their vague
-        /// "City, ST" location on their own activity posts — see
-        /// `UserService`'s "Activity location" section. Gates
-        /// `HomeViewModel.toItem`'s `place` field per-actor.
-        let activityLocationEnabled: Bool
+        /// Nested join, not a flat column — `activity_location_enabled`
+        /// lives on `user_settings` now (see the `20260717000000_user_settings`
+        /// migration), not `profiles`. `nil` means the actor has no
+        /// `user_settings` row yet, which reads the same as the old
+        /// column's DEFAULT false — see `activityLocationEnabled` below.
+        let settings: SettingsSummary?
         enum CodingKeys: String, CodingKey {
             case displayName = "display_name"
             case username
             case avatarURL = "avatar_url"
-            case activityLocationEnabled = "activity_location_enabled"
+            case settings
         }
         var label: String { displayName ?? username ?? "Someone" }
+        /// Whether this actor has opted in to showing their vague
+        /// "City, ST" location on their own activity posts — see
+        /// `UserService`'s "Activity location" section. Gates
+        /// `HomeViewModel.toItem`'s `place` field per-actor.
+        var activityLocationEnabled: Bool { settings?.activityLocationEnabled ?? false }
+
+        struct SettingsSummary: Codable, Sendable {
+            let activityLocationEnabled: Bool
+            enum CodingKeys: String, CodingKey {
+                case activityLocationEnabled = "activity_location_enabled"
+            }
+        }
     }
 
     struct CarSummary: Codable, Sendable {
@@ -134,14 +147,28 @@ struct MapActivityEntry: Codable, Identifiable, Sendable {
         let displayName: String?
         let username: String?
         let avatarURL: String?
-        let locationSharingEnabled: Bool
+        /// Nested join, not a flat column — `location_sharing_enabled`
+        /// lives on `user_settings` now (see the
+        /// `20260718000000_user_settings_location_sharing` migration), not
+        /// `profiles`. `nil` means the actor has no `user_settings` row
+        /// yet, which reads as DEFAULT true — see `locationSharingEnabled`
+        /// below.
+        let settings: SettingsSummary?
         enum CodingKeys: String, CodingKey {
             case displayName = "display_name"
             case username
             case avatarURL   = "avatar_url"
-            case locationSharingEnabled = "location_sharing_enabled"
+            case settings
         }
         var name: String { displayName ?? username ?? "Friend" }
+        var locationSharingEnabled: Bool { settings?.locationSharingEnabled ?? true }
+
+        struct SettingsSummary: Codable, Sendable {
+            let locationSharingEnabled: Bool
+            enum CodingKeys: String, CodingKey {
+                case locationSharingEnabled = "location_sharing_enabled"
+            }
+        }
     }
 
     struct SpotSummary: Codable, Sendable {
@@ -187,29 +214,8 @@ struct ActivityService {
         try await insert(type: .carSpotted, carSpotID: carSpotID)
     }
 
-    func logCarAdded(carID: UUID) async throws {
-        try await insert(type: .carAdded, carID: carID)
-    }
-
-    func logFriendAccepted() async throws {
-        try await insert(type: .friendAccepted)
-    }
-
     func logGameWon(gameID: UUID) async throws {
         try await insert(type: .gameWon, gameID: gameID)
-    }
-
-    func logGameProgress() async throws {
-        try await insert(type: .gameProgress)
-    }
-
-    func logModificationAdded(modificationID: UUID) async throws {
-        try await insert(type: .modificationAdded, modificationID: modificationID)
-    }
-
-    // TODO: no drive-logging feature exists yet — wire this up once one does.
-    func logDriveLogged(driveID: UUID) async throws {
-        try await insert(type: .driveLogged, driveID: driveID)
     }
 
     // MARK: - Read (called by HomeViewModel)
@@ -260,7 +266,7 @@ struct ActivityService {
             .from("activities")
             .select("""
                 id, actor_id, type, created_at,
-                actor:profiles(display_name, username, avatar_url, activity_location_enabled),
+                actor:profiles(display_name, username, avatar_url, settings:user_settings(activity_location_enabled)),
                 car:cars(id, make, model, year, color, nickname, image_url, car_type),
                 spot:car_spots(id, spotter_id, make, model, year, color, trim, image_url, location_label, note, spotted_at, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph)),
                 drive:drives(distance_miles),
@@ -319,7 +325,7 @@ struct ActivityService {
             .from("activities")
             .select("""
                 id, actor_id, type, created_at,
-                actor:profiles(display_name, username, avatar_url, location_sharing_enabled),
+                actor:profiles(display_name, username, avatar_url, settings:user_settings(location_sharing_enabled)),
                 spot:car_spots(id, make, model, year, latitude, longitude, location_label, note, image_url, spotted_at, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph))
             """)
             .eq("type", value: ActivityType.carSpotted.rawValue)
@@ -401,29 +407,20 @@ struct ActivityService {
 
     private func insert(
         type: ActivityType,
-        carID: UUID? = nil,
         carSpotID: UUID? = nil,
-        driveID: UUID? = nil,
-        modificationID: UUID? = nil,
         gameID: UUID? = nil
     ) async throws {
         let userID = try await requireUserID()
         struct NewActivity: Encodable {
             let actor_id: UUID
             let type: String
-            let car_id: UUID?
             let car_spot_id: UUID?
-            let drive_id: UUID?
-            let car_modification_id: UUID?
             let game_id: UUID?
         }
         let payload = NewActivity(
             actor_id: userID,
             type: type.rawValue,
-            car_id: carID,
             car_spot_id: carSpotID,
-            drive_id: driveID,
-            car_modification_id: modificationID,
             game_id: gameID
         )
         try await supabase.from("activities").insert(payload).execute()

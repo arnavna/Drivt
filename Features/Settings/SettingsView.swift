@@ -10,7 +10,11 @@ struct SettingsView: View {
     @State private var profile: Profile?
     @State private var statsPrivate = false
     @State private var activityLocationEnabled = false
+    @State private var locationSharingEnabled = true
     @State private var remindersEnabled = ReminderService.isEnabled
+    @State private var gameNotificationsEnabled = true
+    @State private var friendNotificationsEnabled = true
+    @State private var spotEngagementNotificationsEnabled = true
     @State private var isLoading = true
     @State private var errorMessage: String?
 
@@ -72,6 +76,17 @@ struct SettingsView: View {
                                 }
                             }
                             .tint(AppColor.brakeOrange)
+
+                            Toggle(isOn: locationSharingBinding) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Share my location")
+                                        .foregroundColor(AppColor.textMain)
+                                    Text("Controls whether your spots appear as pins on friends' Crew maps.")
+                                        .font(.caption)
+                                        .foregroundColor(AppColor.textFaint)
+                                }
+                            }
+                            .tint(AppColor.brakeOrange)
                         } header: {
                             Text("Privacy")
                         }
@@ -80,6 +95,39 @@ struct SettingsView: View {
                             Toggle(isOn: remindersBinding) {
                                 Text("Daily reminder")
                                     .foregroundColor(AppColor.textMain)
+                            }
+                            .tint(AppColor.brakeOrange)
+
+                            Toggle(isOn: gameNotificationsBinding) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Games")
+                                        .foregroundColor(AppColor.textMain)
+                                    Text("Game invites, invite accepts, and wins.")
+                                        .font(.caption)
+                                        .foregroundColor(AppColor.textFaint)
+                                }
+                            }
+                            .tint(AppColor.brakeOrange)
+
+                            Toggle(isOn: friendNotificationsBinding) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Friends")
+                                        .foregroundColor(AppColor.textMain)
+                                    Text("Friend requests and accepts.")
+                                        .font(.caption)
+                                        .foregroundColor(AppColor.textFaint)
+                                }
+                            }
+                            .tint(AppColor.brakeOrange)
+
+                            Toggle(isOn: spotEngagementNotificationsBinding) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Spot activity")
+                                        .foregroundColor(AppColor.textMain)
+                                    Text("Likes and comments on your spots.")
+                                        .font(.caption)
+                                        .foregroundColor(AppColor.textFaint)
+                                }
                             }
                             .tint(AppColor.brakeOrange)
                         } header: {
@@ -138,12 +186,56 @@ struct SettingsView: View {
     /// `ReminderService.isEnabled` is a plain local preference (no
     /// Supabase round-trip, unlike the toggles above), so this just
     /// writes straight through — no loading/rollback needed.
+    private var locationSharingBinding: Binding<Bool> {
+        Binding(
+            get: { locationSharingEnabled },
+            set: { newValue in
+                let previous = locationSharingEnabled
+                locationSharingEnabled = newValue
+                Task { await saveLocationSharing(newValue, rollbackTo: previous) }
+            }
+        )
+    }
+
     private var remindersBinding: Binding<Bool> {
         Binding(
             get: { remindersEnabled },
             set: { newValue in
                 remindersEnabled = newValue
                 ReminderService.isEnabled = newValue
+            }
+        )
+    }
+
+    private var gameNotificationsBinding: Binding<Bool> {
+        Binding(
+            get: { gameNotificationsEnabled },
+            set: { newValue in
+                let previous = gameNotificationsEnabled
+                gameNotificationsEnabled = newValue
+                Task { await saveGameNotifications(newValue, rollbackTo: previous) }
+            }
+        )
+    }
+
+    private var friendNotificationsBinding: Binding<Bool> {
+        Binding(
+            get: { friendNotificationsEnabled },
+            set: { newValue in
+                let previous = friendNotificationsEnabled
+                friendNotificationsEnabled = newValue
+                Task { await saveFriendNotifications(newValue, rollbackTo: previous) }
+            }
+        )
+    }
+
+    private var spotEngagementNotificationsBinding: Binding<Bool> {
+        Binding(
+            get: { spotEngagementNotificationsEnabled },
+            set: { newValue in
+                let previous = spotEngagementNotificationsEnabled
+                spotEngagementNotificationsEnabled = newValue
+                Task { await saveSpotEngagementNotifications(newValue, rollbackTo: previous) }
             }
         )
     }
@@ -162,6 +254,11 @@ struct SettingsView: View {
             profile = fetchedProfile
             statsPrivate = try await userService.fetchStatsPrivacy(id: fetchedProfile.id)
             activityLocationEnabled = try await userService.fetchActivityLocationEnabled()
+            locationSharingEnabled = try await userService.fetchLocationSharing()
+            let notificationPreferences = try await userService.fetchNotificationPreferences()
+            gameNotificationsEnabled = notificationPreferences.gameNotificationsEnabled
+            friendNotificationsEnabled = notificationPreferences.friendNotificationsEnabled
+            spotEngagementNotificationsEnabled = notificationPreferences.spotEngagementNotificationsEnabled
             errorMessage = nil
         } onError: { message in
             self.errorMessage = message
@@ -184,6 +281,46 @@ struct SettingsView: View {
             errorMessage = nil
         } onError: { message in
             self.activityLocationEnabled = previous
+            self.errorMessage = message
+        }
+    }
+
+    private func saveLocationSharing(_ enabled: Bool, rollbackTo previous: Bool) async {
+        await runCatchingCancellation {
+            try await userService.updateLocationSharing(enabled: enabled)
+            errorMessage = nil
+        } onError: { message in
+            self.locationSharingEnabled = previous
+            self.errorMessage = message
+        }
+    }
+
+    private func saveGameNotifications(_ enabled: Bool, rollbackTo previous: Bool) async {
+        await runCatchingCancellation {
+            try await userService.updateGameNotificationsEnabled(enabled)
+            errorMessage = nil
+        } onError: { message in
+            self.gameNotificationsEnabled = previous
+            self.errorMessage = message
+        }
+    }
+
+    private func saveFriendNotifications(_ enabled: Bool, rollbackTo previous: Bool) async {
+        await runCatchingCancellation {
+            try await userService.updateFriendNotificationsEnabled(enabled)
+            errorMessage = nil
+        } onError: { message in
+            self.friendNotificationsEnabled = previous
+            self.errorMessage = message
+        }
+    }
+
+    private func saveSpotEngagementNotifications(_ enabled: Bool, rollbackTo previous: Bool) async {
+        await runCatchingCancellation {
+            try await userService.updateSpotEngagementNotificationsEnabled(enabled)
+            errorMessage = nil
+        } onError: { message in
+            self.spotEngagementNotificationsEnabled = previous
             self.errorMessage = message
         }
     }

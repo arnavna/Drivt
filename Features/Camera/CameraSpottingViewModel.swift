@@ -439,9 +439,6 @@ final class CameraSpottingViewModel: ObservableObject {
                 // in their Garage shouldn't be reported as "failed" just
                 // because the feed/notification write hiccuped.
                 try? await activityService.logCarSpotted(carSpotID: spot.id)
-                if activeChallengeID != nil {
-                    try? await activityService.logGameProgress()
-                }
                 try? await notificationService.notifyFriendsOfSpot(carSpotID: spot.id)
                 // Records this spot against any active Spot Race games the
                 // user is a joined participant in — no-ops entirely for an

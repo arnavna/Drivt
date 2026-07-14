@@ -23,6 +23,28 @@ struct Profile: Codable, Identifiable, Sendable {
     }
 }
 
+/// The 3 notification-category toggles Settings exposes — a row in
+/// `user_settings` (see that migration), decoded as just these columns.
+struct NotificationPreferences: Codable, Sendable {
+    var gameNotificationsEnabled: Bool
+    var friendNotificationsEnabled: Bool
+    var spotEngagementNotificationsEnabled: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case gameNotificationsEnabled           = "game_notifications_enabled"
+        case friendNotificationsEnabled         = "friend_notifications_enabled"
+        case spotEngagementNotificationsEnabled = "spot_engagement_notifications_enabled"
+    }
+
+    /// Matches `user_settings`' column defaults — what a user with no row
+    /// yet effectively has.
+    static let defaults = NotificationPreferences(
+        gameNotificationsEnabled: true,
+        friendNotificationsEnabled: true,
+        spotEngagementNotificationsEnabled: true
+    )
+}
+
 /// Reads and writes the signed-in user's own profile, including avatar upload.
 final class UserService {
 
@@ -83,6 +105,12 @@ final class UserService {
     }
 
     // MARK: - Location sharing
+    //
+    // Gates whether the user's spots appear as pins on friends' Crew maps
+    // (ActivityService.fetchMapActivities). Lives on `user_settings`, not
+    // `profiles` (see the `20260718000000_user_settings_location_sharing`
+    // migration) — a missing row reads as DEFAULT true (sharing on),
+    // matching that column's default.
 
     func fetchLocationSharing() async throws -> Bool {
         let userID = try await requireUserID()
@@ -92,22 +120,21 @@ final class UserService {
                 case locationSharingEnabled = "location_sharing_enabled"
             }
         }
-        let row: Row = try await supabase
-            .from("profiles")
+        let rows: [Row] = try await supabase
+            .from("user_settings")
             .select("location_sharing_enabled")
-            .eq("id", value: userID)
-            .single()
+            .eq("user_id", value: userID)
             .execute()
             .value
-        return row.locationSharingEnabled
+        return rows.first?.locationSharingEnabled ?? true
     }
 
     func updateLocationSharing(enabled: Bool) async throws {
         let userID = try await requireUserID()
+        struct Upsert: Encodable { let user_id: UUID; let location_sharing_enabled: Bool }
         try await supabase
-            .from("profiles")
-            .update(["location_sharing_enabled": enabled])
-            .eq("id", value: userID)
+            .from("user_settings")
+            .upsert(Upsert(user_id: userID, location_sharing_enabled: enabled), onConflict: "user_id")
             .execute()
     }
 
@@ -118,6 +145,11 @@ final class UserService {
     // "City, ST" label (see LocationService) shows on the user's own
     // activity feed posts — see ActivityService.fetchHomeFeed, which
     // reads this per-actor to decide whether to show a post's place text.
+    //
+    // Lives on `user_settings`, not `profiles` (see the
+    // `20260717000000_user_settings` migration) — a missing row means the
+    // user has never touched settings, which reads the same as the old
+    // column's DEFAULT false.
 
     func fetchActivityLocationEnabled() async throws -> Bool {
         let userID = try await requireUserID()
@@ -127,22 +159,27 @@ final class UserService {
                 case activityLocationEnabled = "activity_location_enabled"
             }
         }
-        let row: Row = try await supabase
-            .from("profiles")
+        let rows: [Row] = try await supabase
+            .from("user_settings")
             .select("activity_location_enabled")
-            .eq("id", value: userID)
-            .single()
+            .eq("user_id", value: userID)
             .execute()
             .value
-        return row.activityLocationEnabled
+        return rows.first?.activityLocationEnabled ?? false
     }
 
+    /// Upsert, not update — the first settings write for a user creates
+    /// their `user_settings` row (see the migration's doc comment; there's
+    /// no trigger backfilling one at signup the way `profiles` gets one).
+    /// Only touches this one column on conflict; supabase-swift's
+    /// `.upsert()` sets exactly the columns present in the payload, so an
+    /// existing row's other settings are left alone.
     func updateActivityLocationEnabled(_ enabled: Bool) async throws {
         let userID = try await requireUserID()
+        struct Upsert: Encodable { let user_id: UUID; let activity_location_enabled: Bool }
         try await supabase
-            .from("profiles")
-            .update(["activity_location_enabled": enabled])
-            .eq("id", value: userID)
+            .from("user_settings")
+            .upsert(Upsert(user_id: userID, activity_location_enabled: enabled), onConflict: "user_id")
             .execute()
     }
 
@@ -151,7 +188,8 @@ final class UserService {
     /// Whether `id`'s Spotted/Cars/Friends stats and garage are visible to
     /// other users. Takes an arbitrary id (unlike `fetchLocationSharing`,
     /// which is always the signed-in user) since this is read for whoever's
-    /// profile preview is being shown, not just the caller's own.
+    /// profile preview is being shown, not just the caller's own. Same
+    /// missing-row-means-default rule as `fetchActivityLocationEnabled`.
     func fetchStatsPrivacy(id: UUID) async throws -> Bool {
         struct Row: Decodable {
             let statsPrivate: Bool
@@ -159,22 +197,66 @@ final class UserService {
                 case statsPrivate = "stats_private"
             }
         }
-        let row: Row = try await supabase
-            .from("profiles")
+        let rows: [Row] = try await supabase
+            .from("user_settings")
             .select("stats_private")
-            .eq("id", value: id)
-            .single()
+            .eq("user_id", value: id)
             .execute()
             .value
-        return row.statsPrivate
+        return rows.first?.statsPrivate ?? false
     }
 
     func updateStatsPrivacy(enabled: Bool) async throws {
         let userID = try await requireUserID()
+        struct Upsert: Encodable { let user_id: UUID; let stats_private: Bool }
         try await supabase
-            .from("profiles")
-            .update(["stats_private": enabled])
-            .eq("id", value: userID)
+            .from("user_settings")
+            .upsert(Upsert(user_id: userID, stats_private: enabled), onConflict: "user_id")
+            .execute()
+    }
+
+    // MARK: - Notification preferences
+    //
+    // Category toggles covering the 3 groups Settings exposes today.
+    // car_spotted/group_invite/group_request_accepted aren't gated by any
+    // of these and always deliver — see NotificationService.dispatch's
+    // category mapping for the exact type→column list.
+
+    func fetchNotificationPreferences() async throws -> NotificationPreferences {
+        let userID = try await requireUserID()
+        let rows: [NotificationPreferences] = try await supabase
+            .from("user_settings")
+            .select("game_notifications_enabled, friend_notifications_enabled, spot_engagement_notifications_enabled")
+            .eq("user_id", value: userID)
+            .execute()
+            .value
+        return rows.first ?? .defaults
+    }
+
+    func updateGameNotificationsEnabled(_ enabled: Bool) async throws {
+        let userID = try await requireUserID()
+        struct Upsert: Encodable { let user_id: UUID; let game_notifications_enabled: Bool }
+        try await supabase
+            .from("user_settings")
+            .upsert(Upsert(user_id: userID, game_notifications_enabled: enabled), onConflict: "user_id")
+            .execute()
+    }
+
+    func updateFriendNotificationsEnabled(_ enabled: Bool) async throws {
+        let userID = try await requireUserID()
+        struct Upsert: Encodable { let user_id: UUID; let friend_notifications_enabled: Bool }
+        try await supabase
+            .from("user_settings")
+            .upsert(Upsert(user_id: userID, friend_notifications_enabled: enabled), onConflict: "user_id")
+            .execute()
+    }
+
+    func updateSpotEngagementNotificationsEnabled(_ enabled: Bool) async throws {
+        let userID = try await requireUserID()
+        struct Upsert: Encodable { let user_id: UUID; let spot_engagement_notifications_enabled: Bool }
+        try await supabase
+            .from("user_settings")
+            .upsert(Upsert(user_id: userID, spot_engagement_notifications_enabled: enabled), onConflict: "user_id")
             .execute()
     }
 

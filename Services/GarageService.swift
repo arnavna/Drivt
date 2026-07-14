@@ -10,8 +10,6 @@ import Combine
 /// `cars` — see `setDailyDriver`.
 final class GarageService {
 
-    private let activityService = ActivityService()
-
     private func requireUserID() async throws -> UUID {
         try await supabase.auth.session.user.id
     }
@@ -95,11 +93,6 @@ final class GarageService {
             .single()
             .execute()
             .value
-
-        // TODO: friends only see this in their feed if `cars` RLS allows
-        // accepted friends to SELECT each other's rows (unverified — see
-        // car_modifications_migration.sql's comment that cars is owner-read-only).
-        try? await activityService.logCarAdded(carID: car.id)
 
         return car
     }
@@ -259,8 +252,6 @@ final class GarageService {
             .single()
             .execute()
             .value
-
-        try? await activityService.logModificationAdded(modificationID: mod.id)
 
         return mod
     }

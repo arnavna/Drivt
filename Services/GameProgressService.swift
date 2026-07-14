@@ -11,6 +11,7 @@ struct GameProgressService {
     private let gameService = GameService()
     private let carDefinitionService = CarDefinitionService()
     private let activityService = ActivityService()
+    private let notificationService = NotificationService()
 
     private func requireUserID() async throws -> UUID {
         try await supabase.auth.session.user.id
@@ -76,7 +77,6 @@ struct GameProgressService {
                 continue
             }
 
-            try? await activityService.logGameProgress()
             try? await completeIfWon(game: game, byUserID: userID)
         }
     }
@@ -197,6 +197,18 @@ struct GameProgressService {
         // and activities always attribute to the current session's user.
         if let winnerUserID, !updated.isEmpty, let myID = try? await requireUserID(), myID == winnerUserID {
             try? await activityService.logGameWon(gameID: game.id)
+        }
+
+        // Notifying the losers doesn't depend on whose session completed
+        // the game (unlike the activity log above) — fires regardless of
+        // who triggered this lazy completion, since the recipients aren't
+        // the current user either way.
+        if let winnerUserID, !updated.isEmpty {
+            let participants = (try? await gameService.fetchParticipants(gameID: game.id)) ?? []
+            let otherIDs = participants.map(\.participant.userID).filter { $0 != winnerUserID }
+            try? await notificationService.notifyParticipantsOfGameWin(
+                gameID: game.id, winnerID: winnerUserID, otherParticipantIDs: otherIDs
+            )
         }
 
         return updated.first ?? game

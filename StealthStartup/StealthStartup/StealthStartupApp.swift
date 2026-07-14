@@ -11,9 +11,11 @@ import Auth
 
 import SwiftUI
 import GoogleSignIn
+import UserNotifications
 
 @main
 struct StealthStartupApp: App {
+    @UIApplicationDelegateAdaptor(PushNotificationAppDelegate.self) private var pushDelegate
     @StateObject private var auth = AuthService()
     @StateObject private var deepLinks = DeepLinkRouter()
 
@@ -24,6 +26,18 @@ struct StealthStartupApp: App {
                 .preferredColorScheme(.dark)
                 .task {
                     await ReminderService.requestAuthorizationIfNeeded()
+
+                    // Same permission prompt as the local reminder above
+                    // covers remote notifications too — if the user granted
+                    // it, register with APNs so a device token reaches
+                    // `PushNotificationAppDelegate` and gets uploaded via
+                    // `PushTokenService`. No-ops harmlessly on the
+                    // Simulator (no APNs support) or if permission was
+                    // denied.
+                    let settings = await UNUserNotificationCenter.current().notificationSettings()
+                    if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional {
+                        UIApplication.shared.registerForRemoteNotifications()
+                    }
 
                     // Deferred deep link: the web fallback page (app not
                     // installed) wrote "profile:<id>"/"invite:<id>" to the
