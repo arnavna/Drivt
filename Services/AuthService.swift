@@ -23,6 +23,14 @@ final class AuthService: ObservableObject {
     /// actually updated.
     @Published private(set) var isRecoveringPassword = false
 
+    /// True once the `authStateChanges` listener has delivered its first
+    /// event — i.e. Supabase has finished checking the keychain for a
+    /// restored session, however that check turned out. `session == nil`
+    /// before this flips is "haven't checked yet," not "signed out"; RootView
+    /// uses this distinction to show a startup splash instead of flashing
+    /// `WelcomeView` for a still-logged-in user during that gap.
+    @Published private(set) var hasResolvedSession = false
+
     /// The signed-in user's id, convenient for building storage paths / queries.
     var currentUserID: UUID? { session?.user.id }
 
@@ -35,9 +43,11 @@ final class AuthService: ObservableObject {
             for await (event, session) in supabase.auth.authStateChanges {
                 guard case .initialSession = event else {
                     self?.session = session
+                    self?.hasResolvedSession = true
                     continue
                 }
                 self?.session = session
+                self?.hasResolvedSession = true
             }
         }
     }

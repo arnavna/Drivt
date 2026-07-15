@@ -205,8 +205,8 @@ private struct DreamCarCard: View {
                     Image(systemName: "star")
                         .font(.system(size: 32, weight: .light))
                         .foregroundColor(GAC.textFaint)
-                        .frame(maxWidth: .infinity, minHeight: 80)
-                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(12)
                 }
             }
             .overlay(alignment: .topLeading) {

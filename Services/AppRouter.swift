@@ -33,6 +33,14 @@ final class AppRouter: ObservableObject {
     /// `pendingGameID`'s consume-and-clear pattern.
     @Published var pendingNotificationTap: Bool = false
 
+    /// Mirrored from `HomeViewModel.isLoadingData` (the actual loader) — lets
+    /// `RootView`, which sits above `RootTabView` and has no access to
+    /// `HomeView`'s private `@StateObject`, know when Home's first load has
+    /// finished so it can fade out the startup splash. Same bridging pattern
+    /// as `unreadNotificationCount`. Starts `false` to match
+    /// `HomeViewModel.isLoadingData`'s initial `true`.
+    @Published var isHomeDataLoaded: Bool = false
+
     func showGame(_ gameID: UUID) {
         pendingGameID = gameID
         selectedTab = .games

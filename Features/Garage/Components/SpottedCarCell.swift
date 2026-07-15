@@ -78,8 +78,7 @@ struct SpottedCarCell: View {
                 if let image = state.image {
                     image.resizable().scaledToFill()
                 } else {
-                    Car2DSilhouette(type: .infer(make: spot.make, model: spot.model), tint: GAC.textFaint)
-                        .padding(16)
+                    SpotPhotoPlaceholder(caption: "SPOT", uppercased: true)
                 }
             }
             // Grid cell's actual on-screen side — decode at that size
@@ -87,8 +86,7 @@ struct SpottedCarCell: View {
             .processors([ImageProcessors.Resize(size: CGSize(width: side, height: side))])
             .animation(.easeInOut(duration: 0.25))
         } else {
-            Car2DSilhouette(type: .infer(make: spot.make, model: spot.model), tint: GAC.textFaint)
-                .padding(16)
+            SpotPhotoPlaceholder(caption: "SPOT", uppercased: true)
         }
     }
 

@@ -37,6 +37,12 @@ final class HomeViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published var isLoadingMore = false
+    /// True until the very first `loadHomeFeed()` completes. `HomeView`
+    /// mirrors this into `AppRouter.isHomeDataLoaded`, which `RootView` uses
+    /// to hold its startup splash up through Home's first load. Unlike
+    /// `isLoading` (which flips on every reload, including pull-to-refresh),
+    /// this only ever goes true → false, once.
+    @Published var isLoadingData = true
 
     /// True as long as the most recently loaded page came back full — see
     /// `NotificationCenterViewModel.hasMorePages` for the same pattern.
@@ -127,7 +133,10 @@ final class HomeViewModel: ObservableObject {
         // cooldown measures from when a fetch *starts*, and a burst of failed
         // reloads can't hammer the backend — see `lastFetchTime`.
         lastFetchTime = Date()
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            isLoadingData = false
+        }
         await runCatchingCancellation {
             let actorIDs = try await activityService.fetchHomeFeedActorIDs()
             try Task.checkCancellation()

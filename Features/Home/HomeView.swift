@@ -90,6 +90,16 @@ struct HomeView: View {
                 }
             }
         }
+        .onChange(of: viewModel.isLoadingData) { _, newValue in
+            // Mirrored up to `AppRouter` so `RootView` — which sits above
+            // `RootTabView` and has no access to this private `@StateObject`
+            // — knows when to fade out its startup splash. Animated here
+            // (rather than in the view model) since this is the point where
+            // the state actually crosses into a view SwiftUI can animate.
+            withAnimation(.easeOut(duration: 0.35)) {
+                router.isHomeDataLoaded = !newValue
+            }
+        }
         .task {
             async let homeTask: () = viewModel.start()
             async let socialTask: () = social.start()
@@ -354,10 +364,19 @@ struct HomeView: View {
             }
             .padding(.vertical, 16)
         } else if viewModel.friendActivities.isEmpty {
-            Text("No activity yet. Add friends to see their spots and drives here.")
-                .font(.subheadline)
-                .foregroundStyle(AppColor.textFaint)
-                .padding(.vertical, 16)
+            VStack(spacing: 10) {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: 80, weight: .light))
+                    .foregroundColor(.secondary)
+                Text("No friends yet")
+                    .font(.title3.weight(.bold))
+                    .foregroundColor(.white)
+                Text("Add your first friend to see their activity")
+                    .font(.subheadline)
+                    .foregroundStyle(AppColor.textFaint)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
         } else {
             LazyVStack(spacing: 16) {
                 ForEach(viewModel.friendActivities) { item in

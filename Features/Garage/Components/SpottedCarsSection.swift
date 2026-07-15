@@ -39,16 +39,6 @@ struct SpottedCarsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Cars spotted")
-                    .font(.subheadline.bold())
-                    .foregroundColor(GAC.textMain)
-                Text("Cars you've logged around town")
-                    .font(.caption)
-                    .foregroundColor(GAC.textFaint)
-            }
-            .padding(.horizontal, 16)
-
             if spots.isEmpty {
                 emptyState
             } else {
@@ -109,24 +99,26 @@ struct SpottedCarsSection: View {
     }
 
     private var emptyState: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack {
+            Spacer(minLength: 0)
+            VStack(spacing: 10) {
+                Image(systemName: "camera.fill")
+                    .font(.system(size: 80, weight: .light))
+                    .foregroundColor(.secondary)
                 Text(isCurrentUser ? "No cars spotted yet" : "This user has no spots yet")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(GAC.textMain)
+                    .font(.title3.weight(.bold))
+                    .foregroundColor(.white)
                 if isCurrentUser {
-                    Text("Head to Camera to spot your first car.")
-                        .font(.caption)
+                    Text("Go to camera to log your first spot")
+                        .font(.subheadline)
                         .foregroundColor(GAC.textFaint)
                 }
             }
-            Spacer()
+            Spacer(minLength: 0)
         }
-        .padding(14)
-        .background(GAC.raised)
-        .cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GAC.border, lineWidth: 1))
-        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 320)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 24)
     }
 }
 

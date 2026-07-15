@@ -511,7 +511,7 @@ struct ActivitySpotPhotoViewer: View {
 /// 'JetBrains Mono' — that font isn't bundled in the app (no font files or
 /// `UIAppFonts` entries anywhere in the project), and adding a new bundled
 /// font is a bigger, separate change than this view warrants.
-private struct SpotPhotoPlaceholder: View {
+struct SpotPhotoPlaceholder: View {
     let caption: String
     var uppercased: Bool = true
 
