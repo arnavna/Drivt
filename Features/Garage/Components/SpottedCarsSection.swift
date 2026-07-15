@@ -23,6 +23,11 @@ struct SpottedCarsSection: View {
     /// owner-facing "Head to Camera..." prompt for a static viewer-facing
     /// message.
     var isCurrentUser: Bool = true
+    /// Whether another page of `spots` is available — drives the trailing
+    /// loader row below the grid. See `GarageViewModel.hasMorePages`.
+    var hasMorePages: Bool = false
+    var isLoadingMore: Bool = false
+    var onLoadMore: () -> Void = {}
 
     @State private var selectedSpot: Spot?
 
@@ -60,6 +65,33 @@ struct SpottedCarsSection: View {
                     }
                 }
                 .padding(.horizontal, 16)
+
+                // Bottom loader row — the ONLY paging trigger, same pattern
+                // as `NotificationCenterView`'s. Its `.onAppear` fires solely
+                // because it's the last lazy child of the enclosing
+                // `ScrollView` (see `GarageView.spottedTab`), so it
+                // materializes on scroll, not on load.
+                if hasMorePages {
+                    Button(action: onLoadMore) {
+                        HStack {
+                            Spacer()
+                            if isLoadingMore {
+                                ProgressView().tint(.white)
+                            } else {
+                                Image(systemName: "chevron.compact.down")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .foregroundColor(.white)
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isLoadingMore)
+                    .onAppear(perform: onLoadMore)
+                }
             }
         }
         .sheet(item: $selectedSpot) { spot in

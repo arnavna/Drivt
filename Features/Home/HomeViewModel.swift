@@ -36,6 +36,22 @@ final class HomeViewModel: ObservableObject {
     @Published private(set) var dailyDriverCar: GarageCar?
     @Published var isLoading = false
     @Published var errorMessage: String?
+    @Published var isLoadingMore = false
+
+    /// True as long as the most recently loaded page came back full — see
+    /// `NotificationCenterViewModel.hasMorePages` for the same pattern.
+    /// Reset implicitly on every fresh `loadHomeFeed()` since a pull-to-
+    /// refresh (or the realtime callback) restarts pagination from page 0.
+    @Published private(set) var hasMorePages = true
+
+    /// Next page to fetch — `0`-indexed, matching
+    /// `ActivityService.fetchHomeFeed(actorIDs:page:)`.
+    private var nextPage = 0
+
+    /// Accepted-friend + self actor ids resolved once per `loadHomeFeed()` —
+    /// reused by `loadMoreFriendActivities()` so paging through later pages
+    /// doesn't re-run the friendship queries on every "load more".
+    private var homeFeedActorIDs: [UUID] = []
 
     private let activityService  = ActivityService()
     private let userService      = UserService()
@@ -51,6 +67,21 @@ final class HomeViewModel: ObservableObject {
     /// racing each other can't interleave and overwrite state out of order.
     private var loadTask: Task<Void, Never>?
 
+    /// Egress + layout guard for the appear/tab-switch path. `start()` fires
+    /// every time the Home tab is re-selected — the tab's view disappears
+    /// (`stop()`) and reappears, re-running `.task` — but the `HomeViewModel`
+    /// `@StateObject` instance (and thus this timestamp) survives across those
+    /// switches. A quick tab round-trip within `appearRefreshCooldown` skips
+    /// the reload entirely, leaving `friendActivities`, the already-loaded
+    /// pages, and the scroll position completely untouched instead of
+    /// collapsing back to page 0. First appearance (`lastFetchTime == nil`)
+    /// always loads. Stamped by `performLoadHomeFeed` on every fetch —
+    /// initial, pull-to-refresh, and the realtime reload — so the clock
+    /// measures time since the last actual fetch of any kind. Pull-to-refresh
+    /// (an explicit gesture) bypasses this gate and always reloads.
+    private var lastFetchTime: Date?
+    private static let appearRefreshCooldown: TimeInterval = 5 * 60
+
     deinit {
         if let channel = activitiesChannel {
             Task { await supabase.removeChannel(channel) }
@@ -60,7 +91,15 @@ final class HomeViewModel: ObservableObject {
     // MARK: - Lifecycle (called by HomeView)
 
     func start() async {
-        await loadHomeFeed()
+        // Only auto-refresh on (re)appear if it's the first load or the
+        // cooldown has elapsed — see `lastFetchTime`. A quick tab switch back
+        // keeps the current feed + scroll position untouched. Re-subscribing
+        // to realtime is unconditional since `stop()` tears the channel down
+        // on disappear.
+        let withinCooldown = lastFetchTime.map { Date().timeIntervalSince($0) < Self.appearRefreshCooldown } ?? false
+        if !withinCooldown {
+            await loadHomeFeed()
+        }
         await subscribeToActivities()
     }
 
@@ -84,9 +123,17 @@ final class HomeViewModel: ObservableObject {
 
     private func performLoadHomeFeed() async {
         isLoading = true
+        // Stamped up front (like the initial fetch itself) so the appear
+        // cooldown measures from when a fetch *starts*, and a burst of failed
+        // reloads can't hammer the backend — see `lastFetchTime`.
+        lastFetchTime = Date()
         defer { isLoading = false }
         await runCatchingCancellation {
-            async let feedTask      = activityService.fetchHomeFeed()
+            let actorIDs = try await activityService.fetchHomeFeedActorIDs()
+            try Task.checkCancellation()
+            homeFeedActorIDs = actorIDs
+
+            async let feedTask      = activityService.fetchHomeFeed(actorIDs: actorIDs, page: 0)
             async let profileTask   = userService.fetchProfile()
             // Best-effort — the daily-driver strip is secondary to the feed
             // itself, so a hiccup here shouldn't fail the whole Home load.
@@ -98,6 +145,8 @@ final class HomeViewModel: ObservableObject {
             let (entries, profile, cars, games) = try await (feedTask, profileTask, carsTask, gamesTask)
             try Task.checkCancellation()
             friendActivities = entries.compactMap { toItem($0) }
+            nextPage = 1
+            hasMorePages = entries.count == ActivityService.homeFeedPageSize
             self.profile = profile
             dailyDriverCar = cars.first { $0.id == profile.dailyDriverCarID }
 
@@ -143,6 +192,45 @@ final class HomeViewModel: ObservableObject {
 
     func refresh() async {
         await loadHomeFeed()
+    }
+
+    /// Fetches the next page (`ActivityService.homeFeedPageSize` rows) and
+    /// appends it — called when the feed's trailing row/footer appears, same
+    /// pattern as `NotificationCenterViewModel.loadMoreNotifications()`.
+    /// Merges (rather than replaces) `likeSummaries`/`commentCounts` for the
+    /// newly appended rows so already-loaded entries keep their state.
+    func loadMoreFriendActivities() async {
+        // Bail if: no more pages, a page fetch is already in flight, the
+        // initial load hasn't finished (would race page 0), or pagination
+        // hasn't been seeded yet (`nextPage == 0` means `loadHomeFeed()`
+        // never ran).
+        guard hasMorePages, !isLoadingMore, !isLoading, nextPage > 0 else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        do {
+            let entries = try await activityService.fetchHomeFeed(actorIDs: homeFeedActorIDs, page: nextPage)
+            let items = entries.compactMap { toItem($0) }
+            friendActivities.append(contentsOf: items)
+            nextPage += 1
+            hasMorePages = entries.count == ActivityService.homeFeedPageSize
+
+            // Best-effort, same reasoning as the initial load — a hiccup
+            // here just leaves the newly appended spots at an untouched
+            // 0/unliked, 0-comment state until the next full reload.
+            let spotIDs = items.compactMap { item -> UUID? in
+                if case .spot(let spot) = item { return spot.spotID }
+                return nil
+            }
+            if !spotIDs.isEmpty, let newLikes = try? await spotLikeService.fetchLikeSummaries(spotIDs: spotIDs) {
+                for (key, value) in newLikes { likeSummaries[key] = value }
+            }
+            let activityIDs = items.map(\.id)
+            if !activityIDs.isEmpty, let newCounts = try? await commentService.fetchCommentCounts(activityIDs: activityIDs) {
+                for (key, value) in newCounts { commentCounts[key] = value }
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     // MARK: - Likes

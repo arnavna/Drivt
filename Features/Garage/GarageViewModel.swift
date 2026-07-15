@@ -8,8 +8,9 @@ final class GarageViewModel: ObservableObject {
     @Published private(set) var profile: Profile?
     @Published private(set) var ownedCars: [GarageCar] = []
     @Published private(set) var dreamCars: [GarageCar] = []
-    /// Capped to `spotsGridLimit` most recent — see `spotsCount` for the
-    /// true total (shown in the "Spotted" stat).
+    /// Loaded a page (`GarageService.spotsPageSize`) at a time, most recent
+    /// first — see `spotsCount` for the true total (shown in the "Spotted"
+    /// stat) and `loadMoreSpots()` for paging.
     @Published private(set) var spots: [Spot] = []
     /// True total spot count, fetched separately via a `head`-only count
     /// query so displaying the "Spotted" stat doesn't require pulling every
@@ -55,6 +56,11 @@ final class GarageViewModel: ObservableObject {
     @Published private(set) var hasPendingFriendRequest = false
 
     @Published var isLoading = false
+    @Published var isLoadingMore = false
+    /// True as long as the most recently loaded page of `spots` came back
+    /// full — see `HomeViewModel.hasMorePages` for the same pattern. Reset
+    /// implicitly on every fresh `load()`.
+    @Published private(set) var hasMorePages = true
     @Published var loadErrorMessage: String?
     @Published var actionErrorMessage: String?
 
@@ -71,15 +77,28 @@ final class GarageViewModel: ObservableObject {
     /// used when this view model backs a profile preview.
     private let targetUserID: UUID?
 
-    /// How many spots the Spotted grid loads at once — enough for a couple
-    /// screenfuls; older spots are still counted (`spotsCount`) but not
-    /// fetched (with their image URLs) until there's paging UI to load them.
-    private static let spotsGridLimit = 60
+    /// Next page of `spots` to fetch — `0`-indexed, matching
+    /// `GarageService.fetchSpots(page:)`/`fetchSpots(spotterID:page:)`.
+    private var nextSpotsPage = 0
 
     /// The in-flight `load()` call, if any — cancelled before a new one
     /// starts so `.task` (on appear) and `.refreshable` (pull-to-refresh)
     /// racing each other can't interleave and overwrite state out of order.
     private var loadTask: Task<Void, Never>?
+
+    /// Egress + layout guard for the appear/tab-switch path — same rationale
+    /// as `HomeViewModel.lastFetchTime`. The Garage tab's `.task` re-fires
+    /// every time the tab is re-selected, but this `@StateObject` instance
+    /// (and thus this timestamp) survives across switches. `loadIfStale()`
+    /// (the appear path) skips the reload within `appearRefreshCooldown`,
+    /// leaving the cars/spots grids, the loaded spot pages, and scroll
+    /// position untouched instead of collapsing the Spotted grid back to
+    /// page 0. Stamped by `performLoad` on every fetch, so pull-to-refresh
+    /// and Retry (which call `load()` directly, ungated) also reset the
+    /// clock. A profile-preview sheet gets a fresh view model per open
+    /// (`lastFetchTime == nil`), so it always loads.
+    private var lastFetchTime: Date?
+    private static let appearRefreshCooldown: TimeInterval = 5 * 60
 
     init(targetUserID: UUID? = nil) {
         self.targetUserID = targetUserID
@@ -92,6 +111,17 @@ final class GarageViewModel: ObservableObject {
     /// neutral placeholder icon.
     func silhouetteType(for car: GarageCar) -> String? {
         silhouetteByMakeModel["\(car.make.lowercased())|\(car.model.lowercased())"]
+    }
+
+    /// Appear/tab-switch entry point (called by `GarageView`'s `.task`).
+    /// Skips the reload on a quick tab round-trip within `appearRefreshCooldown`
+    /// so the cars/spots grids and scroll position stay untouched — see
+    /// `lastFetchTime`. Pull-to-refresh and the error Retry button call
+    /// `load()` directly instead, so those explicit gestures always reload.
+    func loadIfStale() async {
+        let withinCooldown = lastFetchTime.map { Date().timeIntervalSince($0) < Self.appearRefreshCooldown } ?? false
+        guard !withinCooldown else { return }
+        await load()
     }
 
     /// Loads profile, cars, spots, and friend count in parallel, then
@@ -108,6 +138,10 @@ final class GarageViewModel: ObservableObject {
 
     private func performLoad() async {
         isLoading = true
+        // Stamped up front (like `HomeViewModel.performLoadHomeFeed`) so the
+        // appear cooldown measures from when a fetch starts, and repeated
+        // failed reloads can't hammer the backend — see `lastFetchTime`.
+        lastFetchTime = Date()
         defer { isLoading = false }
         do {
             let signedInUserID = try? await supabase.auth.session.user.id
@@ -131,7 +165,7 @@ final class GarageViewModel: ObservableObject {
         let userID = try await supabase.auth.session.user.id
         async let profileTask = userService.fetchProfile()
         async let carsTask = garageService.fetchCars()
-        async let spotsTask = garageService.fetchSpots(limit: Self.spotsGridLimit)
+        async let spotsTask = garageService.fetchSpots(page: 0)
         async let spotsCountTask = garageService.fetchSpotsCount(spotterID: userID)
         async let friendsTask = garageService.fetchFriendsCount()
         // Best-effort: a hiccup here should never block loading the
@@ -151,6 +185,8 @@ final class GarageViewModel: ObservableObject {
         self.isPrivate = false
         self.isFriends = false
         self.hasPendingFriendRequest = false
+        nextSpotsPage = 1
+        hasMorePages = spots.count == GarageService.spotsPageSize
         applySilhouettes(silhouettes)
         loadErrorMessage = nil
 
@@ -202,11 +238,12 @@ final class GarageViewModel: ObservableObject {
             likeSummaries = [:]
             activityIDsBySpot = [:]
             commentCounts = [:]
+            hasMorePages = false
             return
         }
 
         async let carsTask = garageService.fetchCars(ownerID: userID)
-        async let spotsTask = garageService.fetchSpots(spotterID: userID, limit: Self.spotsGridLimit)
+        async let spotsTask = garageService.fetchSpots(spotterID: userID, page: 0)
         async let spotsCountTask = garageService.fetchSpotsCount(spotterID: userID)
         async let friendsCountTask = friendService.fetchFriends(userID: userID).count
         // Best-effort: a hiccup here should never block loading the
@@ -222,6 +259,8 @@ final class GarageViewModel: ObservableObject {
         self.spots = spots
         self.spotsCount = spotsCount
         self.friendsCount = friendsCount
+        nextSpotsPage = 1
+        hasMorePages = spots.count == GarageService.spotsPageSize
         applySilhouettes(silhouettes)
 
         if let mods = try? await garageService.fetchModifications(carIDs: cars.map(\.id)) {
@@ -231,6 +270,49 @@ final class GarageViewModel: ObservableObject {
             likeSummaries = summaries
         }
         await loadCommentData(for: spots)
+    }
+
+    /// Fetches the next page (`GarageService.spotsPageSize` rows) and
+    /// appends it — called when the Spotted grid's trailing row/footer
+    /// appears, same pattern as `NotificationCenterViewModel.loadMoreNotifications()`.
+    /// Merges (rather than replaces) `likeSummaries`/`activityIDsBySpot`/
+    /// `commentCounts` for the newly appended spots so already-loaded spots
+    /// keep their state.
+    func loadMoreSpots() async {
+        // Bail if: no more pages, a page fetch is already in flight, the
+        // initial load hasn't finished (would race page 0), or pagination
+        // hasn't been seeded yet (`nextSpotsPage == 0` means `load()` never ran).
+        guard hasMorePages, !isLoadingMore, !isLoading, nextSpotsPage > 0 else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        do {
+            let newSpots: [Spot]
+            if isCurrentUser {
+                newSpots = try await garageService.fetchSpots(page: nextSpotsPage)
+            } else if let targetUserID {
+                newSpots = try await garageService.fetchSpots(spotterID: targetUserID, page: nextSpotsPage)
+            } else {
+                return
+            }
+            spots.append(contentsOf: newSpots)
+            nextSpotsPage += 1
+            hasMorePages = newSpots.count == GarageService.spotsPageSize
+
+            // Best-effort, same reasoning as the initial load — a hiccup
+            // here just leaves the newly appended spots at an untouched
+            // 0/unliked, 0-comment state until the next full reload.
+            if let newLikes = try? await spotLikeService.fetchLikeSummaries(spotIDs: newSpots.map(\.id)) {
+                for (key, value) in newLikes { likeSummaries[key] = value }
+            }
+            if let newActivityIDs = try? await activityService.fetchActivityIDs(forSpotIDs: newSpots.map(\.id)) {
+                for (key, value) in newActivityIDs { activityIDsBySpot[key] = value }
+                if let newCounts = try? await commentService.fetchCommentCounts(activityIDs: Array(newActivityIDs.values)) {
+                    for (key, value) in newCounts { commentCounts[key] = value }
+                }
+            }
+        } catch {
+            loadErrorMessage = error.localizedDescription
+        }
     }
 
     /// Best-effort, same reasoning as the like-summary fetches above — a

@@ -16,19 +16,6 @@ struct GarageView: View {
     @State private var showSettings = false
     @State private var showShareProfileSheet = false
     @State private var selectedMainTab: GarageMainTab = .cars
-    /// Tabs whose content has been rendered at least once. `.page`-style
-    /// `TabView` builds every child's body immediately (it isn't lazy like
-    /// `List`/`LazyVGrid`), so without this guard opening Garage would kick
-    /// off every `LazyImage` fetch in the Dream and Spotted tabs — full
-    /// photo grids the user may never swipe to — the instant the Cars tab
-    /// appears. Once a tab is visited it stays rendered (no re-fetch flicker
-    /// on switching back). `.dream` is pre-seeded (not lazily added on
-    /// first visit like `.spotted`) because swapping its page from
-    /// `Color.clear` to real content *during* the first swipe/tap
-    /// transition into it raced with `TabView(.page)`'s paging animation
-    /// and overshot straight through to Spotted.
-    @State private var visitedTabs: Set<GarageMainTab> = [.cars, .dream]
-
     @StateObject private var statsViewModel = GarageStatsModalViewModel()
 
     init(userID: UUID? = nil) {
@@ -97,13 +84,10 @@ struct GarageView: View {
 
                     TabView(selection: $selectedMainTab) {
                         carsTab.tag(GarageMainTab.cars)
-                        lazyTab(.dream) { dreamTab }.tag(GarageMainTab.dream)
-                        lazyTab(.spotted) { spottedTab }.tag(GarageMainTab.spotted)
+                        dreamTab.tag(GarageMainTab.dream)
+                        spottedTab.tag(GarageMainTab.spotted)
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
-                    .onChange(of: selectedMainTab) { _, newValue in
-                        visitedTabs.insert(newValue)
-                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -112,7 +96,7 @@ struct GarageView: View {
                 ProgressView().tint(GAC.textMuted)
             }
         }
-        .task { await viewModel.load() }
+        .task { await viewModel.loadIfStale() }
         .sheet(item: $editorMode) { mode in
             GarageCarEditorView(mode: mode) { savedCar in
                 viewModel.upsertCar(savedCar)
@@ -367,17 +351,6 @@ struct GarageView: View {
         .padding(.top, 80)
     }
 
-    /// Defers building `content` until `tab` has actually been selected —
-    /// see `visitedTabs`.
-    @ViewBuilder
-    private func lazyTab<Content: View>(_ tab: GarageMainTab, @ViewBuilder content: () -> Content) -> some View {
-        if visitedTabs.contains(tab) {
-            content()
-        } else {
-            Color.clear
-        }
-    }
-
     private var carsTab: some View {
         ScrollView {
             CarCarouselSection(
@@ -439,7 +412,10 @@ struct GarageView: View {
                 onToggleLike: { spot in Task { await viewModel.toggleLike(spot) } },
                 onCommentCountChange: { activityID, count in viewModel.setCommentCount(activityID: activityID, count: count) },
                 spotActivity: { spot in viewModel.spotActivity(for: spot) },
-                isCurrentUser: viewModel.isCurrentUser
+                isCurrentUser: viewModel.isCurrentUser,
+                hasMorePages: viewModel.hasMorePages,
+                isLoadingMore: viewModel.isLoadingMore,
+                onLoadMore: { Task { await viewModel.loadMoreSpots() } }
             )
             .padding(.top, 16)
             .padding(.bottom, 40)

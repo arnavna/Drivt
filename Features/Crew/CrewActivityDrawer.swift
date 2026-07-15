@@ -24,6 +24,13 @@ struct ActivityDrawerView: View {
     /// scroll gesture. Only unlocked at 100% height (cluster filter, or a
     /// manual drag all the way up).
     let isScrollLocked: Bool
+    /// Whether another page of the (unfiltered) base feed is available —
+    /// drives the trailing loader row below. Callers should pass `false`
+    /// whenever `isFilterActive` is true: a cluster filter's `pins` is a
+    /// fixed snapshot, not something more pages get appended to.
+    let hasMorePages: Bool
+    let isLoadingMore: Bool
+    let onLoadMore: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -50,6 +57,34 @@ struct ActivityDrawerView: View {
                                 if index < pins.count - 1 {
                                     Divider().background(AppColor.border).padding(.leading, 66)
                                 }
+                            }
+
+                            // Bottom loader row — the ONLY paging trigger, same
+                            // pattern as `NotificationCenterView`'s. Never shown
+                            // while `isFilterActive` (a cluster's `pins` is a
+                            // fixed snapshot, not paged) — see `hasMorePages`'s
+                            // doc. Its `.onAppear` fires solely because it's the
+                            // last lazy child of the LazyVStack.
+                            if !isFilterActive && hasMorePages {
+                                Button(action: onLoadMore) {
+                                    HStack {
+                                        Spacer()
+                                        if isLoadingMore {
+                                            ProgressView().tint(.white)
+                                        } else {
+                                            Image(systemName: "chevron.compact.down")
+                                                .font(.system(size: 20, weight: .semibold))
+                                                .foregroundColor(.white)
+                                        }
+                                        Spacer()
+                                    }
+                                    .padding(.vertical, 12)
+                                    .frame(maxWidth: .infinity)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(isLoadingMore)
+                                .onAppear(perform: onLoadMore)
                             }
                         }
                     }

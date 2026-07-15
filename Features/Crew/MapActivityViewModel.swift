@@ -80,6 +80,39 @@ final class MapActivityViewModel: ObservableObject {
     /// Grouped/single items for whatever the map's camera currently frames —
     /// see `updateVisibleItems(region:)`.
     @Published var visibleItems: [MapItem] = []
+    @Published var isLoadingMore = false
+
+    /// True as long as the most recently loaded page came back full — see
+    /// `HomeViewModel.hasMorePages` for the same pattern. Reset implicitly on
+    /// every fresh `load()`.
+    @Published private(set) var hasMorePages = true
+
+    /// Next page to fetch — `0`-indexed, matching
+    /// `ActivityService.fetchMapActivities(actorIDs:page:)`.
+    private var nextPage = 0
+
+    /// Accepted-friend + self actor ids resolved once per `load()` — reused
+    /// by `loadMoreMapActivities()` so paging through later pages doesn't
+    /// re-run the friendship queries on every "load more".
+    private var mapActivityActorIDs: [UUID] = []
+
+    /// The region `updateVisibleItems(region:)` was last called with —
+    /// re-applied after `loadMoreMapActivities()` appends new pins so the
+    /// currently-framed viewport's clustering reflects the newly loaded rows
+    /// without waiting for the next camera settle.
+    private var lastVisibleRegion: MKCoordinateRegion?
+
+    /// Egress + layout guard for the appear/tab-switch path — same rationale
+    /// as `HomeViewModel.lastFetchTime`. `load()` re-fires every time the Map
+    /// tab is re-selected (`.task` re-runs), but this `@StateObject` instance
+    /// (and thus this timestamp) survives across switches. A quick tab
+    /// round-trip within `appearRefreshCooldown` skips the reload entirely,
+    /// leaving `pins`, `visibleItems`, the loaded pages, and the map camera
+    /// untouched. First appearance (`lastFetchTime == nil`) always loads.
+    /// There's no pull-to-refresh gesture on the map, so `load()` is the only
+    /// path this gates.
+    private var lastFetchTime: Date?
+    private static let appearRefreshCooldown: TimeInterval = 5 * 60
 
     private let activityService = ActivityService()
     private let userService = UserService()
@@ -101,6 +134,13 @@ final class MapActivityViewModel: ObservableObject {
     )
 
     func load() async {
+        // Skip the auto-refresh on a quick tab switch back — keeps pins, the
+        // drawer list, and the map camera untouched. First appearance always
+        // loads. See `lastFetchTime`.
+        let withinCooldown = lastFetchTime.map { Date().timeIntervalSince($0) < Self.appearRefreshCooldown } ?? false
+        if withinCooldown { return }
+        lastFetchTime = Date()
+
         currentUserID = try? await supabase.auth.session.user.id
         if let profile = try? await userService.fetchProfile() {
             currentUserDisplayName = profile.displayName ?? profile.username
@@ -123,6 +163,7 @@ final class MapActivityViewModel: ObservableObject {
     /// each bucket into a `.single` or `.cluster` item. Call this whenever
     /// the map's camera settles — see `CrewMapView`'s `.onMapCameraChange`.
     func updateVisibleItems(region: MKCoordinateRegion) {
+        lastVisibleRegion = region
         // Padded past the strict viewport so pins just outside it don't pop
         // in/out abruptly while panning.
         let latPad = region.span.latitudeDelta * 0.6
@@ -223,47 +264,57 @@ final class MapActivityViewModel: ObservableObject {
         }
     }
 
+    /// Maps raw `MapActivityEntry` rows (already privacy/coordinate-filtered
+    /// by `ActivityService.fetchMapActivities`) into the pin-building tuple
+    /// `loadPins()`/`loadMoreMapActivities()` both turn into `MapActivityPin`s.
+    private func buildPinComponents(from entries: [MapActivityEntry]) -> [(id: UUID, coordinate: CLLocationCoordinate2D, isOwn: Bool, spotActivity: SpotActivity)] {
+        let meID = currentUserID
+        return entries.compactMap { entry in
+            guard
+                let spotSummary = entry.spot,
+                let lat  = spotSummary.latitude,
+                let lng  = spotSummary.longitude
+            else { return nil }
+
+            let isOwn = meID != nil && entry.actorID == meID
+            let name  = isOwn ? (currentUserDisplayName ?? "You") : (entry.actor?.name ?? "Friend")
+
+            let spot = Spot(
+                id: spotSummary.id,
+                spotterID: entry.actorID,
+                make: spotSummary.make,
+                model: spotSummary.model,
+                year: spotSummary.year,
+                imageURL: spotSummary.imageURL,
+                latitude: lat,
+                longitude: lng,
+                locationLabel: spotSummary.locationLabel,
+                note: spotSummary.note,
+                spottedAt: spotSummary.spottedAt,
+                carDefinition: spotSummary.carDefinition
+            )
+            let spotActivity = SpotActivity(
+                id: entry.id,
+                spot: spot,
+                actorID: entry.actorID,
+                personName: name,
+                avatarURL: entry.actor?.avatarURL,
+                timeAgo: entry.createdAt.mapRelativeLabel()
+            )
+            return (entry.id, CLLocationCoordinate2D(latitude: lat, longitude: lng), isOwn, spotActivity)
+        }
+    }
+
     private func loadPins() async {
         isLoading = true
         defer { isLoading = false }
         await runCatchingCancellation {
-            let entries = try await activityService.fetchMapActivities()
-            let meID = self.currentUserID
+            let actorIDs = try await activityService.fetchMapActivityActorIDs()
+            try Task.checkCancellation()
+            mapActivityActorIDs = actorIDs
 
-            let built: [(id: UUID, coordinate: CLLocationCoordinate2D, isOwn: Bool, spotActivity: SpotActivity)] = entries.compactMap { entry in
-                guard
-                    let spotSummary = entry.spot,
-                    let lat  = spotSummary.latitude,
-                    let lng  = spotSummary.longitude
-                else { return nil }
-
-                let isOwn = meID != nil && entry.actorID == meID
-                let name  = isOwn ? (currentUserDisplayName ?? "You") : (entry.actor?.name ?? "Friend")
-
-                let spot = Spot(
-                    id: spotSummary.id,
-                    spotterID: entry.actorID,
-                    make: spotSummary.make,
-                    model: spotSummary.model,
-                    year: spotSummary.year,
-                    imageURL: spotSummary.imageURL,
-                    latitude: lat,
-                    longitude: lng,
-                    locationLabel: spotSummary.locationLabel,
-                    note: spotSummary.note,
-                    spottedAt: spotSummary.spottedAt,
-                    carDefinition: spotSummary.carDefinition
-                )
-                let spotActivity = SpotActivity(
-                    id: entry.id,
-                    spot: spot,
-                    actorID: entry.actorID,
-                    personName: name,
-                    avatarURL: entry.actor?.avatarURL,
-                    timeAgo: entry.createdAt.mapRelativeLabel()
-                )
-                return (entry.id, CLLocationCoordinate2D(latitude: lat, longitude: lng), isOwn, spotActivity)
-            }
+            let page = try await activityService.fetchMapActivities(actorIDs: actorIDs, page: 0)
+            let built = buildPinComponents(from: page.entries)
 
             // Best-effort — same reasoning as `HomeViewModel.performLoadHomeFeed`:
             // a like/comment-count hiccup shouldn't fail the whole map load,
@@ -285,9 +336,53 @@ final class MapActivityViewModel: ObservableObject {
                     commentCount: commentCounts[item.spotActivity.id] ?? 0
                 )
             }
+            nextPage = 1
+            hasMorePages = page.hasMorePages
             errorMessage = nil
         } onError: { message in
             self.errorMessage = message
+        }
+    }
+
+    /// Fetches the next page (`ActivityService.mapActivityPageSize` raw rows)
+    /// and appends the resulting pins — called from the drawer's trailing
+    /// loader row while browsing the full feed. The drawer only wires this up
+    /// when no cluster filter (or post-detail) is active — a cluster's pins
+    /// are a fixed snapshot of whatever was already loaded when it was
+    /// tapped (see `CrewMapView.focusMap(onCluster:)`), so there's no
+    /// separate per-cluster fetch to conflict with base-feed paging.
+    func loadMoreMapActivities() async {
+        guard hasMorePages, !isLoadingMore, !isLoading, nextPage > 0 else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        do {
+            let page = try await activityService.fetchMapActivities(actorIDs: mapActivityActorIDs, page: nextPage)
+            let built = buildPinComponents(from: page.entries)
+            nextPage += 1
+            hasMorePages = page.hasMorePages
+            guard !built.isEmpty else { return }
+
+            let spotIDs = built.map { $0.spotActivity.spotID }
+            let activityIDs = built.map { $0.spotActivity.id }
+            let newLikes = (try? await spotLikeService.fetchLikeSummaries(spotIDs: spotIDs)) ?? [:]
+            let newCounts = (try? await commentService.fetchCommentCounts(activityIDs: activityIDs)) ?? [:]
+
+            let newPins = built.map { item in
+                MapActivityPin(
+                    id: item.id,
+                    coordinate: item.coordinate,
+                    isCurrentUser: item.isOwn,
+                    spotActivity: item.spotActivity,
+                    likeSummary: newLikes[item.spotActivity.spotID] ?? SpotLikeSummary(count: 0, likedByMe: false),
+                    commentCount: newCounts[item.spotActivity.id] ?? 0
+                )
+            }
+            pins.append(contentsOf: newPins)
+            if let lastVisibleRegion {
+                updateVisibleItems(region: lastVisibleRegion)
+            }
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 
