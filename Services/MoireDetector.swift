@@ -18,16 +18,55 @@ import Accelerate
 /// signal. (A real-valued image's FFT is *always* Hermitian-symmetric, so
 /// peak symmetry by itself is never diagnostic — every image has it.)
 ///
-/// SHADOW MODE: not wired into `ScreenPhotoDetector`'s combined score yet.
-/// Hand-written Accelerate/vDSP FFT code is easy to get subtly wrong
+/// SHADOW MODE — and, per real test data below, staying that way for the
+/// foreseeable future. Not wired into `ScreenPhotoDetector`'s combined
+/// score.
+///
+/// STATUS (2026-07-14): tested against real device captures via
+/// `logOnlyScore`'s console output. A known screen photo (laptop showing a
+/// car listing, `ScreenPhotoDetector` score 1.1 — an easy, confident catch
+/// on the other three signals) scored `peakConcentrationScore=0.527`. A
+/// real outdoor car photo (driveway, trees, a basketball hoop's net —
+/// plenty of its own high-frequency texture) scored `0.528`. Essentially
+/// no separation between the two classes on the very first real
+/// comparison — this specific metric (share of unmasked spectral energy
+/// held by the top 2% of bins) doesn't appear to isolate anything
+/// moiré-specific; it's plausibly just measuring "how textured is this
+/// photo," which ordinary scenes and screens can both score high on.
+///
+/// Confirmed by outside research, not just this one bad result: a public
+/// reference implementation (github.com/AmadeusITGroup/Moire-Pattern-Detection)
+/// solves this with a trained CNN over wavelet-decomposed sub-bands, and
+/// its own documentation states plainly that a CNN "outperforms simple
+/// frequency thresholding" — i.e. the naive peak-concentration approach
+/// this file takes is a known-weak category of solution, not just a
+/// tuning problem. That repo ships no pretrained weights (training
+/// scripts only), so adopting it properly would mean collecting a real
+/// labeled dataset of screen vs. real car photos (we have exactly 2
+/// samples right now), training a model, and porting both the wavelet
+/// preprocessing and inference to run on-device (CoreML) — a multi-week
+/// project, not a threshold tweak, and one that would be solving a
+/// problem `ScreenPhotoDetector`'s existing three signals (rectangle,
+/// text density, OCR content) are already handling well without it (1.1
+/// vs. the 0.6 threshold on the one real screen photo tested, clean 0.0
+/// on the real car photo).
+///
+/// Decision: not pursuing this further right now. Left in place, dormant,
+/// rather than deleted — the FFT plumbing itself ran successfully on a
+/// real device with no crashes, so if a real labeled dataset and appetite
+/// for a proper CNN/CoreML pipeline exist later, this is a reasonable
+/// starting point for preprocessing, not a dead end. Until then, don't
+/// spend more time retuning `peakConcentrationScore`'s masking/threshold
+/// constants — the problem is very likely the metric's category, not its
+/// calibration.
+///
+/// Hand-written Accelerate/vDSP FFT code is also easy to get subtly wrong
 /// (packing format, axis conventions, off-by-one buffer sizing) in ways
-/// that only show up at runtime, and none of this could be compiled or
-/// run against a real screen photo during development (see CLAUDE.md's
-/// build restriction — this file has never been built). `logOnlyScore`
-/// is meant to be exercised and its console output compared against known
-/// screen vs. real photos — and to confirm it doesn't crash — before
-/// `peakConcentrationScore` is ever folded into a real weight in
-/// `ScreenPhotoDetector`.
+/// that only show up at runtime; none of this was compiled or run before
+/// the device tests referenced above (see CLAUDE.md's build restriction).
+/// It happened to run without crashing across the samples tested so far,
+/// but that's a small sample size — worth keeping in mind if this is ever
+/// revisited.
 enum MoireDetector {
     /// Analysis resolution — must be a power of two for `vDSP`'s FFT. 256
     /// balances catching pixel-grid-scale frequencies against keeping the
