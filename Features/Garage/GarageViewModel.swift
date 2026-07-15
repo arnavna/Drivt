@@ -342,6 +342,24 @@ final class GarageViewModel: ObservableObject {
         }
     }
 
+    func applyDreamReorder(_ reordered: [GarageCar]) {
+        dreamCars = reordered
+    }
+
+    func saveDreamReorder() async {
+        let orderedIDs = dreamCars.map(\.id)
+        do {
+            try await garageService.updateSortOrder(orderedIDs: orderedIDs)
+            actionErrorMessage = nil
+        } catch {
+            actionErrorMessage = "Couldn't save order: \(error.localizedDescription)"
+            if let cars = try? await garageService.fetchCars() {
+                ownedCars = cars.filter { $0.carType == .owned }
+                dreamCars = cars.filter { $0.carType == .dream }
+            }
+        }
+    }
+
     /// Keeps the Garage stats row's friend count in sync when a friend is
     /// removed from the stats modal (which owns its own friends list), so the
     /// count doesn't stay stale until the next full `load()`.

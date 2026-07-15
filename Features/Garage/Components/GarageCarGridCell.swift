@@ -5,24 +5,15 @@ import SwiftUI
 /// sheet — unlike the hero card, there's no inline menu here; edit/delete
 /// live in that detail sheet, matching the design's small grid tiles.
 ///
-/// When `isReordering` is true the card renders action-button overlays
-/// instead of the normal tap-to-detail behaviour:
-///   • Crown button — promotes this car to Daily Driver (index 0).
-///   • Swap button  — shifts left in the grid (only shown when there's a
-///     neighbour to the left, i.e. `onShift != nil`).
+/// Selection state (opacity, scale, border glow) for reorder mode is
+/// applied as modifiers by the parent — this card has no knowledge of
+/// whether reordering is active.
 struct GarageCarGridCell: View {
     let car: GarageCar
     var silhouetteType: String? = nil
     var subtitle: String = ""
     var modifications: [CarModification] = []
     let onTap: () -> Void
-    var isReordering: Bool = false
-    /// Called when the user taps the crown icon to make this the daily driver.
-    var onMakeDaily: (() -> Void)? = nil
-    /// Called when the user taps the swap icon to shift left in the grid.
-    /// `nil` means there is no left neighbour (this car is already first in
-    /// the grid) so the button is hidden.
-    var onShift: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -33,14 +24,6 @@ struct GarageCarGridCell: View {
                 CarSilhouetteView(silhouetteType: silhouetteType)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(10)
-            }
-            .overlay(alignment: .topTrailing) {
-                if isReordering {
-                    reorderButtons
-                        .padding(.top, 6)
-                        .padding(.trailing, 6)
-                        .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .topTrailing)))
-                }
             }
 
             // Text block — takes its natural height; the ZStack above
@@ -56,7 +39,7 @@ struct GarageCarGridCell: View {
                         .foregroundColor(GAC.textFaint)
                         .lineLimit(1)
                         .opacity(subtitle.isEmpty ? 0 : 1)
-                    if !modifications.isEmpty && !isReordering {
+                    if !modifications.isEmpty {
                         Spacer(minLength: 0)
                         ModificationBadgeRow(modifications: modifications, compact: true)
                     }
@@ -74,10 +57,7 @@ struct GarageCarGridCell: View {
         .frame(maxWidth: .infinity, minHeight: 136, alignment: .leading)
         .background(GAC.raised)
         .cornerRadius(14)
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(
-            isReordering ? GAC.amber.opacity(0.35) : GAC.border,
-            lineWidth: isReordering ? 1.5 : 1
-        ))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(GAC.border, lineWidth: 1))
         // Faint ambient glow tinted by the car's own color — low opacity,
         // wide blur so it diffuses into the background rather than reading
         // as a sharp colored outline around the tile.
@@ -85,33 +65,6 @@ struct GarageCarGridCell: View {
         .shadow(color: accentColor.opacity(0.06), radius: 16, x: 0, y: 5)
         .contentShape(RoundedRectangle(cornerRadius: 14))
         .onTapGesture(perform: onTap)
-    }
-
-    @ViewBuilder
-    private var reorderButtons: some View {
-        HStack(spacing: 4) {
-            // Shift left in the grid — hidden when this car is already
-            // the first grid item (onShift == nil).
-            if let onShift {
-                reorderButton(icon: "arrow.left", action: onShift)
-            }
-            // Promote to Daily Driver slot.
-            if let onMakeDaily {
-                reorderButton(icon: "crown.fill", action: onMakeDaily)
-            }
-        }
-    }
-
-    private func reorderButton(icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(GAC.amber)
-                .frame(width: 28, height: 28)
-                .background(GAC.raised.opacity(0.92))
-                .cornerRadius(7)
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(GAC.amber.opacity(0.5), lineWidth: 1))
-        }
     }
 
     private var accentColor: Color {
