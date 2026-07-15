@@ -1,0 +1,173 @@
+import SwiftUI
+import NukeUI
+import Nuke
+
+/// "Your Spots" — every car this user has claimed in a Spot Race game, one
+/// sortable full-screen list. Deliberately its own screen, not an inline
+/// accordion on `ActiveGameView`: the whole point is keeping the active
+/// game page uncluttered no matter how many cars someone has spotted, and
+/// a long sortable list needs its own room for a sort control that an
+/// inline expansion or a bottom sheet doesn't comfortably have.
+struct MySpotsView: View {
+    @StateObject private var viewModel: MySpotsViewModel
+
+    init(gameID: UUID) {
+        _viewModel = StateObject(wrappedValue: MySpotsViewModel(gameID: gameID))
+    }
+
+    var body: some View {
+        ZStack {
+            GC.bg.ignoresSafeArea()
+
+            if viewModel.isLoading && viewModel.entries.isEmpty {
+                ProgressView().tint(GC.textFaint)
+            } else if viewModel.entries.isEmpty {
+                emptyState
+            } else {
+                content
+            }
+        }
+        .navigationTitle("Your Spots")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await viewModel.load() }
+        .refreshable { await viewModel.load() }
+    }
+
+    // MARK: - Empty state
+
+    private var emptyState: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "car.side.fill")
+                .font(.system(size: 32))
+                .foregroundColor(GC.textFaint)
+            Text("No spots yet. Go spot something!")
+                .font(.subheadline)
+                .foregroundColor(GC.textMuted)
+        }
+    }
+
+    // MARK: - Content
+
+    private var content: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                sortPicker
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 4)
+                    .background(GC.bg)
+
+                if viewModel.sortMode == .rarity {
+                    ForEach(viewModel.groupedByRarity, id: \.title) { group in
+                        Section {
+                            ForEach(group.entries) { entry in
+                                spotRow(entry)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 6)
+                            }
+                        } header: {
+                            sectionHeader(group.title)
+                        }
+                    }
+                } else {
+                    ForEach(viewModel.sortedByBrand) { entry in
+                        spotRow(entry)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 6)
+                    }
+                }
+
+                Spacer(minLength: 24)
+            }
+        }
+    }
+
+    private var sortPicker: some View {
+        Picker("Sort", selection: $viewModel.sortMode) {
+            ForEach(MySpotsViewModel.SortMode.allCases, id: \.self) { mode in
+                Text(mode.rawValue).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title.uppercased())
+            .font(.caption.weight(.bold))
+            .foregroundColor(GC.textFaint)
+            .kerning(0.4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(GC.bg)
+    }
+
+    // MARK: - Row
+
+    private func spotRow(_ entry: MyGameSpotEntry) -> some View {
+        HStack(spacing: 12) {
+            thumbnail(entry)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.displayTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(GC.textMain)
+                    .lineLimit(1)
+
+                if let tier = entry.rarityTier {
+                    Text(tier.displayName.uppercased())
+                        .font(.caption2.weight(.bold))
+                        .foregroundColor(tier.badgeColor)
+                        .kerning(0.3)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(tier.badgeColor.opacity(0.16))
+                        .clipShape(Capsule())
+                }
+            }
+
+            Spacer()
+
+            Text("+\(entry.pointsCounted)")
+                .font(.subheadline.weight(.bold))
+                .foregroundColor(GC.green)
+        }
+        .padding(10)
+        .background(GC.raised)
+        .cornerRadius(12)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
+    }
+
+    private func thumbnail(_ entry: MyGameSpotEntry) -> some View {
+        let size: CGFloat = 48
+        return ZStack {
+            RoundedRectangle(cornerRadius: 9)
+                .fill(GC.surface)
+
+            if let urlString = entry.spot.imageURL,
+               let url = URL(string: urlString)?.supabaseThumbnail(width: Int(size), height: Int(size)) {
+                LazyImage(url: url) { state in
+                    if let image = state.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        Image(systemName: "car.fill")
+                            .foregroundColor(GC.textFaint)
+                    }
+                }
+                .processors([ImageProcessors.Resize(size: CGSize(width: size * 2, height: size * 2))])
+                .animation(.easeInOut(duration: 0.2))
+            } else {
+                Image(systemName: "car.fill")
+                    .foregroundColor(GC.textFaint)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+    }
+}
+
+#Preview {
+    NavigationStack {
+        MySpotsView(gameID: UUID())
+    }
+}

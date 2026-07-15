@@ -406,6 +406,26 @@ struct GameService {
         }
     }
 
+    /// This user's own claimed cars in `gameID` — every `game_spot_entries`
+    /// row they have, not capped like `fetchRecentQualifyingSpots`, since
+    /// "Your Spots" is meant to be sorted/browsed as a full personal
+    /// collection rather than skimmed as a recent-activity feed.
+    func fetchMySpots(gameID: UUID) async throws -> [MyGameSpotEntry] {
+        let userID = try await requireUserID()
+        return try await supabase
+            .from("game_spot_entries")
+            .select("""
+                id, points_counted, created_at,
+                spot:car_spots(make, model, image_url),
+                car_definition:car_definitions(rarity_tier)
+            """)
+            .eq("game_id", value: gameID)
+            .eq("user_id", value: userID)
+            .order("created_at", ascending: false)
+            .execute()
+            .value
+    }
+
     func fetchRecentQualifyingSpots(gameID: UUID, limit: Int = 25) async throws -> [GameQualifyingSpot] {
         try await supabase
             .from("game_qualifying_spots")

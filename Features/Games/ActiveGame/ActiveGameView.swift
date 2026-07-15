@@ -200,6 +200,33 @@ struct ActiveGameView: View {
                     .font(.caption)
                     .foregroundColor(GC.textFaint)
             }
+
+            // Nested inside the progress card, not a separate section on
+            // the page — keeps the active game screen from growing
+            // cluttered no matter how many cars someone's spotted, while
+            // still reading as a natural extension of "here's your
+            // progress" rather than an unrelated tap target. The full,
+            // sortable list lives on its own screen (MySpotsView) instead
+            // of expanding inline, since that scales cleanly to a large
+            // collection where an inline expansion or a bottom sheet
+            // wouldn't.
+            Divider().background(GC.border)
+            NavigationLink {
+                MySpotsView(gameID: game.id)
+            } label: {
+                HStack(spacing: 6) {
+                    Text("Your Spots")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(GC.textMuted)
+                    Spacer()
+                    Text("\(entry.qualifyingSpotCount)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(GC.textMain)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.bold))
+                        .foregroundColor(GC.textFaint)
+                }
+            }
         }
         .padding(16)
         .background(GC.raised)

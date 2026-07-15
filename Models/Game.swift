@@ -206,6 +206,57 @@ struct GameQualifyingSpot: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+/// A row from `game_spot_entries`, embedding the spot's own make/model/
+/// photo (always present, even for a no-catalog-match spot) and, if the
+/// spot matched a catalog entry, its rarity tier — what "Your Spots"
+/// (`MySpotsView`) reads. Unlike `GameQualifyingSpot` (the
+/// `game_qualifying_spots` view, scoped to *every* participant and capped
+/// at a handful of recent rows for a feed), this is always scoped to the
+/// signed-in user via `GameService.fetchMySpots` and returns everything
+/// they've claimed — meant to be sorted/browsed as a personal collection,
+/// not skimmed as recent activity.
+struct MyGameSpotEntry: Decodable, Sendable, Equatable, Identifiable {
+    let id: UUID
+    let pointsCounted: Int
+    let createdAt: Date
+    let spot: SpotSummary
+    /// `nil` when the spot never matched a catalog entry — still earns a
+    /// flat point and is exempt from repeat-prevention (see
+    /// `GameProgressService.qualifies`), shown as its own "Unrated" group
+    /// rather than dropped.
+    let carDefinition: CarDefinitionSummary?
+
+    struct SpotSummary: Decodable, Sendable, Equatable {
+        let make: String
+        let model: String
+        let imageURL: String?
+
+        enum CodingKeys: String, CodingKey {
+            case make, model
+            case imageURL = "image_url"
+        }
+    }
+
+    struct CarDefinitionSummary: Decodable, Sendable, Equatable {
+        let rarityTier: RarityTier
+
+        enum CodingKeys: String, CodingKey {
+            case rarityTier = "rarity_tier"
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case pointsCounted = "points_counted"
+        case createdAt = "created_at"
+        case spot
+        case carDefinition = "car_definition"
+    }
+
+    var displayTitle: String { "\(spot.make) \(spot.model)" }
+    var rarityTier: RarityTier? { carDefinition?.rarityTier }
+}
+
 /// A lighter row than the full `Game`, for the Games page's "Past Games"
 /// list — the winner's profile is joined in directly (via a PostgREST
 /// embed on `winner_user_id`) so the list can show a "so-and-so won"
