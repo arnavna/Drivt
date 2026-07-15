@@ -31,6 +31,14 @@ enum AppColor {
     static let garageBlue    = Color(hex: 0x4A8DFF)
     static let amber         = Color(hex: 0xFFB84D)
     static let successGreen  = Color(hex: 0x4CC96F)
+    /// Neutral/informational — deliberately not amber (reserved for
+    /// urgency/warnings, like the screen-photo detector's banner) or any
+    /// other reserved accent. For states that are expected/normal and
+    /// don't need the user to do anything about them, just be told —
+    /// e.g. "you already spotted this car, so it won't earn game points,
+    /// but posting is still fine." Muted and desaturated on purpose, so
+    /// it reads calmer than every other accent in this palette.
+    static let neutralInfo   = Color(hex: 0x8C94A6)
 
     // Text
     static let textMain  = Color(hex: 0xF7F2EA)

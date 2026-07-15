@@ -36,6 +36,17 @@ final class CameraSpottingViewModel: ObservableObject {
     /// see `SpotScreenPhotoWarningBanner` for the soft-warning UI this
     /// drives on the confirmation screen.
     @Published private(set) var isLikelyScreenPhoto = false
+    /// Whether this spot's matched car has already been claimed by the
+    /// user in their active Spot Race game — see
+    /// `GameProgressService.isCarAlreadyClaimedInActiveGame`. Purely
+    /// informational, computed once recognition (including any second
+    /// pass) settles: never blocks submission and doesn't affect
+    /// `earnsPoints` — that's about this *spot's* own points, which are
+    /// unaffected; this is specifically about whether *this game* will
+    /// count it, mirrored (advisory only) from the authoritative
+    /// server-side check at actual submit time. See
+    /// `SpotAlreadyClaimedBanner` for the UI this drives.
+    @Published private(set) var isAlreadyClaimedInActiveGame = false
 
     @Published var year = ""
     @Published var make = ""
@@ -216,6 +227,16 @@ final class CameraSpottingViewModel: ObservableObject {
             matchedDefinition = nil
         }
 
+        // Checked once matchedDefinition is final (after any second pass
+        // above) — best-effort, never blocks the confirmation screen.
+        if let matchedDefinition {
+            isAlreadyClaimedInActiveGame = await gameProgressService.isCarAlreadyClaimedInActiveGame(
+                carDefinitionID: matchedDefinition.definition.id
+            )
+        } else {
+            isAlreadyClaimedInActiveGame = false
+        }
+
         // Location isn't needed until submit — resolve it in the background
         // so a slow GPS fix never blocks the confirmation screen.
         Task { [weak self] in
@@ -324,6 +345,7 @@ final class CameraSpottingViewModel: ObservableObject {
         matchedDefinition = nil
         localQualityScore = nil
         isLikelyScreenPhoto = false
+        isAlreadyClaimedInActiveGame = false
         uploadedImageURL = nil
         year = ""; make = ""; model = ""; color = ""; trim = ""; caption = ""; locationLabel = ""
         latitude = nil; longitude = nil

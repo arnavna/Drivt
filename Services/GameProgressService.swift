@@ -89,6 +89,37 @@ struct GameProgressService {
         }
     }
 
+    /// Whether the signed-in user's current active most-points-by-end-time
+    /// game (if any — a user can only ever have one active game at a time,
+    /// see `GameService.createSpotRaceGame`) already has an entry for
+    /// `carDefinitionID` recorded against them. Surfaced in the UI *before*
+    /// submission (see `CameraSpottingViewModel.isAlreadyClaimedInActiveGame`)
+    /// so the user knows ahead of time this won't earn game points — this
+    /// mirrors, but doesn't replace, the authoritative repeat check
+    /// `qualifies()` already does server-side inside
+    /// `recordSpotAgainstActiveGames` at actual submit time. Best-effort:
+    /// `false` on any failure or when there's no qualifying active game,
+    /// never throws — this is advisory only, never a gate on posting.
+    func isCarAlreadyClaimedInActiveGame(carDefinitionID: UUID) async -> Bool {
+        guard let userID = try? await requireUserID() else { return false }
+        guard let activeGames = try? await gameService.fetchActiveGamesForCurrentUser(),
+              let game = activeGames.first(where: { $0.winCondition == .mostPointsByEndTime }) else {
+            return false
+        }
+
+        struct ExistingRow: Decodable { let id: UUID }
+        let rows: [ExistingRow] = (try? await supabase
+            .from("game_spot_entries")
+            .select("id")
+            .eq("game_id", value: game.id)
+            .eq("user_id", value: userID)
+            .eq("car_definition_id", value: carDefinitionID)
+            .limit(1)
+            .execute()
+            .value) ?? []
+        return !rows.isEmpty
+    }
+
     /// Whether a spot has passed anti-cheat verification/scoring at all —
     /// the one gate every game, regardless of win condition, always
     /// applies. Pure/static and `internal` (not `private`) so it's
