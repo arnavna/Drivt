@@ -65,7 +65,7 @@ enum GameRepeatPolicy: String, Codable, Sendable, CaseIterable, Equatable {
         case .perUser:
             return "Cars you've already spotted won't earn points again, but everyone plays independently."
         case .global:
-            return "Once someone claims a car, it's off-limits to everyone else — first to spot it wins the points."
+            return "Once someone claims a car, it's off-limits to everyone else. First to spot it wins the points."
         }
     }
 }
