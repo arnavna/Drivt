@@ -232,8 +232,10 @@ struct CarRecognitionService {
 
     /// Lowercased word tokens with punctuation/hyphens/spaces all treated
     /// as separators — e.g. "RAV4-Hybrid" and "rav4 hybrid" both tokenize
-    /// to {"rav4", "hybrid"}.
-    private static func normalizedTokens(_ text: String) -> Set<String> {
+    /// to {"rav4", "hybrid"}. Not `private` — `CarDefinitionService` reuses
+    /// this same tokenization for its own fuzzy catalog-match fallback, so
+    /// both call sites agree on what counts as "the same word."
+    static func normalizedTokens(_ text: String) -> Set<String> {
         let cleaned = text.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " }
         return Set(String(cleaned).split(separator: " ").map(String.init))
     }

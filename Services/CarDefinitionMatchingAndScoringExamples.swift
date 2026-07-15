@@ -39,6 +39,12 @@ enum CarDefinitionMatchingExamples {
             // below can prove a user-typed (not AI-confirmed) trim never
             // matches into it.
             definition(make: "BMW", model: "3 Series", trim: "M3", yearStart: 1990, yearEnd: 2026, bodyStyle: "sedan", rarityTier: .enthusiast, basePoints: 75),
+            // Fuzzy-match fixtures: catalog has no "CR-V Hybrid" row at
+            // all, and splits Corvette into a base row plus a separate,
+            // rarer "Corvette Stingray" row.
+            definition(make: "Honda", model: "CR-V", yearStart: 1996, yearEnd: 2026, bodyStyle: "SUV", rarityTier: .common, basePoints: 10),
+            definition(make: "Chevrolet", model: "Corvette", yearStart: 1953, yearEnd: 2026, bodyStyle: "coupe", rarityTier: .enthusiast, basePoints: 50),
+            definition(make: "Chevrolet", model: "Corvette Stingray", yearStart: 2020, yearEnd: 2026, bodyStyle: "coupe", rarityTier: .rare, basePoints: 100),
             definition(make: "Generic", model: "Sedan", yearStart: 1990, yearEnd: 2026, bodyStyle: "sedan", rarityTier: .common, basePoints: 10),
         ]
     }
@@ -94,6 +100,48 @@ enum CarDefinitionMatchingExamples {
             estimatedYearStart: nil, estimatedYearEnd: nil, bodyStyle: nil
         )
         check("no make/model match and no body style yields nil", noMatch == nil)
+
+        // --- Fuzzy fallback ---
+
+        // No "CR-V Hybrid" row exists at all — should fuzzy-resolve to
+        // the plain "CR-V" row rather than falling all the way to a
+        // generic/nil match.
+        let crvHybrid = CarDefinitionService.bestMatch(
+            among: candidates, make: "Honda", model: "CR-V Hybrid", trim: nil,
+            estimatedYearStart: 2022, estimatedYearEnd: 2022, bodyStyle: "SUV"
+        )
+        check("CR-V Hybrid fuzzy-matches the CR-V row", crvHybrid?.definition.model == "CR-V")
+        check("CR-V Hybrid fuzzy match quality is .fuzzyModel", crvHybrid?.quality == .fuzzyModel)
+
+        // A guess containing words from *both* the base Corvette and the
+        // more specific Corvette Stingray rows should resolve to the more
+        // specific one — the closest match still fully justified by what
+        // the guess actually said.
+        let corvetteStingrayVariant = CarDefinitionService.bestMatch(
+            among: candidates, make: "Chevrolet", model: "Corvette Stingray Convertible", trim: nil,
+            estimatedYearStart: 2021, estimatedYearEnd: 2021, bodyStyle: "coupe"
+        )
+        check(
+            "guess containing extra words resolves to the more specific Stingray row, not base Corvette",
+            corvetteStingrayVariant?.definition.model == "Corvette Stingray"
+        )
+
+        // Never guess upward: a guess containing "Corvette" but not
+        // "Stingray" must resolve to the plainer base Corvette row, never
+        // the more specific/rarer Stingray row it never actually named —
+        // even though "Corvette Sport" and "Corvette Stingray" share a word.
+        let vagueCorvetteGuess = CarDefinitionService.bestMatch(
+            among: candidates, make: "Chevrolet", model: "Corvette Sport", trim: nil,
+            estimatedYearStart: 2021, estimatedYearEnd: 2021, bodyStyle: "coupe"
+        )
+        check(
+            "a guess naming only the base model resolves to it, never the rarer Stingray row",
+            vagueCorvetteGuess?.definition.model == "Corvette"
+        )
+        check(
+            "that fuzzy match does not receive Stingray-level rarity/points",
+            vagueCorvetteGuess?.definition.rarityTier == .enthusiast && vagueCorvetteGuess?.definition.basePoints == 50
+        )
 
         // --- Scoring ---
 

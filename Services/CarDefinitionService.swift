@@ -18,6 +18,12 @@ struct CarDefinitionService {
         /// make + model matched; the estimated year range didn't overlap
         /// any candidate's year range (or no range was given).
         case makeModel
+        /// No exact make+model row existed, but a candidate's own model
+        /// name was fully contained in the guess (e.g. catalog has "CR-V",
+        /// guess was "CR-V Hybrid") — see `bestMatch`'s fuzzy fallback
+        /// tier. Never counts as an "exact model" for scoring purposes
+        /// (see `SpotScoringService`'s doc comment), same as `.makeModel`.
+        case fuzzyModel
         /// No make/model match at all — fell back to a generic, always-
         /// `.common`-tier placeholder keyed only on body style.
         case bodyStyleOnly
@@ -183,11 +189,19 @@ struct CarDefinitionService {
     /// 1. make + model + year-range-overlap + trim
     /// 2. make + model + year-range-overlap
     /// 3. make + model only (year range didn't overlap, or wasn't given)
-    /// 4. body style only, against the generic `.common`-tier placeholder
+    /// 4. fuzzy make + model — no candidate's model string exactly equals
+    ///    the guess, but some candidate's model *words* are all contained
+    ///    in the guess's words (e.g. catalog "CR-V", guess "CR-V Hybrid").
+    ///    Directional on purpose: only ever "guess contains catalog
+    ///    entry," never the reverse — a vague guess ("Corvette") must
+    ///    never resolve to a more specific/rarer trim row ("Corvette
+    ///    Z06") that happens to contain extra words the guess never said.
+    ///    See `fuzzyModelMatch`.
+    /// 5. body style only, against the generic `.common`-tier placeholder
     ///    rows seeded for exactly this case — never a specific real car,
     ///    since guessing a specific model from body style alone would
     ///    risk awarding a real car's rarity tier to an unidentified one
-    /// 5. `nil` — no basis to match anything
+    /// 6. `nil` — no basis to match anything
     static func bestMatch(
         among candidates: [CarDefinition],
         make: String,
@@ -223,6 +237,13 @@ struct CarDefinitionService {
             return Match(definition: makeModelMatches[0], quality: .makeModel)
         }
 
+        if let fuzzy = fuzzyModelMatch(
+            among: candidates, normalizedMake: normalizedMake, model: model,
+            estimatedYearStart: estimatedYearStart, estimatedYearEnd: estimatedYearEnd
+        ) {
+            return Match(definition: fuzzy, quality: .fuzzyModel)
+        }
+
         if let bodyStyle, !bodyStyle.trimmingCharacters(in: .whitespaces).isEmpty {
             let normalizedBodyStyle = normalize(bodyStyle)
             if let generic = candidates.first(where: {
@@ -233,6 +254,44 @@ struct CarDefinitionService {
         }
 
         return nil
+    }
+
+    /// Finds the best same-make candidate whose model *words* are all
+    /// contained within the guess's model words — reuses
+    /// `CarRecognitionService.normalizedTokens`, the same word-splitting
+    /// already used for the AI-edit-compatibility check, so both places
+    /// agree on what counts as "the same word." Directional: a
+    /// candidate's tokens must be a subset of the guess's tokens, never
+    /// the other way around, so a short/vague guess can't match a longer,
+    /// more specific (and possibly rarer) catalog entry it never actually
+    /// named. When more than one candidate qualifies (e.g. guess is
+    /// "Corvette Stingray Convertible" and both "Corvette" and "Corvette
+    /// Stingray" rows exist), prefers the most specific — the one with
+    /// the most words, i.e. the closest match still fully justified by
+    /// what the guess said — the same way an exact match already prefers
+    /// a year-overlapping row over a same-make-model one that doesn't.
+    private static func fuzzyModelMatch(
+        among candidates: [CarDefinition], normalizedMake: String, model: String,
+        estimatedYearStart: Int?, estimatedYearEnd: Int?
+    ) -> CarDefinition? {
+        let guessTokens = CarRecognitionService.normalizedTokens(model)
+        guard !guessTokens.isEmpty else { return nil }
+
+        let qualifying = candidates.filter { candidate in
+            guard normalize(candidate.make) == normalizedMake else { return false }
+            let candidateTokens = CarRecognitionService.normalizedTokens(candidate.model)
+            return !candidateTokens.isEmpty && candidateTokens.isSubset(of: guessTokens)
+        }
+        guard !qualifying.isEmpty else { return nil }
+
+        let yearMatches = qualifying.filter {
+            $0.overlaps(estimatedYearStart: estimatedYearStart, estimatedYearEnd: estimatedYearEnd)
+        }
+        let pool = yearMatches.isEmpty ? qualifying : yearMatches
+
+        return pool.max(by: {
+            CarRecognitionService.normalizedTokens($0.model).count < CarRecognitionService.normalizedTokens($1.model).count
+        })
     }
 
     private static func normalize(_ text: String) -> String {
