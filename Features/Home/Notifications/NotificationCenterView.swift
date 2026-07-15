@@ -18,6 +18,7 @@ struct NotificationCenterView: View {
     @EnvironmentObject private var auth: AuthService
     @State private var previewedUserID: UUID?
     @State private var showInviteShareSheet = false
+    @State private var showIncomingRequests = false
 
     /// Fired whenever the local unread count changes (a row read, mark-all,
     /// a fresh load) so `HomeView` can mirror it onto the bell badge without
@@ -26,15 +27,16 @@ struct NotificationCenterView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+            ScrollView(.vertical, showsIndicators: false) {
+                // LazyVStack (not VStack): a plain VStack materializes every
+                // child on layout, so the paging loader's `.onAppear` would
+                // fire immediately and chain-load every page at once. Lazy
+                // rendering is what makes the bottom loader fire only when it
+                // actually scrolls into view.
+                LazyVStack(alignment: .leading, spacing: 28) {
                     IncomingSection(
-                        requests:  viewModel.incomingRequests,
-                        isLoading: viewModel.isLoading,
-                        onAccept:  { r in Task { await viewModel.acceptRequest(r) } },
-                        onDecline: { r in Task { await viewModel.declineRequest(r) } },
-                        onSelectProfile: { previewedUserID = $0 },
-                        onInviteOthers: { showInviteShareSheet = true }
+                        requests: viewModel.incomingRequests,
+                        onTapRow: { showIncomingRequests = true }
                     )
 
                     NotificationsSection(
@@ -42,9 +44,11 @@ struct NotificationCenterView: View {
                         readSections:     viewModel.readNotificationSections,
                         unreadCount:      viewModel.unreadCount,
                         isLoading:        viewModel.isLoading,
+                        hasMorePages:     viewModel.hasMorePages,
                         onSelectActor:    { previewedUserID = $0 },
                         onTapNotification: { handleTap($0) },
-                        onMarkAllRead:    { Task { await viewModel.markAllAsRead() } }
+                        onMarkAllRead:    { Task { await viewModel.markAllAsRead() } },
+                        onLoadMore:       { Task { await viewModel.loadMoreNotifications() } }
                     )
                 }
                 .padding(.top, 12)
@@ -58,6 +62,11 @@ struct NotificationCenterView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button(action: { showInviteShareSheet = true }) {
+                        Image(systemName: "person.badge.plus")
+                    }
                 }
             }
             .task { await viewModel.load() }
@@ -74,6 +83,14 @@ struct NotificationCenterView: View {
             }
             .sheet(item: $previewedUserID) { userID in
                 ProfilePreviewView(userID: userID)
+            }
+            .sheet(isPresented: $showIncomingRequests) {
+                FriendRequestsListView(
+                    viewModel: viewModel,
+                    onSelectProfile: { previewedUserID = $0 }
+                )
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $showInviteShareSheet) {
                 if let referrerID = auth.currentUserID {
@@ -128,60 +145,78 @@ struct NotificationCenterView: View {
 
 private struct IncomingSection: View {
     let requests:  [IncomingRequest]
-    let isLoading: Bool
-    let onAccept:  (IncomingRequest) -> Void
-    let onDecline: (IncomingRequest) -> Void
-    let onSelectProfile: (UUID) -> Void
-    let onInviteOthers: () -> Void
+    let onTapRow: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Incoming")
-                .font(.system(.headline, weight: .semibold))
-                .foregroundColor(AppColor.textMain)
+        Button(action: onTapRow) {
+            HStack(spacing: 12) {
+                Image(systemName: "person.badge.plus")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(AppColor.brakeOrange)
+                    .frame(width: 38, height: 38)
 
-            if isLoading {
-                HStack(spacing: 8) {
-                    ProgressView().tint(AppColor.textFaint)
-                    Text("Loading…")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(requests.isEmpty ? "Friend Requests" : "Friend Requests (\(requests.count))")
+                        .font(.system(.subheadline, weight: .semibold))
+                        .foregroundColor(AppColor.textMain)
+
+                    Text("See who added you")
                         .font(.system(.caption))
                         .foregroundColor(AppColor.textFaint)
                 }
-                .padding(.vertical, 8)
-            } else if requests.isEmpty {
-                EmptyStateCard(icon: "person.badge.plus", message: "No incoming requests. Invite other friends with your share link.") {
-                    Button(action: onInviteOthers) {
-                        HStack(spacing: 8) {
-                            Text("Share Link")
-                                .font(.system(size: 15, weight: .heavy))
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .bold))
-                        }
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
-                        .background(AppColor.garageBlue)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                }
-            } else {
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(AppColor.textFaint)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Sheet opened from the "Friend Requests" row — hosts the full accept/
+/// decline list. Observes `viewModel` directly (rather than a snapshot array
+/// + callbacks) so the list updates live as requests are accepted/declined,
+/// and so it can dismiss itself once the last one is resolved.
+private struct FriendRequestsListView: View {
+    @ObservedObject var viewModel: NotificationCenterViewModel
+    let onSelectProfile: (UUID) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(Array(requests.enumerated()), id: \.element.id) { index, req in
+                    ForEach(Array(viewModel.incomingRequests.enumerated()), id: \.element.id) { index, req in
                         IncomingRow(
                             request:   req,
                             onTapAvatar: { onSelectProfile(req.requester.id) },
-                            onAccept:  { onAccept(req) },
-                            onDecline: { onDecline(req) }
+                            onAccept:  { Task { await viewModel.acceptRequest(req) } },
+                            onDecline: { Task { await viewModel.declineRequest(req) } }
                         )
-                        if index < requests.count - 1 {
+                        if index < viewModel.incomingRequests.count - 1 {
                             Divider().background(AppColor.border).padding(.leading, 54)
                         }
                     }
                 }
-                .background(AppColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+            }
+            .background(AppColor.background)
+            .navigationTitle("Friend Requests")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .onChange(of: viewModel.incomingRequests.count) { _, count in
+                if count == 0 { dismiss() }
             }
         }
     }
@@ -194,39 +229,44 @@ private struct IncomingRow: View {
     let onDecline: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             AvatarView(profile: request.requester, size: 38, onTap: onTapAvatar)
 
             Text(request.requester.label)
                 .font(.system(.subheadline, weight: .semibold))
                 .foregroundColor(AppColor.textMain)
+                .lineLimit(1)
 
-            Spacer()
+            Spacer(minLength: 8)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Button(action: onDecline) {
                     Text("Decline")
                         .font(.system(.caption, weight: .semibold))
-                        .foregroundColor(AppColor.textMuted)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(AppColor.raised)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .foregroundColor(.white)
+                        .frame(width: 68)
+                        .padding(.vertical, 5)
+                        .background(Color.clear)
                         .clipShape(Capsule())
-                        .overlay(Capsule().stroke(AppColor.border, lineWidth: 1))
+                        .overlay(Capsule().stroke(Color.white, lineWidth: 1))
                 }
                 Button(action: onAccept) {
                     Text("Accept")
                         .font(.system(.caption, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .foregroundColor(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
+                        .frame(width: 68)
+                        .padding(.vertical, 5)
                         .background(AppColor.successGreen)
                         .clipShape(Capsule())
                 }
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 12)
+        .padding(.vertical, 8)
     }
 }
 
@@ -237,12 +277,17 @@ private struct NotificationsSection: View {
     let readSections:     [NotificationCenterViewModel.Section]
     let unreadCount:      Int
     let isLoading:        Bool
+    let hasMorePages:     Bool
     let onSelectActor: (UUID) -> Void
     let onTapNotification: (NotificationFeedEntry) -> Void
     let onMarkAllRead: () -> Void
+    let onLoadMore: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        // LazyVStack so the trailing loader row below is a lazy child that
+        // only appears (and fires `onLoadMore`) once scrolled near — see the
+        // note on the outer LazyVStack in `NotificationCenterView`.
+        LazyVStack(alignment: .leading, spacing: 20) {
             HStack {
                 Text("Notifications")
                     .font(.system(.headline, weight: .semibold))
@@ -265,17 +310,13 @@ private struct NotificationsSection: View {
                 }
                 .padding(.vertical, 8)
             } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("NEW")
-                        .font(.system(.caption, weight: .bold))
-                        .foregroundColor(AppColor.textFaint)
-                        .tracking(0.5)
+                if !newNotifications.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("NEW")
+                            .font(.system(.caption, weight: .bold))
+                            .foregroundColor(AppColor.textFaint)
+                            .tracking(0.5)
 
-                    if newNotifications.isEmpty {
-                        EmptyStateCard(icon: "bell.badge.slash", message: "You're all caught up! No new notifications.") {
-                            EmptyView()
-                        }
-                    } else {
                         NotificationCardList(
                             notifications: newNotifications,
                             onSelectActor: onSelectActor,
@@ -298,6 +339,20 @@ private struct NotificationsSection: View {
                         )
                     }
                 }
+
+                // Bottom loader row — the ONLY paging trigger. Rendered only
+                // when there's already content and more pages remain, and its
+                // `.onAppear` fires solely because it's the last lazy child of
+                // the LazyVStack (so it materializes on scroll, not on load).
+                if hasMorePages && !isLoading && !(newNotifications.isEmpty && readSections.isEmpty) {
+                    HStack {
+                        Spacer()
+                        ProgressView().tint(AppColor.textFaint)
+                        Spacer()
+                    }
+                    .padding(.vertical, 12)
+                    .onAppear(perform: onLoadMore)
+                }
             }
         }
     }
@@ -317,46 +372,11 @@ private struct NotificationCardList: View {
                     onTapRow: { onTapNotification(notification) }
                 )
                 if index < notifications.count - 1 {
-                    Divider().background(AppColor.border).padding(.leading, 66)
+                    Divider().background(AppColor.border).padding(.leading, 60)
                 }
             }
         }
-        .background(AppColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
-    }
-}
-
-// MARK: - Empty state card (shared chrome for Incoming / NEW empty states)
-
-private struct EmptyStateCard<Action: View>: View {
-    let icon: String
-    let message: String
-    @ViewBuilder let action: () -> Action
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundColor(AppColor.textMuted)
-                    .frame(width: 28, height: 28)
-
-                Text(message)
-                    .font(.system(.subheadline))
-                    .foregroundColor(AppColor.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            action()
-        }
-        .padding(16)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(AppColor.textFaint.opacity(0.3), lineWidth: 1)
-        )
+        .background(AppColor.background)
     }
 }
 
@@ -366,10 +386,10 @@ private struct NotificationCardView: View {
     let onTapRow: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: 10) {
             leadingAvatar
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
                 messageText
 
                 Text(notification.createdAt.relativeLabel())
@@ -387,7 +407,7 @@ private struct NotificationCardView: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 12)
+        .padding(.vertical, 6)
         .background(notification.isRead ? Color.clear : AppColor.brakeOrange.opacity(0.06))
         .contentShape(Rectangle())
         .onTapGesture(perform: onTapRow)
@@ -401,25 +421,25 @@ private struct NotificationCardView: View {
                     displayName: actor.displayName,
                     username:    actor.username,
                     avatarURL:   actor.avatarURL,
-                    size: 44,
+                    size: 38,
                     onTap: notification.actorID.map { id in { onTapActor(id) } }
                 )
                 Circle()
                     .fill(iconTint)
-                    .frame(width: 18, height: 18)
+                    .frame(width: 15, height: 15)
                     .overlay(
                         Image(systemName: iconName)
-                            .font(.system(size: 9, weight: .bold))
+                            .font(.system(size: 8, weight: .bold))
                             .foregroundColor(.white)
                     )
                     .overlay(Circle().stroke(AppColor.surface, lineWidth: 2))
             } else {
                 Circle()
                     .fill(iconTint.opacity(0.15))
-                    .frame(width: 44, height: 44)
+                    .frame(width: 38, height: 38)
                     .overlay(
                         Image(systemName: iconName)
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.system(size: 14, weight: .semibold))
                             .foregroundColor(iconTint)
                     )
             }

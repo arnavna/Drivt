@@ -6,7 +6,17 @@ final class NotificationCenterViewModel: ObservableObject {
     @Published var incomingRequests: [IncomingRequest] = []
     @Published var notifications: [NotificationFeedEntry] = []
     @Published var isLoading = false
+    @Published var isLoadingMore = false
     @Published var errorMessage: String?
+
+    /// True as long as the most recently loaded page came back full — a
+    /// short page (or an empty one) means the `notifications` table has no
+    /// more rows past what's already loaded. Reset to `true` on every fresh
+    /// `load()` since a pull-to-refresh restarts pagination from page 0.
+    @Published private(set) var hasMorePages = true
+
+    /// Next page to fetch — `0`-indexed, matching `NotificationService.fetchNotifications(page:)`.
+    private var nextPage = 0
 
     private let service = FriendService()
     private let notificationService = NotificationService()
@@ -24,17 +34,40 @@ final class NotificationCenterViewModel: ObservableObject {
         notifications.filter { !$0.isRead }
     }
 
-    /// PAST WEEK / EARLIER only, in display order. Only non-empty groups are
-    /// included, so the view never has to special-case an empty "EARLIER" header.
+    /// Read notifications bucketed by calendar day ("Today", "Yesterday",
+    /// then "MMM d") rather than one giant "PAST WEEK" block — keeps a dense
+    /// feed scannable instead of reading as a single undifferentiated wall.
+    /// New pages appended by `loadMoreNotifications()` land in `notifications`
+    /// and re-bucket automatically since this is computed from the full array.
     var readNotificationSections: [Section] {
-        let sevenDaysAgo = Date().addingTimeInterval(-7 * 24 * 3600)
-        let pastWeek = notifications.filter { $0.isRead && $0.createdAt >= sevenDaysAgo }
-        let earlier  = notifications.filter { $0.isRead && $0.createdAt < sevenDaysAgo }
+        let calendar = Calendar.current
+        let read = notifications.filter(\.isRead)
 
-        return [
-            Section(title: "PAST WEEK", notifications: pastWeek),
-            Section(title: "EARLIER",   notifications: earlier),
-        ].filter { !$0.notifications.isEmpty }
+        var order: [Date] = []
+        var byDay: [Date: [NotificationFeedEntry]] = [:]
+        for entry in read {
+            let day = calendar.startOfDay(for: entry.createdAt)
+            if byDay[day] == nil {
+                order.append(day)
+            }
+            byDay[day, default: []].append(entry)
+        }
+
+        return order.map { day in
+            Section(title: Self.dayTitle(for: day, calendar: calendar), notifications: byDay[day] ?? [])
+        }
+    }
+
+    private static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM d"
+        return formatter
+    }()
+
+    private static func dayTitle(for day: Date, calendar: Calendar) -> String {
+        if calendar.isDateInToday(day) { return "Today" }
+        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        return dayFormatter.string(from: day)
     }
 
     var unreadCount: Int {
@@ -81,15 +114,39 @@ final class NotificationCenterViewModel: ObservableObject {
         defer { isLoading = false }
         await runCatchingCancellation {
             async let requests = service.fetchIncomingRequests()
-            async let feed = notificationService.fetchNotifications()
+            async let feed = notificationService.fetchNotifications(page: 0)
 
             let (r, n) = try await (requests, feed)
             try Task.checkCancellation()
             incomingRequests = r
             notifications = n
+            nextPage = 1
+            hasMorePages = n.count == NotificationService.pageSize
             errorMessage = nil
         } onError: { message in
             self.errorMessage = message
+        }
+    }
+
+    /// Fetches the next page (`NotificationService.pageSize` rows) and appends it — called when the feed's
+    /// trailing row/footer appears. `readNotificationSections` re-buckets
+    /// automatically since it's computed from `notifications`, so newly
+    /// appended rows land in their correct day section (or a new one) with
+    /// no extra bookkeeping here.
+    func loadMoreNotifications() async {
+        // Bail if: no more pages, a page fetch is already in flight, the
+        // initial load hasn't finished (would race page 0), or pagination
+        // hasn't been seeded yet (`nextPage == 0` means `load()` never ran).
+        guard hasMorePages, !isLoadingMore, !isLoading, nextPage > 0 else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        do {
+            let page = try await notificationService.fetchNotifications(page: nextPage)
+            notifications.append(contentsOf: page)
+            nextPage += 1
+            hasMorePages = page.count == NotificationService.pageSize
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 

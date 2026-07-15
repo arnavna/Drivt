@@ -40,13 +40,6 @@ struct HomeView: View {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     titleBar
 
-                    if !social.incomingRequests.isEmpty {
-                        FriendRequestsBanner(
-                            count: social.incomingRequests.count,
-                            action: { showingRequests = true }
-                        )
-                    }
-
                     if let dailyDriverCar = viewModel.dailyDriverCar {
                         CurrentCarStrip(car: dailyDriverCar)
                     }
@@ -385,47 +378,6 @@ struct HomeView: View {
                 }
             }
         }
-    }
-}
-
-// MARK: - Friend Requests banner
-
-private struct FriendRequestsBanner: View {
-    let count: Int
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: "person.crop.circle.badge.exclamationmark")
-                    .font(.system(.headline))
-                    .foregroundColor(AppColor.brakeOrange)
-
-                Text("Friend Requests")
-                    .font(.system(.subheadline, weight: .semibold))
-                    .foregroundColor(AppColor.textMain)
-
-                Spacer()
-
-                Text("\(count)")
-                    .font(.system(.caption, weight: .semibold))
-                    .foregroundColor(AppColor.brakeOrange)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(AppColor.brakeOrange.opacity(0.15))
-                    .clipShape(Capsule())
-
-                Image(systemName: "chevron.right")
-                    .font(.system(.caption, weight: .medium))
-                    .foregroundColor(AppColor.textFaint)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 12)
-            .background(AppColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
     }
 }
 

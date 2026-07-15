@@ -27,8 +27,20 @@ struct NotificationService {
     /// PostgREST can't infer which relationship `actor:profiles(...)` means
     /// and errors on the ambiguity, so the join must be pinned to the
     /// `actor_id` constraint with the `!actor_id` hint.
-    func fetchNotifications() async throws -> [NotificationFeedEntry] {
+    /// Rows per page (newest first) — the notification center is a
+    /// recent-activity view, not an archive, so it loads 10 at a time via
+    /// `.range` rather than fetching a user's entire lifetime notification
+    /// history up front. `NotificationCenterViewModel` drives `page` and
+    /// stops paging once a page comes back short.
+    static let pageSize = 10
+
+    func fetchNotifications(page: Int) async throws -> [NotificationFeedEntry] {
         let userID = try await requireUserID()
+        // Inclusive PostgREST range. Page 0 → rows 0...9 (exactly 10 rows),
+        // page 1 → 10...19, and so on — `.range` sends offset + limit so each
+        // page pulls at most `pageSize` rows, never the whole table.
+        let from = page * Self.pageSize
+        let to = from + Self.pageSize - 1
         return try await supabase
             .from("notifications")
             .select("""
@@ -37,6 +49,7 @@ struct NotificationService {
                 """)
             .eq("user_id", value: userID)
             .order("created_at", ascending: false)
+            .range(from: from, to: to)
             .execute()
             .value
     }
@@ -374,7 +387,7 @@ struct NotificationService {
 
 // MARK: - Feed entry (read model, Home notification center)
 
-/// Decoded result of `fetchNotifications()`: a `notifications` row with the
+/// Decoded result of `fetchNotifications(page:)`: a `notifications` row with the
 /// actor's profile joined inline by PostgREST. Distinct from `AppNotification`
 /// (the plain table row used when writing), the same way `ActivityFeedEntry`
 /// sits alongside `Activity` in `ActivityService`.
