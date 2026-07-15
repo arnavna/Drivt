@@ -75,9 +75,6 @@ struct GarageCarDetailView: View {
                                 .padding(.horizontal, 24)
                         }
 
-                        CarInfoFactsView(make: displayCar.make, model: displayCar.model)
-                            .padding(.horizontal, 24)
-
                         if isEditable {
                             deleteButton
                                 .padding(.horizontal, 24)
