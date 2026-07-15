@@ -20,6 +20,11 @@ struct HomeView: View {
     @State private var showingRequests = false
     @State private var showSettings = false
     @State private var showInviteShareSheet = false
+    @State private var isSearching = false
+    @FocusState private var isSearchFieldFocused: Bool
+    /// Shared row height for the search drawer's loading/empty/result states
+    /// so the card doesn't visibly resize as the user starts typing.
+    private let searchRowHeight: CGFloat = 64
     /// Kept in sync via `NotificationCenterView`'s `onUnreadCountChange` while
     /// the sheet is open, so its dismissal can hand the exact final count
     /// back to `HomeSocialViewModel` without an extra count query — see
@@ -28,11 +33,12 @@ struct HomeView: View {
 
     var body: some View {
         ZStack {
+            // Layer 1: main feed
             AppColor.background.ignoresSafeArea()
 
-            ScrollView {
+            ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 16) {
-                    header
+                    titleBar
 
                     if !social.incomingRequests.isEmpty {
                         FriendRequestsBanner(
@@ -70,6 +76,25 @@ struct HomeView: View {
             .refreshable {
                 await viewModel.refresh()
                 await social.load()
+            }
+            .blur(radius: isSearching ? 2 : 0)
+            .allowsHitTesting(!isSearching)
+
+            // Layer 2: transparent scrim — tap to dismiss search
+            if isSearching {
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .onTapGesture { dismissSearch() }
+            }
+
+            // Layer 3: floating search drawer only — the title/icon row now
+            // scrolls with the feed (Layer 1), so nothing floats here while
+            // search is inactive.
+            if isSearching {
+                VStack(spacing: 0) {
+                    searchDrawer
+                    Spacer(minLength: 0)
+                }
             }
         }
         .task {
@@ -128,15 +153,41 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - Header
+    // MARK: - Title bar (scrolls with the feed — not sticky)
 
-    private var header: some View {
+    private var titleBar: some View {
         HStack(spacing: 16) {
-            Text("Apex")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(AppColor.textMain)
+            // Logo placeholder — tinted AppColor.brakeOrange. Swap for the
+            // real mark once it's in Assets.xcassets: `Image("AppLogo")`.
+            // Add it there as a PDF/SVG vector (or 1x/2x/3x PNGs) with a
+            // transparent background, with the asset's "Render As" set to
+            // Template Image in the attributes inspector — that makes Xcode
+            // ignore the artwork's baked-in pixel color and treat opaque
+            // pixels as a single-color mask, so `.foregroundColor` here (or
+            // at any other call site, e.g. a future loading screen) recolors
+            // it on the fly. Same asset works at any size/color everywhere
+            // in the app; no re-upload needed to change the tint.
+            Image("drivt-logo-transparent")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(height: 28)
+                .foregroundColor(AppColor.brakeOrange)
 
             Spacer()
+
+            Button {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                    isSearching = true
+                }
+                isSearchFieldFocused = true
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(AppColor.textMuted)
+                    .padding(8)
+                    .contentShape(Rectangle())
+            }
 
             Button {
                 showingRequests = true
@@ -157,6 +208,8 @@ struct HomeView: View {
                                 .offset(x: 8, y: -8)
                         }
                     }
+                    .padding(8)
+                    .contentShape(Rectangle())
             }
 
             Button {
@@ -165,9 +218,134 @@ struct HomeView: View {
                 Image(systemName: "gearshape")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundColor(AppColor.textMuted)
+                    .padding(8)
+                    .contentShape(Rectangle())
             }
         }
         .padding(.top, 8)
+        // Slightly more breathing room before the first feed item, on top
+        // of the LazyVStack's own 16pt inter-item spacing.
+        .padding(.bottom, 8)
+    }
+
+    // MARK: - Search drawer (floating overlay, shown only while isSearching)
+
+    private var searchDrawer: some View {
+        // One continuous full-bleed drawer: search field row + results,
+        // sharing a single background/shape so there's no seam between
+        // the bar and the results underneath it.
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundColor(.white.opacity(0.7))
+                TextField(
+                    "Search by username",
+                    text: $social.searchQuery,
+                    prompt: Text("Search by username").foregroundColor(.white.opacity(0.7))
+                )
+                    .foregroundColor(AppColor.textMain)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .focused($isSearchFieldFocused)
+                    .onSubmit { Task { await social.search() } }
+                    .onChange(of: social.searchQuery) { _, _ in Task { await social.search() } }
+
+                Button("Cancel", action: dismissSearch)
+                    .font(.system(.subheadline, weight: .semibold))
+                    .foregroundColor(AppColor.brakeOrange)
+            }
+            .frame(height: 28)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+
+            searchResultsContent
+        }
+        .frame(maxWidth: .infinity)
+        .background(AppColor.background)
+        .clipShape(
+            UnevenRoundedRectangle(
+                topLeadingRadius: 0,
+                bottomLeadingRadius: 20,
+                bottomTrailingRadius: 20,
+                topTrailingRadius: 0
+            )
+        )
+        .transition(.opacity)
+    }
+
+    /// Collapses the inline search bar and resets `HomeSocialViewModel`'s
+    /// query/results — called from the header's Cancel button and from the
+    /// full-screen dismiss scrim (Layer 2).
+    private func dismissSearch() {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+            isSearching = false
+        }
+        isSearchFieldFocused = false
+        social.clearSearch()
+    }
+
+    // MARK: - Search results (shares the header drawer's background — no
+    // background/shape of its own, so bar and results read as one piece)
+
+    @ViewBuilder
+    private var searchResultsContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if social.isSearchLoading {
+                HStack(spacing: 8) {
+                    ProgressView().tint(AppColor.textFaint)
+                    Text("Searching…")
+                        .font(.system(.subheadline))
+                        .foregroundColor(AppColor.textFaint)
+                }
+                .frame(maxWidth: .infinity, minHeight: searchRowHeight, alignment: .leading)
+                .padding(.horizontal, 16)
+            } else if social.searchResults.isEmpty {
+                if social.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Text("Type a username to find your friends.")
+                        .font(.system(.subheadline))
+                        .foregroundColor(.white.opacity(0.7))
+                        .frame(maxWidth: .infinity, minHeight: searchRowHeight, alignment: .leading)
+                        .padding(.horizontal, 16)
+                } else {
+                    Text("No users found.")
+                        .font(.system(.subheadline))
+                        .foregroundColor(AppColor.textFaint)
+                        .frame(maxWidth: .infinity, minHeight: searchRowHeight, alignment: .leading)
+                        .padding(.horizontal, 16)
+                }
+            } else {
+                ForEach(Array(social.searchResults.enumerated()), id: \.element.id) { index, profile in
+                    Button {
+                        isSearchFieldFocused = false
+                        previewedUserID = profile.id
+                    } label: {
+                        HStack(spacing: 12) {
+                            AvatarView(profile: profile, size: 38, onTap: nil)
+
+                            Text(profile.displayName ?? profile.username ?? "Unknown")
+                                .font(.system(.subheadline, weight: .semibold))
+                                .foregroundColor(AppColor.textMain)
+
+                            Spacer()
+
+                            Image(systemName: "chevron.right")
+                                .font(.system(.caption, weight: .medium))
+                                .foregroundColor(AppColor.textFaint)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: searchRowHeight)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    if index < social.searchResults.count - 1 {
+                        Divider().background(AppColor.border).padding(.leading, 60)
+                    }
+                }
+            }
+        }
+        .padding(.bottom, 8)
     }
 
     // MARK: - Feed

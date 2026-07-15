@@ -4,12 +4,8 @@ import Combine
 @MainActor
 final class NotificationCenterViewModel: ObservableObject {
     @Published var incomingRequests: [IncomingRequest] = []
-    @Published var searchQuery: String = ""
-    @Published var searchResults: [Profile] = []
-    @Published var sentRequestIDs: Set<UUID> = []
     @Published var notifications: [NotificationFeedEntry] = []
     @Published var isLoading = false
-    @Published var isSearching = false
     @Published var errorMessage: String?
 
     private let service = FriendService()
@@ -45,12 +41,8 @@ final class NotificationCenterViewModel: ObservableObject {
         newNotifications.count
     }
 
-    /// In-flight `load()`/`search()` calls — cancelled before a new one starts.
-    /// `search()` in particular fires on every keystroke, so without this a
-    /// slow earlier query could resolve after a faster later one and clobber
-    /// its results.
+    /// In-flight `load()` call — cancelled before a new one starts.
     private var loadTask: Task<Void, Never>?
-    private var searchTask: Task<Void, Never>?
 
     /// Egress guard for pull-to-refresh: `refresh()` is a free-standing user
     /// gesture (unlike `load()`, which only fires once per sheet presentation),
@@ -98,46 +90,6 @@ final class NotificationCenterViewModel: ObservableObject {
             errorMessage = nil
         } onError: { message in
             self.errorMessage = message
-        }
-    }
-
-    // MARK: - Search
-
-    func search() async {
-        searchTask?.cancel()
-        let task = Task { [weak self] in
-            guard let self else { return }
-            await self.performSearch()
-        }
-        searchTask = task
-        await task.value
-    }
-
-    private func performSearch() async {
-        let query = searchQuery.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else {
-            searchResults = []
-            return
-        }
-        isSearching = true
-        defer { isSearching = false }
-        await runCatchingCancellation {
-            searchResults = try await service.searchUsers(byUsername: query)
-        } onError: { message in
-            self.errorMessage = message
-        }
-    }
-
-    // MARK: - Send request
-
-    func sendRequest(to profile: Profile) async {
-        guard !sentRequestIDs.contains(profile.id) else { return }
-        sentRequestIDs.insert(profile.id)
-        do {
-            try await service.sendFriendRequest(to: profile.id)
-        } catch {
-            sentRequestIDs.remove(profile.id)
-            errorMessage = error.localizedDescription
         }
     }
 
