@@ -127,6 +127,48 @@ enum GameProgressExamples {
             !GameProgressService.qualifies(spot: makeSpot(), matchedDefinition: nil, for: rareGame)
         )
 
+        // --- Repeat prevention (most-points-by-end-time only) ---
+
+        let repeatCivic = makeDefinition(make: "Honda", model: "Civic", rarityTier: .common)
+        let repeatCivicSpot = makeSpot(awardedPoints: 42, carDefinitionID: repeatCivic.id)
+
+        check(
+            "a car not yet claimed by this user still qualifies",
+            GameProgressService.qualifies(
+                spot: repeatCivicSpot, matchedDefinition: repeatCivic,
+                alreadyClaimedCarDefinitionIDs: [], for: mostPointsGame
+            )
+        )
+        check(
+            "the same car already claimed by this user in this game no longer qualifies",
+            !GameProgressService.qualifies(
+                spot: repeatCivicSpot, matchedDefinition: repeatCivic,
+                alreadyClaimedCarDefinitionIDs: [repeatCivic.id], for: mostPointsGame
+            )
+        )
+        let otherClaimedCar = makeDefinition(make: "Ford", model: "F-150", rarityTier: .common)
+        check(
+            "having claimed a DIFFERENT car doesn't block this one",
+            GameProgressService.qualifies(
+                spot: repeatCivicSpot, matchedDefinition: repeatCivic,
+                alreadyClaimedCarDefinitionIDs: [otherClaimedCar.id], for: mostPointsGame
+            )
+        )
+        check(
+            "a spot with no catalog match is exempt from the repeat check even with claims present",
+            GameProgressService.qualifies(
+                spot: makeSpot(awardedPoints: 1, carDefinitionID: nil), matchedDefinition: nil,
+                alreadyClaimedCarDefinitionIDs: [repeatCivic.id, otherClaimedCar.id], for: mostPointsGame
+            )
+        )
+        check(
+            "the repeat check only applies to most-points-by-end-time, not specific-rarity",
+            GameProgressService.qualifies(
+                spot: makeSpot(carDefinitionID: rareF150.id), matchedDefinition: rareF150,
+                alreadyClaimedCarDefinitionIDs: [rareF150.id], for: rareGame
+            )
+        )
+
         // --- Late-joining player starts at joined_at, not game starts_at ---
 
         let gameStartsAt = now.addingTimeInterval(-3600 * 24) // started a day ago

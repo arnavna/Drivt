@@ -62,14 +62,22 @@ struct GameProgressService {
 
         let participantByGameID = Dictionary(uniqueKeysWithValues: myParticipations.map { ($0.gameID, $0) })
 
+        // This user's already-claimed cars per active game — fetched once
+        // up front for the whole batch, not per-game, so `qualifies()`
+        // below can stay a pure/synchronous function (see its own doc
+        // comment on why that matters) rather than needing to become
+        // async and lose its direct testability via `GameProgressExamples`.
+        let claimedCarsByGameID = try await fetchAlreadyClaimedCarDefinitionIDs(userID: userID, gameIDs: gameIDs)
+
         for game in activeGames {
             guard let participant = participantByGameID[game.id], let joinedAt = participant.joinedAt else { continue }
             // Never retroactively count a spot made before this user joined.
             guard Self.isSpotWithinParticipation(spot: spot, joinedAt: joinedAt) else { continue }
-            guard Self.qualifies(spot: spot, matchedDefinition: matchedDefinition, for: game) else { continue }
+            let alreadyClaimed = claimedCarsByGameID[game.id] ?? []
+            guard Self.qualifies(spot: spot, matchedDefinition: matchedDefinition, alreadyClaimedCarDefinitionIDs: alreadyClaimed, for: game) else { continue }
 
             do {
-                try await recordEntry(game: game, spot: spot, userID: userID, points: awardedPoints)
+                try await recordEntry(game: game, spot: spot, userID: userID, carDefinitionID: matchedDefinition?.id, points: awardedPoints)
             } catch {
                 // Most likely the unique (game_id, spot_id) constraint —
                 // this spot was already recorded against this game.
@@ -98,13 +106,31 @@ struct GameProgressService {
 
     /// Whether `spot` satisfies `game`'s win-condition-specific rule. Base
     /// gates (verified/point-counting, joined-before-spot) are already
-    /// checked by the caller.
-    static func qualifies(spot: Spot, matchedDefinition: CarDefinition?, for game: Game) -> Bool {
+    /// checked by the caller. `alreadyClaimedCarDefinitionIDs` is this
+    /// user's own claimed-car set *for this specific game* — the caller
+    /// resolves it once per batch (a DB read) so this function itself
+    /// stays pure/synchronous and directly testable, same as before.
+    static func qualifies(
+        spot: Spot, matchedDefinition: CarDefinition?,
+        alreadyClaimedCarDefinitionIDs: Set<UUID> = [], for game: Game
+    ) -> Bool {
         switch game.winCondition {
         case .mostPointsByEndTime:
-            // Any verified, point-counting spot contributes.
+            // Default repeat policy: a car (by catalog identity, not the
+            // literal physical vehicle — see the fuzzy-match work this
+            // depends on) this user has already scanned in this game
+            // doesn't earn points again. A spot with no catalog match at
+            // all has nothing to dedupe against, so it's exempt — always
+            // qualifies, same as before.
+            if let definitionID = matchedDefinition?.id, alreadyClaimedCarDefinitionIDs.contains(definitionID) {
+                return false
+            }
             return true
         case .firstToSpecificRarity:
+            // No repeat check here: this win condition already completes
+            // the game on the very first qualifying spot (see
+            // `completeIfWon`), so there's never a second qualifying spot
+            // in the same still-active game to repeat against.
             guard let targetRarityTier = game.targetRarityTier, let definition = matchedDefinition else {
                 return false
             }
@@ -112,16 +138,51 @@ struct GameProgressService {
         }
     }
 
-    private func recordEntry(game: Game, spot: Spot, userID: UUID, points: Int) async throws {
+    /// This user's claimed `car_definition_id`s, grouped by game, across
+    /// `gameIDs` — one batched query rather than one per game. A `nil`
+    /// `car_definition_id` (a no-catalog-match spot recorded before this
+    /// column existed, or before a future definition was deactivated) is
+    /// dropped rather than tracked, matching `qualifies()`'s own "nothing
+    /// to dedupe against" exemption.
+    private func fetchAlreadyClaimedCarDefinitionIDs(userID: UUID, gameIDs: [UUID]) async throws -> [UUID: Set<UUID>] {
+        guard !gameIDs.isEmpty else { return [:] }
+
+        struct ClaimedRow: Decodable {
+            let gameID: UUID
+            let carDefinitionID: UUID?
+            enum CodingKeys: String, CodingKey {
+                case gameID = "game_id"
+                case carDefinitionID = "car_definition_id"
+            }
+        }
+        let rows: [ClaimedRow] = try await supabase
+            .from("game_spot_entries")
+            .select("game_id, car_definition_id")
+            .eq("user_id", value: userID)
+            .in("game_id", values: gameIDs)
+            .execute()
+            .value
+
+        var result: [UUID: Set<UUID>] = [:]
+        for row in rows {
+            guard let definitionID = row.carDefinitionID else { continue }
+            result[row.gameID, default: []].insert(definitionID)
+        }
+        return result
+    }
+
+    private func recordEntry(game: Game, spot: Spot, userID: UUID, carDefinitionID: UUID?, points: Int) async throws {
         struct NewEntry: Encodable {
             let game_id: UUID
             let spot_id: UUID
             let user_id: UUID
+            let car_definition_id: UUID?
             let points_counted: Int
             let qualifies_for_win_condition: Bool
         }
         let payload = NewEntry(
             game_id: game.id, spot_id: spot.id, user_id: userID,
+            car_definition_id: carDefinitionID,
             points_counted: points, qualifies_for_win_condition: true
         )
         try await supabase.from("game_spot_entries").insert(payload).execute()
