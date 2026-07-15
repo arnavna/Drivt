@@ -29,6 +29,7 @@ struct CarCarouselSection: View {
 
     @State private var isReordering = false
     @State private var reorderCars: [GarageCar] = []
+    @State private var selectedSwapIndex: Int? = nil
 
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
@@ -44,7 +45,7 @@ struct CarCarouselSection: View {
                     car: heroCar,
                     modifications: heroCar.flatMap { modifications[$0.id] } ?? [],
                     silhouetteType: heroCar.flatMap(silhouetteType),
-                    onTap: isReordering ? nil : heroCar.map { car in { onTap(car) } },
+                    onTap: heroCar.map { car in isReordering ? { handleSwapTap(index: 0) } : { onTap(car) } },
                     onEdit: (allowEdit && !isReordering ? heroCar : nil).map { car in { onEdit(car) } },
                     onDelete: (allowEdit && !isReordering ? heroCar : nil).map { car in { onDelete(car) } },
                     onAdd: allowAdd ? onAdd : {},
@@ -53,37 +54,14 @@ struct CarCarouselSection: View {
                 )
                 .frame(height: 234)
                 .padding(.horizontal, 16)
-                .overlay(alignment: .center) {
-                    if isReordering, heroCar != nil {
+                .opacity(isReordering ? (selectedSwapIndex == 0 ? 1.0 : 0.7) : 1.0)
+                .scaleEffect(isReordering && selectedSwapIndex == 0 ? 1.03 : 1.0)
+                .overlay {
+                    if isReordering && selectedSwapIndex == 0 {
                         RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                            .foregroundColor(GAC.amber.opacity(0.7))
+                            .strokeBorder(GAC.amber, lineWidth: 2)
                             .padding(.horizontal, 16)
                             .allowsHitTesting(false)
-                    }
-                }
-                .overlay(alignment: .bottomLeading) {
-                    if isReordering, heroCar != nil, reorderCars.count > 1 {
-                        Button {
-                            withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                                reorderCars.move(
-                                    fromOffsets: IndexSet(integer: 0),
-                                    toOffset: reorderCars.endIndex
-                                )
-                            }
-                        } label: {
-                            Label("Move to garage", systemImage: "arrow.down.to.line")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(GAC.amber)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(GAC.raised.opacity(0.92))
-                                .cornerRadius(8)
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(GAC.amber.opacity(0.5), lineWidth: 1))
-                        }
-                        .padding(.leading, 24)
-                        .padding(.bottom, 12)
-                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
                     }
                 }
             }
@@ -105,11 +83,13 @@ struct CarCarouselSection: View {
                                 onCommitReorder?(reorderCars)
                                 withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                                     isReordering = false
+                                    selectedSwapIndex = nil
                                 }
                             } else {
                                 reorderCars = cars
                                 withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                                     isReordering = true
+                                    selectedSwapIndex = nil
                                 }
                             }
                         } label: {
@@ -123,35 +103,48 @@ struct CarCarouselSection: View {
 
                 LazyVGrid(columns: columns, spacing: 10) {
                     ForEach(Array(gridCars.enumerated()), id: \.element.id) { index, car in
+                        let globalIndex = index + 1
                         GarageCarGridCell(
                             car: car,
                             silhouetteType: silhouetteType(car),
                             subtitle: car.color ?? "",
                             modifications: modifications[car.id] ?? [],
-                            onTap: isReordering ? {} : { onTap(car) },
-                            isReordering: isReordering,
-                            onMakeDaily: {
-                                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                                    let globalIndex = index + 1
-                                    reorderCars.move(
-                                        fromOffsets: IndexSet(integer: globalIndex),
-                                        toOffset: 0
-                                    )
-                                }
-                            },
-                            onShift: index > 0 ? {
-                                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                                    let globalIndex = index + 1
-                                    reorderCars.swapAt(globalIndex, globalIndex - 1)
-                                }
-                            } : nil
+                            onTap: isReordering ? { handleSwapTap(index: globalIndex) } : { onTap(car) }
                         )
+                        .opacity(isReordering ? (selectedSwapIndex == globalIndex ? 1.0 : 0.7) : 1.0)
+                        .scaleEffect(isReordering && selectedSwapIndex == globalIndex ? 1.03 : 1.0)
+                        .overlay {
+                            if isReordering && selectedSwapIndex == globalIndex {
+                                RoundedRectangle(cornerRadius: 14)
+                                    .strokeBorder(GAC.amber, lineWidth: 2)
+                                    .allowsHitTesting(false)
+                            }
+                        }
                     }
                     if cars.count < Self.maxCars && allowAdd && !isReordering {
                         GarageAddTile(label: "Add a car", onAdd: onAdd)
                     }
                 }
                 .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private func handleSwapTap(index: Int) {
+        if let sel = selectedSwapIndex {
+            if sel == index {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                    selectedSwapIndex = nil
+                }
+            } else {
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                    reorderCars.swapAt(sel, index)
+                    selectedSwapIndex = nil
+                }
+            }
+        } else {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                selectedSwapIndex = index
             }
         }
     }
