@@ -119,20 +119,28 @@ struct NotificationService {
     // MARK: - Spotting / games
 
     /// "Your friend makes a spot" — bulk-inserted to every accepted friend.
-    func notifyFriendsOfSpot(carSpotID: UUID) async throws {
+    /// `carName` is denormalized into `metadata` at dispatch time (see
+    /// `AppNotification.carName`'s doc comment) — pass the spot's
+    /// `"\(make) \(model)"` from the call site, where it's already in scope.
+    func notifyFriendsOfSpot(carSpotID: UUID, carName: String) async throws {
         let userID = try await requireUserID()
         let friendIDs = try await acceptedFriendIDs(of: userID)
         try await dispatch(
             type: .carSpotted, recipientIDs: friendIDs, actorID: userID,
-            metadata: ["car_spot_id": .string(carSpotID.uuidString)]
+            metadata: ["car_spot_id": .string(carSpotID.uuidString), "car_name": .string(carName)]
         )
     }
 
     /// "Your friend wins a game" — bulk-inserted to every other participant.
-    func notifyParticipantsOfGameWin(gameID: UUID, winnerID: UUID, otherParticipantIDs: [UUID]) async throws {
+    /// `otherParticipantNames` (winner excluded) is denormalized into
+    /// `metadata` at dispatch time — see `AppNotification.otherParticipantNames`.
+    func notifyParticipantsOfGameWin(gameID: UUID, winnerID: UUID, otherParticipantIDs: [UUID], otherParticipantNames: [String]) async throws {
         try await dispatch(
             type: .gameWon, recipientIDs: otherParticipantIDs, actorID: winnerID,
-            metadata: ["game_id": .string(gameID.uuidString)]
+            metadata: [
+                "game_id": .string(gameID.uuidString),
+                "other_participant_names": .array(otherParticipantNames.map { .string($0) }),
+            ]
         )
     }
 
@@ -226,7 +234,10 @@ struct NotificationService {
     /// owner's device once per tap. Keyed on `car_spot_id`, not a per-like id
     /// (`spot_likes` has none stable across the delete/reinsert unlike does),
     /// so the cycle collapses to a single notification per rolling window.
-    func notifySpotLiked(spotOwnerID: UUID, carSpotID: UUID, likerID: UUID) async throws {
+    /// `carName` is denormalized into `metadata` at dispatch time — see
+    /// `AppNotification.carName`. Caller resolves it (a `car_spots` lookup by
+    /// `carSpotID`, e.g. `SpotLikeService.notifySpotOwner`'s `make, model` select).
+    func notifySpotLiked(spotOwnerID: UUID, carSpotID: UUID, likerID: UUID, carName: String) async throws {
         guard spotOwnerID != likerID else { return }
         guard await !recentDuplicateExists(
             type: .spotLiked, recipientID: spotOwnerID, actorID: likerID,
@@ -234,7 +245,7 @@ struct NotificationService {
         ) else { return }
         try await dispatch(
             type: .spotLiked, recipientIDs: [spotOwnerID], actorID: likerID,
-            metadata: ["car_spot_id": .string(carSpotID.uuidString)]
+            metadata: ["car_spot_id": .string(carSpotID.uuidString), "car_name": .string(carName)]
         )
     }
 
@@ -406,4 +417,12 @@ extension NotificationFeedEntry {
     var groupID: UUID?     { uuid("group_id") }
     var commentID: UUID?   { uuid("comment_id") }
     var newPosition: Int?  { metadata["new_position"]?.intValue }
+
+    /// Mirrors `AppNotification.carName` — see its doc comment.
+    var carName: String? { metadata["car_name"]?.stringValue }
+
+    /// Mirrors `AppNotification.otherParticipantNames` — see its doc comment.
+    var otherParticipantNames: [String]? {
+        metadata["other_participant_names"]?.arrayValue?.compactMap(\.stringValue)
+    }
 }

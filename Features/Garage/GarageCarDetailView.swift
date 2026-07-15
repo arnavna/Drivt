@@ -2,45 +2,50 @@ import SwiftUI
 import NukeUI
 import Nuke
 
-/// Detail sheet for an owned or dream car (editable) — as opposed to
-/// `CarDetailView`, which is the read-only spotted-car version.
+/// Car detail sheet — shown when the user taps any car card (own garage
+/// or another user's profile). Layout matches the wizard's step-7 summary
+/// format: photo → summary rows → mod chips → notes → encyclopedia facts.
+///
+/// If the viewer owns the car (`isEditable == true`), an "Edit" button in
+/// the nav bar opens the 7-step wizard pre-populated with the car's data.
+/// The wizard is presented as a `fullScreenCover` on top of this sheet,
+/// which stacks cleanly on iOS 16+ (the app's minimum target). On save the
+/// wizard dismisses and this view refreshes in place — the user never
+/// loses their place in the detail sheet.
 struct GarageCarDetailView: View {
-    let car: GarageCar
-    /// Positional, not a flag — true iff this car is at index 0 of the
-    /// owned-cars list (see `CarCarouselSection.heroCar`). Read-only here:
-    /// there's no way to "set" daily driver status from this sheet anymore,
-    /// only to reorder cars (elsewhere) so a different one lands at index 0.
+    /// Mutable local copy — updated when the wizard saves so the detail
+    /// view reflects the latest data without requiring a re-open.
+    @State private var displayCar: GarageCar
+    /// True iff this car sits at index 0 of the owned-cars list (positional,
+    /// not a flag — see `CarCarouselSection.heroCar`).
     let isDailyDriver: Bool
-    /// Matched `car_definitions.silhouette_type` for this car — `nil`
-    /// renders a neutral placeholder icon when there's no uploaded photo
-    /// either (see `photoBlock` / `CarSilhouetteView`).
     let silhouetteType: String?
-    let onEdit: () -> Void
-    let onDelete: () -> Void
-    /// `false` when viewing someone else's car — hides Edit/Delete, "Add
-    /// modification", and each modification row's remove button, leaving a
-    /// read-only detail sheet.
+    /// False when viewing someone else's car — hides Edit and Delete.
     var isEditable: Bool = true
+    let onDelete: () -> Void
+    /// Called after the wizard successfully saves an edit so the parent
+    /// (`GarageView`) can upsert the updated car into its ViewModel.
+    let onCarUpdated: (GarageCar) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var detailVM: CarDetailViewModel
     @State private var showDeleteConfirmation = false
-    @State private var showAddModification = false
+    @State private var showEditor = false
 
     init(
         car: GarageCar,
         isDailyDriver: Bool,
         silhouetteType: String? = nil,
         isEditable: Bool = true,
-        onEdit: @escaping () -> Void,
-        onDelete: @escaping () -> Void
+        onDelete: @escaping () -> Void,
+        onCarUpdated: @escaping (GarageCar) -> Void
     ) {
-        self.car = car
+        _displayCar = State(initialValue: car)
         self.isDailyDriver = isDailyDriver
         self.silhouetteType = silhouetteType
         self.isEditable = isEditable
-        self.onEdit = onEdit
         self.onDelete = onDelete
+        self.onCarUpdated = onCarUpdated
         _detailVM = StateObject(wrappedValue: CarDetailViewModel(car: car))
     }
 
@@ -50,54 +55,34 @@ struct GarageCarDetailView: View {
                 GAC.bg.ignoresSafeArea()
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        header
+                    VStack(alignment: .leading, spacing: 20) {
+                        photoBlock
+                            .padding(.horizontal, 24)
 
-                        sectionBlock(title: "Photo") {
-                            photoBlock
+                        summaryTable
+                            .padding(.horizontal, 24)
+
+                        if detailVM.isLoading && detailVM.modifications.isEmpty {
+                            ProgressView().tint(GAC.textFaint)
+                                .padding(.horizontal, 24)
+                        } else if !detailVM.modifications.isEmpty {
+                            modsBlock
+                                .padding(.horizontal, 24)
                         }
 
-                        sectionBlock(title: car.carType == .owned ? "Modifications" : "Planned Mods") {
-                            modificationsSection
-                        }
-
-                        if let notes = car.notes, !notes.isEmpty {
-                            sectionBlock(title: "Notes") {
-                                Text(notes)
-                                    .font(.subheadline)
-                                    .foregroundColor(GAC.textMuted)
-                            }
-                        }
-
-                        sectionBlock(title: "Details") {
-                            VStack(spacing: 0) {
-                                infoRow("Make", car.make)
-                                Divider().background(GAC.border)
-                                infoRow("Model", car.model)
-                                if let year = car.year {
-                                    Divider().background(GAC.border)
-                                    infoRow("Year", "\(year)")
-                                }
-                                if let color = car.color {
-                                    Divider().background(GAC.border)
-                                    infoRow("Color", color)
-                                }
-                            }
-                            .background(GAC.raised)
-                            .cornerRadius(10)
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(GAC.border, lineWidth: 1))
-                        }
-
-                        sectionBlock(title: "") {
-                            CarInfoFactsView(make: car.make, model: car.model)
+                        if let notes = displayCar.notes, !notes.isEmpty {
+                            notesBlock(notes)
+                                .padding(.horizontal, 24)
                         }
 
                         if isEditable {
-                            actions
+                            deleteButton
+                                .padding(.horizontal, 24)
                         }
 
-                        Spacer(minLength: 40)
+                        Spacer(minLength: 32)
                     }
+                    .padding(.top, 20)
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -105,17 +90,28 @@ struct GarageCarDetailView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
                 }
+                if isEditable {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Edit") { showEditor = true }
+                    }
+                }
             }
         }
         .preferredColorScheme(.dark)
         .task { await detailVM.load() }
-        .sheet(isPresented: $showAddModification) {
-            AddModificationView { type, notes in
-                Task { await detailVM.add(type: type, notes: notes) }
+        // Wizard stacks as a fullScreenCover on top of this sheet.
+        // onDismiss re-fetches mods regardless of whether the user saved
+        // or cancelled, keeping the chip grid in sync after any edit.
+        .fullScreenCover(isPresented: $showEditor, onDismiss: {
+            Task { await detailVM.load() }
+        }) {
+            GarageCarEditorView(mode: .edit(displayCar)) { updatedCar in
+                displayCar = updatedCar
+                onCarUpdated(updatedCar)
             }
         }
         .confirmationDialog(
-            "Delete \(car.displayTitle)?",
+            "Delete \(displayCar.displayTitle)?",
             isPresented: $showDeleteConfirmation,
             titleVisibility: .visible
         ) {
@@ -128,10 +124,10 @@ struct GarageCarDetailView: View {
             Text("This can't be undone.")
         }
         .alert(
-            "Modification error",
+            "Couldn't load modifications",
             isPresented: Binding(
-                get:  { detailVM.errorMessage != nil },
-                set:  { if !$0 { detailVM.errorMessage = nil } }
+                get: { detailVM.errorMessage != nil },
+                set: { if !$0 { detailVM.errorMessage = nil } }
             )
         ) {
             Button("OK", role: .cancel) {}
@@ -140,41 +136,16 @@ struct GarageCarDetailView: View {
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(car.displayTitle)
-                    .font(.title2.bold())
-                    .foregroundColor(GAC.textMain)
-                if isDailyDriver {
-                    Text("Daily driver")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundColor(GAC.orange)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(GAC.orange.opacity(0.12))
-                        .cornerRadius(4)
-                }
-            }
-            if let nickname = car.nickname {
-                Text(nickname)
-                    .font(.subheadline)
-                    .foregroundColor(GAC.textMuted)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 20)
-    }
+    // MARK: - Photo
 
     private var photoBlock: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 10)
+            RoundedRectangle(cornerRadius: 12)
                 .fill(GAC.surface)
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(GAC.border, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(GAC.border, lineWidth: 1))
 
-            if let urlString = car.imageURL,
-               let url = URL(string: urlString)?.supabaseThumbnail(width: 400, height: 190) {
+            if let urlString = displayCar.imageURL,
+               let url = URL(string: urlString)?.supabaseThumbnail(width: 400, height: 180) {
                 LazyImage(url: url) { state in
                     if let image = state.image {
                         image.resizable().scaledToFill()
@@ -182,150 +153,122 @@ struct GarageCarDetailView: View {
                         ProgressView().tint(GAC.textFaint)
                     }
                 }
-                .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 190))])
+                .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 180))])
                 .animation(.easeInOut(duration: 0.25))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
             } else {
                 CarSilhouetteView(silhouetteType: silhouetteType)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(20)
             }
         }
-        .frame(height: 190)
+        .frame(height: 180)
         .clipped()
     }
 
-    // MARK: - Modifications section
+    // MARK: - Summary Table
 
-    @ViewBuilder
-    private var modificationsSection: some View {
+    private var summaryTable: some View {
+        VStack(spacing: 0) {
+            summaryRow("Make", value: displayCar.make)
+            Divider().background(GAC.border)
+            summaryRow("Model", value: displayCar.model)
+            if let year = displayCar.year {
+                Divider().background(GAC.border)
+                summaryRow("Year", value: "\(year)")
+            }
+            if let color = displayCar.color {
+                Divider().background(GAC.border)
+                summaryRow("Color", value: color)
+            }
+            if isDailyDriver {
+                Divider().background(GAC.border)
+                summaryRow("Status", value: "Daily driver")
+            }
+            if let nickname = displayCar.nickname, !nickname.isEmpty {
+                Divider().background(GAC.border)
+                summaryRow("Nickname", value: nickname)
+            }
+        }
+        .background(GAC.surface)
+        .cornerRadius(12)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GAC.border, lineWidth: 1))
+    }
+
+    private func summaryRow(_ label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(GAC.textMuted)
+                .frame(width: 80, alignment: .leading)
+            Text(value)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(GAC.textMain)
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+    }
+
+    // MARK: - Modifications
+
+    private var modsBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if detailVM.isLoading && detailVM.modifications.isEmpty {
-                HStack {
-                    ProgressView().tint(GAC.textFaint)
-                        .padding(.vertical, 12)
-                    Spacer()
-                }
-            } else if detailVM.modifications.isEmpty {
-                Text("No modifications yet")
-                    .font(.subheadline)
-                    .foregroundColor(GAC.textFaint)
-                    .padding(.vertical, 8)
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(detailVM.modifications.enumerated()), id: \.element.id) { index, mod in
-                        modRow(mod)
-                        if index < detailVM.modifications.count - 1 {
-                            Divider().background(GAC.border)
-                        }
+            Text(displayCar.carType == .owned ? "Modifications" : "Planned Mods")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(GAC.textMuted)
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 6)], spacing: 6) {
+                ForEach(detailVM.modifications.sorted { $0.type.displayName < $1.type.displayName }) { mod in
+                    HStack(spacing: 4) {
+                        Image(systemName: mod.type.symbolName).font(.system(size: 11))
+                        Text(mod.type.displayName).font(.system(size: 12, weight: .medium)).lineLimit(1)
                     }
+                    .foregroundColor(GAC.textMain)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity)
+                    .background(GAC.surface)
+                    .cornerRadius(8)
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(GAC.border, lineWidth: 1))
                 }
-                .background(GAC.raised)
+            }
+        }
+    }
+
+    // MARK: - Notes
+
+    private func notesBlock(_ notes: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Notes")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(GAC.textMuted)
+            Text(notes)
+                .font(.system(size: 14))
+                .foregroundColor(GAC.textMuted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(GAC.surface)
                 .cornerRadius(10)
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(GAC.border, lineWidth: 1))
-            }
-
-            if isEditable {
-                Button {
-                    showAddModification = true
-                } label: {
-                    Label("Add modification", systemImage: "plus.circle")
-                        .font(.subheadline)
-                        .foregroundColor(GAC.orange)
-                }
-            }
         }
     }
 
-    private func modRow(_ mod: CarModification) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: mod.type.symbolName)
-                .font(.system(size: 14))
-                .foregroundColor(GAC.orange)
-                .frame(width: 28)
+    // MARK: - Delete
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(mod.type.displayName)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(GAC.textMain)
-                if let notes = mod.notes, !notes.isEmpty {
-                    Text(notes)
-                        .font(.caption)
-                        .foregroundColor(GAC.textMuted)
-                }
-            }
-
-            Spacer()
-
-            if isEditable {
-                Button {
-                    Task { await detailVM.remove(mod) }
-                } label: {
-                    Image(systemName: "minus.circle")
-                        .font(.subheadline)
-                        .foregroundColor(GAC.textFaint)
-                }
-            }
+    private var deleteButton: some View {
+        Button {
+            showDeleteConfirmation = true
+        } label: {
+            Text("Delete")
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(.red)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(GAC.raised)
+                .cornerRadius(10)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.red.opacity(0.4), lineWidth: 1))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-    }
-
-    // MARK: - Actions
-
-    private var actions: some View {
-        VStack(spacing: 10) {
-            Button(action: onEdit) {
-                Text("Edit")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(GAC.bg)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(GAC.orange)
-                    .cornerRadius(10)
-            }
-
-            Button {
-                showDeleteConfirmation = true
-            } label: {
-                Text("Delete")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(.red)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(GAC.raised)
-                    .cornerRadius(10)
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.red.opacity(0.4), lineWidth: 1))
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-    }
-
-    @ViewBuilder
-    private func sectionBlock<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !title.isEmpty {
-                Text(title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(GAC.textFaint)
-                    .textCase(.uppercase)
-                    .kerning(0.4)
-            }
-            content()
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 20)
-    }
-
-    private func infoRow(_ label: String, _ value: String) -> some View {
-        HStack {
-            Text(label).font(.subheadline).foregroundColor(GAC.textFaint)
-            Spacer()
-            Text(value).font(.subheadline.weight(.medium)).foregroundColor(GAC.textMuted)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
     }
 }
 
@@ -338,6 +281,7 @@ struct GarageCarDetailView: View {
             imageURL: nil, createdAt: .now, sortOrder: 0
         ),
         isDailyDriver: true,
-        onEdit: {}, onDelete: {}
+        onDelete: {},
+        onCarUpdated: { _ in }
     )
 }

@@ -17,6 +17,8 @@ struct DreamCarSection: View {
     let onTap: (GarageCar) -> Void
     let onEdit: (GarageCar) -> Void
     let onDelete: (GarageCar) -> Void
+    /// Called with the final ordered array when the user taps "Done".
+    var onCommitReorder: (([GarageCar]) -> Void)? = nil
     /// `false` when viewing someone else's garage — hides the "Add dream
     /// car" grid tile and the hero's empty-state add affordance.
     var allowAdd: Bool = true
@@ -30,10 +32,15 @@ struct DreamCarSection: View {
 
     static let maxCars = 3
 
+    @State private var isReordering = false
+    @State private var reorderDreamCars: [GarageCar] = []
+    @State private var selectedSwapIndex: Int? = nil
+
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
-    private var heroCar: GarageCar? { dreamCars.first }
-    private var gridCars: [GarageCar] { Array(dreamCars.dropFirst()) }
+    private var displayCars: [GarageCar] { isReordering ? reorderDreamCars : dreamCars }
+    private var heroCar: GarageCar? { displayCars.first }
+    private var gridCars: [GarageCar] { Array(displayCars.dropFirst()) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -43,35 +50,102 @@ struct DreamCarSection: View {
                     car: heroCar,
                     modifications: heroCar.flatMap { modifications[$0.id] } ?? [],
                     silhouetteType: heroCar.flatMap(silhouetteType),
-                    onTap: heroCar.map { car in { onTap(car) } },
-                    onEdit: (allowEdit ? heroCar : nil).map { car in { onEdit(car) } },
-                    onDelete: (allowEdit ? heroCar : nil).map { car in { onDelete(car) } },
+                    onTap: heroCar.map { car in isReordering ? { handleSwapTap(index: 0) } : { onTap(car) } },
+                    onEdit: (allowEdit && !isReordering ? heroCar : nil).map { car in { onEdit(car) } },
+                    onDelete: (allowEdit && !isReordering ? heroCar : nil).map { car in { onDelete(car) } },
                     onAdd: allowAdd ? onAdd : {},
                     emptyTitle: isCurrentUser ? "Add your dream car" : "This user has no dream cars yet",
                     emptySubtitle: isCurrentUser ? "Save the car you're chasing someday" : "Check back later"
                 )
                 .frame(height: 234)
                 .padding(.horizontal, 16)
+                .opacity(isReordering ? (selectedSwapIndex == 0 ? 1.0 : 0.7) : 1.0)
+                .scaleEffect(isReordering && selectedSwapIndex == 0 ? 1.03 : 1.0)
+                .overlay {
+                    if isReordering && selectedSwapIndex == 0 {
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(GAC.amber, lineWidth: 2)
+                            .padding(.horizontal, 16)
+                            .allowsHitTesting(false)
+                    }
+                }
             }
             .padding(.bottom, 24)
 
             VStack(alignment: .leading, spacing: 10) {
-                sectionLabel("Also chasing")
+                HStack {
+                    Text("ALSO CHASING")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(GAC.textFaint)
+                        .kerning(0.5)
+                    Spacer()
+                    if allowEdit && dreamCars.count >= 2 {
+                        Button {
+                            if isReordering {
+                                onCommitReorder?(reorderDreamCars)
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                                    isReordering = false
+                                    selectedSwapIndex = nil
+                                }
+                            } else {
+                                reorderDreamCars = dreamCars
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                                    isReordering = true
+                                    selectedSwapIndex = nil
+                                }
+                            }
+                        } label: {
+                            Text(isReordering ? "Done" : "Reorder")
+                                .font(.system(size: 12, weight: isReordering ? .bold : .medium))
+                                .foregroundColor(isReordering ? GAC.amber : GAC.textFaint)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
                 LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(gridCars) { car in
+                    ForEach(Array(gridCars.enumerated()), id: \.element.id) { index, car in
+                        let globalIndex = index + 1
                         GarageCarGridCell(
                             car: car,
                             silhouetteType: silhouetteType(car),
                             subtitle: car.color ?? "",
                             modifications: modifications[car.id] ?? [],
-                            onTap: { onTap(car) }
+                            onTap: isReordering ? { handleSwapTap(index: globalIndex) } : { onTap(car) }
                         )
+                        .opacity(isReordering ? (selectedSwapIndex == globalIndex ? 1.0 : 0.7) : 1.0)
+                        .scaleEffect(isReordering && selectedSwapIndex == globalIndex ? 1.03 : 1.0)
+                        .overlay {
+                            if isReordering && selectedSwapIndex == globalIndex {
+                                RoundedRectangle(cornerRadius: 14)
+                                    .strokeBorder(GAC.amber, lineWidth: 2)
+                                    .allowsHitTesting(false)
+                            }
+                        }
                     }
-                    if dreamCars.count < Self.maxCars && allowAdd {
+                    if dreamCars.count < Self.maxCars && allowAdd && !isReordering {
                         GarageAddTile(icon: "star", label: "Add dream car", onAdd: onAdd)
                     }
                 }
                 .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private func handleSwapTap(index: Int) {
+        if let sel = selectedSwapIndex {
+            if sel == index {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                    selectedSwapIndex = nil
+                }
+            } else {
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                    reorderDreamCars.swapAt(sel, index)
+                    selectedSwapIndex = nil
+                }
+            }
+        } else {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                selectedSwapIndex = index
             }
         }
     }
@@ -113,7 +187,7 @@ private struct DreamCarCard: View {
         // so the two hero cards read as identically sized, not just
         // identically bounded.
         VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .bottomTrailing) {
+            ZStack {
                 if let car {
                     // maxHeight: .infinity, same reasoning as GarageCarCard's
                     // hero — a fixed height under-claimed space and let the
@@ -121,12 +195,6 @@ private struct DreamCarCard: View {
                     CarSilhouetteView(silhouetteType: silhouetteType)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(12)
-
-                    if !modifications.isEmpty {
-                        ModificationBadgeRow(modifications: modifications)
-                            .padding(.trailing, 10)
-                            .padding(.bottom, 6)
-                    }
                 } else {
                     // `.frame(height:)` alone only constrains height — in
                     // the leading-aligned outer VStack, the icon's small
@@ -186,11 +254,25 @@ private struct DreamCarCard: View {
 
                 if let notes = car?.notes, !notes.isEmpty {
                     Divider().background(GAC.border).padding(.top, 4)
-                    Text(notes)
-                        .font(.system(size: 13, weight: .regular))
-                        .foregroundColor(GAC.textMuted)
-                        .lineLimit(3)
-                        .padding(.top, 6)
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(notes)
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundColor(GAC.textMuted)
+                            .lineLimit(3)
+                            .padding(.top, 6)
+                        Spacer(minLength: 0)
+                        if !modifications.isEmpty {
+                            ModificationBadgeRow(modifications: modifications, compact: true)
+                                .padding(.top, 6)
+                        }
+                    }
+                } else if !modifications.isEmpty {
+                    Divider().background(GAC.border).padding(.top, 4)
+                    HStack {
+                        Spacer()
+                        ModificationBadgeRow(modifications: modifications, compact: true)
+                            .padding(.top, 6)
+                    }
                 }
             }
             .padding(.horizontal, 14)

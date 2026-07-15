@@ -5,13 +5,20 @@ supabase/.env
 # Supabase CLI local link cache — regenerated per machine via `supabase link`.
 supabase/.temp/
 
-# Xcode user data
+# Xcode user data (only ignore personal layouts, NOT the project itself)
 *.xcuserstate
 **/xcuserdata/
 
+# Web dependencies and Next.js build files
 web/node_modules/
 web/.next/
 
 buildServer.json
-
 .vscode/settings.json
+
+# Xcode build and archive outputs
+StealthStartup/build/
+DerivedData/
+
+# macOS Finder metadata
+.DS_Store

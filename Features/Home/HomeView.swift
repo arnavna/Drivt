@@ -15,6 +15,7 @@ struct HomeView: View {
     @StateObject private var viewModel = HomeViewModel()
     @StateObject private var social = HomeSocialViewModel()
     @EnvironmentObject private var auth: AuthService
+    @EnvironmentObject private var router: AppRouter
     @State private var previewedUserID: UUID?
     @State private var showingRequests = false
     @State private var showSettings = false
@@ -75,6 +76,23 @@ struct HomeView: View {
             async let homeTask: () = viewModel.start()
             async let socialTask: () = social.start()
             _ = await (homeTask, socialTask)
+        }
+        .onChange(of: social.unreadNotificationCount) { _, newValue in
+            router.unreadNotificationCount = newValue
+        }
+        // Set by PushNotificationAppDelegate.didReceive(response:) when a
+        // tapped push has no more specific destination (see AppRouter.showNotificationCenter).
+        // Consume-and-clear, mirroring GamesView's handling of pendingGameID.
+        .onChange(of: router.pendingNotificationTap) { _, isPending in
+            guard isPending else { return }
+            showingRequests = true
+            router.pendingNotificationTap = false
+        }
+        .onAppear {
+            if router.pendingNotificationTap {
+                showingRequests = true
+                router.pendingNotificationTap = false
+            }
         }
         .onDisappear {
             Task { await viewModel.stop() }

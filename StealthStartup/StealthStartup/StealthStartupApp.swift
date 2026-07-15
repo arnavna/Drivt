@@ -19,12 +19,22 @@ struct StealthStartupApp: App {
     @StateObject private var auth = AuthService()
     @StateObject private var deepLinks = DeepLinkRouter()
 
+    // Lifted up from RootTabView (which used to own this as a local
+    // @StateObject) so PushNotificationAppDelegate — a plain class outside
+    // the SwiftUI view tree — can be handed a reference and route a tapped
+    // push notification's payload into it. Still injected all the way down
+    // to RootTabView's tab content via .environmentObject below, same as before.
+    @StateObject private var router = AppRouter()
+
     var body: some Scene {
         WindowGroup {
             RootView(auth: auth)
                 .environmentObject(deepLinks)
+                .environmentObject(router)
                 .preferredColorScheme(.dark)
                 .task {
+                    pushDelegate.router = router
+
                     await ReminderService.requestAuthorizationIfNeeded()
 
                     // Same permission prompt as the local reminder above

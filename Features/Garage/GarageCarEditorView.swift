@@ -3,10 +3,9 @@ import PhotosUI
 import NukeUI
 import Nuke
 
-/// Add/edit sheet for an owned or dream car. Shared between both
-/// categories — `mode` decides which table row gets written and which
-/// copy/fields make sense to show. Daily-driver is toggled from the card
-/// menu, not here, since it lives on `profiles` rather than the car itself.
+/// Add/edit sheet for an owned or dream car. Both modes now use the
+/// 7-step wizard — `.edit` pre-populates every field from the existing
+/// car and switches the save action to UPDATE instead of INSERT.
 struct GarageCarEditorView: View {
     enum Mode: Identifiable {
         case add(category: CarCategory)
@@ -37,200 +36,23 @@ struct GarageCarEditorView: View {
         case .add(let category):
             AddCarWizardView(category: category, onSave: onSave, onCancel: { dismiss() })
         case .edit(let car):
-            EditCarFormView(car: car, onSave: onSave, onDismiss: { dismiss() })
+            AddCarWizardView(category: car.carType, editingCar: car, onSave: onSave, onCancel: { dismiss() })
         }
     }
 }
 
-// MARK: - Edit Form
-
-private struct EditCarFormView: View {
-    let car: GarageCar
-    let onSave: (GarageCar) -> Void
-    let onDismiss: () -> Void
-
-    @State private var year: String
-    @State private var make: String
-    @State private var model: String
-    @State private var color: String
-    @State private var nickname: String
-    @State private var notes: String
-    @State private var existingImageURL: String?
-    @State private var selectedPhotoItem: PhotosPickerItem?
-    @State private var selectedImage: UIImage?
-    @State private var isSaving = false
-    @State private var errorMessage: String?
-    @State private var makeOptions: [String] = CarCatalog.mergedMakes(catalogMakes: [])
-
-    private let garageService = GarageService()
-    private let storageService = StorageService()
-    private let carDefinitionService = CarDefinitionService()
-
-    init(car: GarageCar, onSave: @escaping (GarageCar) -> Void, onDismiss: @escaping () -> Void) {
-        self.car = car
-        self.onSave = onSave
-        self.onDismiss = onDismiss
-        _year = State(initialValue: car.year.map(String.init) ?? "")
-        _make = State(initialValue: car.make)
-        _model = State(initialValue: car.model)
-        _color = State(initialValue: car.color ?? "")
-        _nickname = State(initialValue: car.nickname ?? "")
-        _notes = State(initialValue: car.notes ?? "")
-        _existingImageURL = State(initialValue: car.imageURL)
-    }
-
-    private var isDreamCar: Bool { car.carType == .dream }
-
-    private var canSave: Bool {
-        !make.trimmingCharacters(in: .whitespaces).isEmpty
-            && !model.trimmingCharacters(in: .whitespaces).isEmpty
-    }
-
-    var body: some View {
-        NavigationStack {
-            ZStack {
-                GAC.bg.ignoresSafeArea()
-                Form {
-                    Section {
-                        photoPicker
-                    }
-                    .listRowBackground(GAC.raised)
-
-                    Section("Details") {
-                        TextField(isDreamCar ? "Year (optional)" : "Year", text: $year)
-                            .keyboardType(.numberPad)
-                        SearchableSelectField(label: "Make", placeholder: "Select make", selection: $make, options: makeOptions)
-                            .listRowInsets(EdgeInsets())
-                        TextField("Model", text: $model)
-                        SearchableSelectField(label: "Color", placeholder: "Select color", selection: $color, options: CarCatalog.colors)
-                            .listRowInsets(EdgeInsets())
-                        TextField("Nickname (optional)", text: $nickname)
-                    }
-                    .listRowBackground(GAC.raised)
-
-                    Section("Notes") {
-                        TextField("What's the story with this one?", text: $notes, axis: .vertical)
-                            .lineLimit(3...6)
-                    }
-                    .listRowBackground(GAC.raised)
-
-                    if let errorMessage {
-                        Section {
-                            Text(errorMessage)
-                                .font(.caption)
-                                .foregroundColor(.red)
-                        }
-                        .listRowBackground(GAC.raised)
-                    }
-                }
-                .scrollContentBackground(.hidden)
-            }
-            .navigationTitle(isDreamCar ? "Edit dream car" : "Edit car")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { onDismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if isSaving {
-                        ProgressView()
-                    } else {
-                        Button("Save", action: save)
-                            .disabled(!canSave)
-                    }
-                }
-            }
-        }
-        .preferredColorScheme(.dark)
-        .task { await loadMakeOptions() }
-        .onChange(of: selectedPhotoItem) { _, newItem in
-            Task {
-                if let data = try? await newItem?.loadTransferable(type: Data.self),
-                   let image = UIImage(data: data) {
-                    selectedImage = image
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var photoPicker: some View {
-        PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10).fill(GAC.surface)
-                if let selectedImage {
-                    Image(uiImage: selectedImage).resizable().scaledToFill()
-                } else if let existingImageURL,
-                          let url = URL(string: existingImageURL)?.supabaseThumbnail(width: 400, height: 160) {
-                    LazyImage(url: url) { state in
-                        if let image = state.image {
-                            image.resizable().scaledToFill()
-                        } else {
-                            ProgressView().tint(GAC.textFaint)
-                        }
-                    }
-                    .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 160))])
-                    .animation(.easeInOut(duration: 0.25))
-                } else {
-                    VStack(spacing: 6) {
-                        Image(systemName: "camera")
-                            .font(.system(size: 22))
-                            .foregroundColor(GAC.textFaint)
-                        Text("Add a photo")
-                            .font(.caption)
-                            .foregroundColor(GAC.textFaint)
-                    }
-                }
-            }
-            .frame(height: 160)
-            .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func loadMakeOptions() async {
-        guard let catalogMakes = try? await carDefinitionService.fetchDistinctMakes() else { return }
-        makeOptions = CarCatalog.mergedMakes(catalogMakes: catalogMakes)
-    }
-
-    private func save() {
-        errorMessage = nil
-        isSaving = true
-        Task {
-            defer { isSaving = false }
-            do {
-                var imageURL = existingImageURL
-                if let selectedImage {
-                    imageURL = try await storageService.upload(
-                        selectedImage, to: .carImages, filename: "\(UUID().uuidString).jpg"
-                    )
-                }
-                let saved = try await garageService.updateCar(
-                    id: car.id,
-                    make: make.trimmingCharacters(in: .whitespaces),
-                    model: model.trimmingCharacters(in: .whitespaces),
-                    year: Int(year.trimmingCharacters(in: .whitespaces)),
-                    color: color.trimmingCharacters(in: .whitespaces).isEmpty ? nil : color.trimmingCharacters(in: .whitespaces),
-                    nickname: nickname.trimmingCharacters(in: .whitespaces).isEmpty ? nil : nickname.trimmingCharacters(in: .whitespaces),
-                    notes: notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : notes.trimmingCharacters(in: .whitespacesAndNewlines),
-                    imageURL: imageURL
-                )
-                onSave(saved)
-                onDismiss()
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-        }
-    }
-}
-
-// MARK: - Add Car Wizard
+// MARK: - Add / Edit Wizard
 
 private struct AddCarWizardView: View {
     let category: CarCategory
+    let editingCar: GarageCar?
     let onSave: (GarageCar) -> Void
     let onCancel: () -> Void
+
+    // Edit-mode identifiers — non-nil when editing an existing car.
+    @State private var editingCarID: UUID?
+    @State private var existingImageURL: String?
+    @State private var existingModRecords: [CarModification] = []
 
     private let totalSteps = 7
     @State private var currentStep = 1
@@ -271,7 +93,29 @@ private struct AddCarWizardView: View {
     private let storageService = StorageService()
     private let carDefinitionService = CarDefinitionService()
 
+    init(
+        category: CarCategory,
+        editingCar: GarageCar? = nil,
+        onSave: @escaping (GarageCar) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.category = category
+        self.editingCar = editingCar
+        self.onSave = onSave
+        self.onCancel = onCancel
+        // Pre-populate step fields from the existing car when editing.
+        _editingCarID = State(initialValue: editingCar?.id)
+        _existingImageURL = State(initialValue: editingCar?.imageURL)
+        _make = State(initialValue: editingCar?.make ?? "")
+        _model = State(initialValue: editingCar?.model ?? "")
+        _yearText = State(initialValue: editingCar.flatMap { $0.year.map(String.init) } ?? "")
+        _color = State(initialValue: editingCar?.color ?? "")
+        _nickname = State(initialValue: editingCar?.nickname ?? "")
+        _notes = State(initialValue: editingCar?.notes ?? "")
+    }
+
     private var isDreamCar: Bool { category == .dream }
+    private var isEditing: Bool { editingCarID != nil }
 
     private var effectiveMake: String {
         make == "Other" ? customMake.trimmingCharacters(in: .whitespaces) : make
@@ -338,7 +182,9 @@ private struct AddCarWizardView: View {
 
                 bottomNav
             }
-            .navigationTitle(isDreamCar ? "Add dream car" : "Add car")
+            .navigationTitle(isEditing
+                ? (isDreamCar ? "Edit dream car" : "Edit car")
+                : (isDreamCar ? "Add dream car" : "Add car"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -406,6 +252,18 @@ private struct AddCarWizardView: View {
                             .resizable()
                             .scaledToFill()
                             .clipShape(RoundedRectangle(cornerRadius: 16))
+                    } else if let urlString = existingImageURL,
+                              let url = URL(string: urlString)?.supabaseThumbnail(width: 400, height: 260) {
+                        LazyImage(url: url) { state in
+                            if let image = state.image {
+                                image.resizable().scaledToFill()
+                                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                            } else {
+                                ProgressView().tint(GAC.textFaint)
+                            }
+                        }
+                        .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 260))])
+                        .animation(.easeInOut(duration: 0.25))
                     } else {
                         VStack(spacing: 12) {
                             Image(systemName: "camera.fill")
@@ -618,7 +476,10 @@ private struct AddCarWizardView: View {
 
     private var step7Summary: some View {
         VStack(alignment: .leading, spacing: 20) {
-            stepHeader("Looks good?", subtitle: "Review before adding to your garage")
+            stepHeader(
+                isEditing ? "Review changes" : "Looks good?",
+                subtitle: isEditing ? "Make sure everything looks right" : "Review before adding to your garage"
+            )
 
             if let selectedImage {
                 Image(uiImage: selectedImage)
@@ -627,6 +488,20 @@ private struct AddCarWizardView: View {
                     .frame(height: 180)
                     .frame(maxWidth: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
+            } else if let urlString = existingImageURL,
+                      let url = URL(string: urlString)?.supabaseThumbnail(width: 400, height: 180) {
+                LazyImage(url: url) { state in
+                    if let image = state.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        ProgressView().tint(GAC.textFaint)
+                    }
+                }
+                .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 180))])
+                .animation(.easeInOut(duration: 0.25))
+                .frame(height: 180)
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
             }
 
             VStack(spacing: 0) {
@@ -749,7 +624,7 @@ private struct AddCarWizardView: View {
                         if isSaving {
                             ProgressView().tint(GAC.bg)
                         } else {
-                            Text("Add to Garage")
+                            Text(isEditing ? "Save Changes" : "Add to Garage")
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(GAC.bg)
                         }
@@ -762,7 +637,9 @@ private struct AddCarWizardView: View {
                 .buttonStyle(.plain)
                 .disabled(isSaving)
             } else {
-                let isSkip = currentStep == 1 && selectedImage == nil
+                // "Skip" only on step 1 when there's no photo at all (neither
+                // newly picked nor an existing URL from the car being edited).
+                let isSkip = currentStep == 1 && selectedImage == nil && existingImageURL == nil
                 Button {
                     guard canAdvance else { return }
                     withAnimation(.easeInOut(duration: 0.2)) { currentStep += 1 }
@@ -826,6 +703,13 @@ private struct AddCarWizardView: View {
         if let pairs = try? await pairsTask {
             makeModelPairs = pairs
         }
+        // In edit mode, fetch existing modifications to pre-select chips
+        // in step 5 and to enable diffing (remove/add) on save.
+        if let carID = editingCarID,
+           let mods = try? await garageService.fetchModifications(for: carID) {
+            existingModRecords = mods
+            selectedMods = Set(mods.map { $0.type })
+        }
     }
 
     private func saveToGarage() async {
@@ -833,7 +717,9 @@ private struct AddCarWizardView: View {
         isSaving = true
         defer { isSaving = false }
         do {
-            var imageURL: String?
+            // Upload a new photo if the user picked one; otherwise keep the
+            // existing URL (nil for a brand-new car with no photo).
+            var imageURL: String? = isEditing ? existingImageURL : nil
             if let selectedImage {
                 imageURL = try await storageService.upload(
                     selectedImage, to: .carImages, filename: "\(UUID().uuidString).jpg"
@@ -846,19 +732,44 @@ private struct AddCarWizardView: View {
                 return Int(y)
             }()
 
-            let saved = try await garageService.addCar(
-                category: category,
-                make: effectiveMake,
-                model: effectiveModel,
-                year: finalYear,
-                color: effectiveColor.isEmpty ? nil : effectiveColor,
-                nickname: nickname.trimmingCharacters(in: .whitespaces).isEmpty ? nil : nickname.trimmingCharacters(in: .whitespaces),
-                notes: notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : notes.trimmingCharacters(in: .whitespacesAndNewlines),
-                imageURL: imageURL
-            )
+            let trimmedNickname = nickname.trimmingCharacters(in: .whitespaces)
+            let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
 
-            for modType in selectedMods {
-                try? await garageService.addModification(carID: saved.id, type: modType, notes: nil)
+            let saved: GarageCar
+            if let carID = editingCarID {
+                // UPDATE path: write the car row then diff modifications.
+                saved = try await garageService.updateCar(
+                    id: carID,
+                    make: effectiveMake,
+                    model: effectiveModel,
+                    year: finalYear,
+                    color: effectiveColor.isEmpty ? nil : effectiveColor,
+                    nickname: trimmedNickname.isEmpty ? nil : trimmedNickname,
+                    notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
+                    imageURL: imageURL
+                )
+                let existingTypes = Set(existingModRecords.map { $0.type })
+                for mod in existingModRecords where !selectedMods.contains(mod.type) {
+                    try? await garageService.removeModification(id: mod.id)
+                }
+                for modType in selectedMods where !existingTypes.contains(modType) {
+                    try? await garageService.addModification(carID: carID, type: modType, notes: nil)
+                }
+            } else {
+                // INSERT path: create the car then attach all chosen mods.
+                saved = try await garageService.addCar(
+                    category: category,
+                    make: effectiveMake,
+                    model: effectiveModel,
+                    year: finalYear,
+                    color: effectiveColor.isEmpty ? nil : effectiveColor,
+                    nickname: trimmedNickname.isEmpty ? nil : trimmedNickname,
+                    notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
+                    imageURL: imageURL
+                )
+                for modType in selectedMods {
+                    try? await garageService.addModification(carID: saved.id, type: modType, notes: nil)
+                }
             }
 
             onSave(saved)

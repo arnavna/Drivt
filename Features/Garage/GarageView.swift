@@ -187,12 +187,11 @@ struct GarageView: View {
                 isDailyDriver: car.carType == .owned && viewModel.ownedCars.first?.id == car.id,
                 silhouetteType: viewModel.silhouetteType(for: car),
                 isEditable: viewModel.isCurrentUser,
-                onEdit: {
-                    detailCar = nil
-                    editorMode = .edit(car)
-                },
                 onDelete: {
                     Task { await viewModel.delete(car) }
+                },
+                onCarUpdated: { updatedCar in
+                    viewModel.upsertCar(updatedCar)
                 }
             )
         }
@@ -415,6 +414,12 @@ struct GarageView: View {
                 onTap: { detailCar = $0 },
                 onEdit: { editorMode = .edit($0) },
                 onDelete: { pendingDeleteCar = $0 },
+                onCommitReorder: { reordered in
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                        viewModel.applyDreamReorder(reordered)
+                    }
+                    Task { await viewModel.saveDreamReorder() }
+                },
                 allowAdd: viewModel.isCurrentUser,
                 allowEdit: viewModel.isCurrentUser,
                 isCurrentUser: viewModel.isCurrentUser
