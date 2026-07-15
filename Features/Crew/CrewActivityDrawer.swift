@@ -42,10 +42,19 @@ struct ActivityDrawerView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         if pins.isEmpty {
-                            Text("No activity to show yet.")
-                                .font(.subheadline)
-                                .foregroundColor(AppColor.textFaint)
-                                .padding(.vertical, 24)
+                            VStack(spacing: 8) {
+                                Image(systemName: "person.2.fill")
+                                    .font(.system(size: 60, weight: .light))
+                                    .foregroundColor(.secondary)
+                                Text("No friends yet")
+                                    .font(.headline)
+                                    .foregroundColor(.white)
+                                Text("Add your first friend to see their activity")
+                                    .font(.subheadline)
+                                    .foregroundColor(AppColor.textFaint)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 24)
                         } else {
                             ForEach(Array(pins.enumerated()), id: \.element.id) { index, pin in
                                 ActivityDrawerRow(pin: pin, isSelected: highlightedPinIDs.contains(pin.id))

@@ -39,16 +39,6 @@ struct SpottedCarsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Cars spotted")
-                    .font(.subheadline.bold())
-                    .foregroundColor(GAC.textMain)
-                Text("Cars you've logged around town")
-                    .font(.caption)
-                    .foregroundColor(GAC.textFaint)
-            }
-            .padding(.horizontal, 16)
-
             if spots.isEmpty {
                 emptyState
             } else {
@@ -109,23 +99,22 @@ struct SpottedCarsSection: View {
     }
 
     private var emptyState: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(isCurrentUser ? "No cars spotted yet" : "This user has no spots yet")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(GAC.textMain)
-                if isCurrentUser {
-                    Text("Head to Camera to spot your first car.")
-                        .font(.caption)
-                        .foregroundColor(GAC.textFaint)
-                }
+        VStack(spacing: 10) {
+            Image(systemName: "camera.fill")
+                .font(.system(size: 80, weight: .light))
+                .foregroundColor(.secondary)
+            Text(isCurrentUser ? "No cars spotted yet" : "This user has no spots yet")
+                .font(.title3.weight(.bold))
+                .foregroundColor(.white)
+            if isCurrentUser {
+                Text("Go to camera to log your first spot")
+                    .font(.subheadline)
+                    .foregroundColor(GAC.textFaint)
             }
-            Spacer()
         }
-        .padding(14)
-        .background(GAC.raised)
-        .cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GAC.border, lineWidth: 1))
+        .frame(maxWidth: .infinity, minHeight: 220)
+        .padding(24)
+        .background(Color.clear)
         .padding(.horizontal, 16)
     }
 }

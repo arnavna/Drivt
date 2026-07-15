@@ -89,6 +89,21 @@ struct HomeView: View {
                     Spacer(minLength: 0)
                 }
             }
+
+            // Layer 4: splash overlay — covers everything below instantly on
+            // first appearance (`.identity` insertion, no fade-in), then
+            // fades out smoothly once `HomeViewModel.isLoadingData` flips to
+            // false (see `performLoadHomeFeed`'s `withAnimation`).
+            if viewModel.isLoadingData {
+                ZStack {
+                    Color.black.ignoresSafeArea()
+                    Image("drivt-logo-transparent")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 160)
+                }
+                .transition(.asymmetric(insertion: .identity, removal: .opacity))
+            }
         }
         .task {
             async let homeTask: () = viewModel.start()
@@ -354,10 +369,19 @@ struct HomeView: View {
             }
             .padding(.vertical, 16)
         } else if viewModel.friendActivities.isEmpty {
-            Text("No activity yet. Add friends to see their spots and drives here.")
-                .font(.subheadline)
-                .foregroundStyle(AppColor.textFaint)
-                .padding(.vertical, 16)
+            VStack(spacing: 10) {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: 80, weight: .light))
+                    .foregroundColor(.secondary)
+                Text("No friends yet")
+                    .font(.title3.weight(.bold))
+                    .foregroundColor(.white)
+                Text("Add your first friend to see their activity")
+                    .font(.subheadline)
+                    .foregroundStyle(AppColor.textFaint)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
         } else {
             LazyVStack(spacing: 16) {
                 ForEach(viewModel.friendActivities) { item in

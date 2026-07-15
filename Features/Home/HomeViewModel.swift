@@ -2,6 +2,7 @@ import Foundation
 import Realtime
 import Combine
 import Supabase
+import SwiftUI
 
 @MainActor
 final class HomeViewModel: ObservableObject {
@@ -37,6 +38,12 @@ final class HomeViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published var isLoadingMore = false
+    /// True until the very first `loadHomeFeed()` completes — drives
+    /// `HomeView`'s full-screen splash overlay. Unlike `isLoading` (which
+    /// flips on every reload, including pull-to-refresh), this only ever
+    /// goes true → false, once, so the splash never reappears after the
+    /// initial load.
+    @Published var isLoadingData = true
 
     /// True as long as the most recently loaded page came back full — see
     /// `NotificationCenterViewModel.hasMorePages` for the same pattern.
@@ -127,7 +134,12 @@ final class HomeViewModel: ObservableObject {
         // cooldown measures from when a fetch *starts*, and a burst of failed
         // reloads can't hammer the backend — see `lastFetchTime`.
         lastFetchTime = Date()
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            withAnimation(.easeOut(duration: 0.35)) {
+                isLoadingData = false
+            }
+        }
         await runCatchingCancellation {
             let actorIDs = try await activityService.fetchHomeFeedActorIDs()
             try Task.checkCancellation()

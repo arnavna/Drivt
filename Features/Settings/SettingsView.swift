@@ -17,6 +17,7 @@ struct SettingsView: View {
     @State private var spotEngagementNotificationsEnabled = true
     @State private var isLoading = true
     @State private var errorMessage: String?
+    @State private var showLogOutConfirmation = false
 
     private let userService = UserService()
 
@@ -135,7 +136,9 @@ struct SettingsView: View {
                         }
 
                         Section {
-                            Button(role: .destructive, action: signOut) {
+                            Button(role: .destructive) {
+                                showLogOutConfirmation = true
+                            } label: {
                                 Text("Log out")
                             }
                         }
@@ -159,6 +162,14 @@ struct SettingsView: View {
         }
         .preferredColorScheme(.dark)
         .task { await load() }
+        .confirmationDialog(
+            "Are you sure you want to log out?",
+            isPresented: $showLogOutConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Log Out", role: .destructive, action: signOut)
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
     private var statsPrivacyBinding: Binding<Bool> {
