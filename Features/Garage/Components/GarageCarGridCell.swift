@@ -23,7 +23,8 @@ struct GarageCarGridCell: View {
             ZStack {
                 CarSilhouetteView(silhouetteType: silhouetteType)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(10)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
             }
 
             // Text block — takes its natural height; the ZStack above
@@ -54,7 +55,7 @@ struct GarageCarGridCell: View {
         // add tile — the silhouette itself has no intrinsic height
         // (GeometryReader-based), so without this the row shrinks to fit
         // just the text block.
-        .frame(maxWidth: .infinity, minHeight: 136, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 110, alignment: .leading)
         .background(GAC.raised)
         .cornerRadius(14)
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(GAC.border, lineWidth: 1))
