@@ -17,7 +17,10 @@ struct RootTabView: View {
 
     // Shared across every tab so a view (e.g. Home) can switch tabs and
     // deep-link into another tab's destination without owning its path.
-    @StateObject private var router = AppRouter()
+    // Owned by StealthStartupApp (not here) so PushNotificationAppDelegate
+    // can also hold a reference and route a tapped push notification —
+    // injected the same way `auth` is.
+    @EnvironmentObject private var router: AppRouter
 
     // One NavigationPath per tab, so each tab keeps its own push history.
     @State private var homePath = NavigationPath()
@@ -57,7 +60,6 @@ struct RootTabView: View {
                 .tag(AppRouter.Tab.garage)
         }
         .tint(AppColor.brakeOrange)
-        .environmentObject(router)
     }
 
     /// TabView calls this binding's setter even when the tapped tab is
@@ -93,4 +95,5 @@ struct RootTabView: View {
 
 #Preview {
     RootTabView()
+        .environmentObject(AppRouter())
 }

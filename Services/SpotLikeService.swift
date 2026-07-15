@@ -56,16 +56,21 @@ struct SpotLikeService {
     private func notifySpotOwner(spotID: UUID, likerID: UUID) async throws {
         struct SpotRow: Decodable {
             let spotterID: UUID
-            enum CodingKeys: String, CodingKey { case spotterID = "spotter_id" }
+            let make: String
+            let model: String
+            enum CodingKeys: String, CodingKey { case spotterID = "spotter_id"; case make; case model }
         }
         let spot: SpotRow = try await supabase
             .from("car_spots")
-            .select("spotter_id")
+            .select("spotter_id, make, model")
             .eq("id", value: spotID)
             .single()
             .execute()
             .value
-        try await notificationService.notifySpotLiked(spotOwnerID: spot.spotterID, carSpotID: spotID, likerID: likerID)
+        try await notificationService.notifySpotLiked(
+            spotOwnerID: spot.spotterID, carSpotID: spotID, likerID: likerID,
+            carName: "\(spot.make) \(spot.model)"
+        )
     }
 
     func unlike(spotID: UUID) async throws {

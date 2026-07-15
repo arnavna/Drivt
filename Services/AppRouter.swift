@@ -25,8 +25,21 @@ final class AppRouter: ObservableObject {
     /// and clears it back to nil once consumed.
     @Published var pendingGameID: UUID?
 
+    /// Set by a tapped push notification whose type has no dedicated
+    /// destination (see `PushNotificationAppDelegate.didReceive response:`)
+    /// — anything that isn't a `game_id`-carrying type, which goes through
+    /// `showGame` instead. `HomeView` observes this to open the Notification
+    /// Center sheet, then clears it back to false once consumed, mirroring
+    /// `pendingGameID`'s consume-and-clear pattern.
+    @Published var pendingNotificationTap: Bool = false
+
     func showGame(_ gameID: UUID) {
         pendingGameID = gameID
         selectedTab = .games
+    }
+
+    func showNotificationCenter() {
+        pendingNotificationTap = true
+        selectedTab = .home
     }
 }

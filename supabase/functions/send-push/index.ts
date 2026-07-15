@@ -53,36 +53,57 @@ function actorLabel(actor: ActorProfile | null): string {
   return actor?.display_name ?? actor?.username ?? "Someone";
 }
 
+/// "with X", "with X and Y", or "with X, Y, and N others" — mirrors the
+/// Swift-side `otherParticipantsPhrase` in NotificationCenterView.swift so
+/// push and in-app copy for game_won can't drift apart. `names` is
+/// `other_participant_names` (winner excluded), denormalized into metadata
+/// at dispatch time — see `NotificationService.notifyParticipantsOfGameWin`.
+function otherParticipantsPhrase(names: string[]): string {
+  if (names.length === 0) return "a game";
+  if (names.length === 1) return `a game with ${names[0]}`;
+  if (names.length === 2) return `a game with ${names[0]} and ${names[1]}`;
+  const remaining = names.length - 2;
+  return `a game with ${names[0]}, ${names[1]}, and ${remaining} other${remaining === 1 ? "" : "s"}`;
+}
+
 /// Mirrors `NotificationService`'s metadata shapes on the Swift side —
 /// see `Models/AppNotification.swift` for the source of truth on which
-/// keys each type populates.
+/// keys each type populates. `car_name`/`other_participant_names` are
+/// denormalized into `metadata` at dispatch time (not resolved here via
+/// a join) — see `AppNotification.carName`'s doc comment for why.
 function buildAlert(row: NotificationRow, actor: ActorProfile | null): { title: string; body: string } {
   const name = actorLabel(actor);
+  const carName = typeof row.metadata.car_name === "string" ? row.metadata.car_name : null;
+  const otherNames = Array.isArray(row.metadata.other_participant_names)
+    ? row.metadata.other_participant_names.filter((n): n is string => typeof n === "string")
+    : [];
+
   switch (row.type) {
     case "car_spotted":
-      return { title: "New spot", body: `${name} spotted a car` };
+      return { title: "New spot", body: `${name} spotted a ${carName ?? "car"}. Go check it out!` };
+    case "spot_liked":
+      return { title: "New like", body: carName ? `${name} liked your ${carName} spot!` : `${name} liked your spot!` };
+    case "spot_commented":
+      return { title: "New comment", body: `${name} commented on your spot!` };
+    case "friend_request_accepted":
+      return { title: "Friend request accepted", body: `${name} accepted your friend request. Go check out their garage today!` };
+    case "friend_request":
+      return { title: "Friend request", body: `${name} sent you a friend request.` };
+    case "game_invite_accepted":
+      return { title: "Game invite accepted", body: `${name} accepted your game invite. Go play with them today!` };
+    case "game_invite":
+      return { title: "Game invite", body: `${name} invited you to a game. Accept their invite to play with them today!` };
+    case "group_invite_accepted":
+    case "group_request_accepted":
+      return { title: "Group invite accepted", body: `${name} accepted your group invite. Start a game with them today!` };
+    case "group_invite":
+      return { title: "Group invite", body: `${name} invited you to a group. Start a game with them today!` };
     case "game_won":
-      return { title: "Game over", body: `${name} won the game` };
+      return { title: "Game over", body: `${name} won ${otherParticipantsPhrase(otherNames)}. Congratulate them today!` };
     case "friend_position_change": {
       const position = row.metadata.new_position;
       return { title: "Leaderboard update", body: `You're now #${position} on the leaderboard` };
     }
-    case "friend_request":
-      return { title: "Friend request", body: `${name} sent you a friend request` };
-    case "friend_request_accepted":
-      return { title: "Friend request accepted", body: `${name} accepted your friend request` };
-    case "group_invite":
-      return { title: "Group invite", body: `${name} invited you to a group` };
-    case "group_request_accepted":
-      return { title: "Group request accepted", body: `${name} accepted your group request` };
-    case "game_invite":
-      return { title: "Game invite", body: `${name} invited you to a game` };
-    case "game_invite_accepted":
-      return { title: "Game invite accepted", body: `${name} accepted your game invite` };
-    case "spot_liked":
-      return { title: "New like", body: `${name} liked your spot` };
-    case "spot_commented":
-      return { title: "New comment", body: `${name} commented on your spot` };
     default:
       return { title: "New notification", body: "You have a new notification" };
   }

@@ -60,4 +60,15 @@ extension AppNotification {
     var groupID: UUID?            { uuid("group_id") }
     var commentID: UUID?          { uuid("comment_id") }
     var newPosition: Int?         { metadata["new_position"]?.intValue }
+
+    /// `car_spots.make`/`.model` joined at dispatch time — carSpotted/spotLiked
+    /// only. Denormalized rather than resolved via `car_spot_id` at read time
+    /// so the feed's copy never costs an extra join per row (see NotificationService docs).
+    var carName: String?           { metadata["car_name"]?.stringValue }
+
+    /// gameWon only — every other participant's display name, winner excluded,
+    /// resolved once at dispatch time from `GameService.fetchParticipants`.
+    var otherParticipantNames: [String]? {
+        metadata["other_participant_names"]?.arrayValue?.compactMap(\.stringValue)
+    }
 }

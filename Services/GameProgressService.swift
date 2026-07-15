@@ -205,9 +205,11 @@ struct GameProgressService {
         // the current user either way.
         if let winnerUserID, !updated.isEmpty {
             let participants = (try? await gameService.fetchParticipants(gameID: game.id)) ?? []
-            let otherIDs = participants.map(\.participant.userID).filter { $0 != winnerUserID }
+            let others = participants.filter { $0.participant.userID != winnerUserID }
             try? await notificationService.notifyParticipantsOfGameWin(
-                gameID: game.id, winnerID: winnerUserID, otherParticipantIDs: otherIDs
+                gameID: game.id, winnerID: winnerUserID,
+                otherParticipantIDs: others.map(\.participant.userID),
+                otherParticipantNames: others.map(\.displayLabel)
             )
         }
 
