@@ -560,17 +560,43 @@ private struct NotificationCardView: View {
 
     private var verbPhrase: String {
         switch notification.type {
-        case .carSpotted:              return " spotted a car"
-        case .gameWon:                 return " won a game"
-        case .friendRequest:           return " sent you a friend request"
-        case .friendRequestAccepted:   return " accepted your friend request"
-        case .groupInvite:             return " invited you to a group"
-        case .groupRequestAccepted:    return " accepted your group invite"
-        case .gameInvite:              return " invited you to a game"
-        case .gameInviteAccepted:      return " accepted your game invite"
-        case .spotLiked:               return " liked your spot"
-        case .spotCommented:           return " commented on your spot"
-        case .friendPositionChange:    return ""
+        case .carSpotted:
+            return " spotted a \(notification.carName ?? "car"). Go check it out!"
+        case .gameWon:
+            return " won \(Self.otherParticipantsPhrase(notification.otherParticipantNames ?? [])). Congratulate them today!"
+        case .friendRequest:
+            return " sent you a friend request."
+        case .friendRequestAccepted:
+            return " accepted your friend request. Go check out their garage today!"
+        case .groupInvite:
+            return " invited you to a group. Start a game with them today!"
+        case .groupRequestAccepted:
+            return " accepted your group invite. Start a game with them today!"
+        case .gameInvite:
+            return " invited you to a game. Accept their invite to play with them today!"
+        case .gameInviteAccepted:
+            return " accepted your game invite. Go play with them today!"
+        case .spotLiked:
+            guard let carName = notification.carName else { return " liked your spot!" }
+            return " liked your \(carName) spot!"
+        case .spotCommented:
+            return " commented on your spot!"
+        case .friendPositionChange:
+            return ""
+        }
+    }
+
+    /// "a game with X", "a game with X and Y", or "a game with X, Y, and N
+    /// others" — mirrors `otherParticipantsPhrase` in the send-push Edge
+    /// Function so push and in-app copy for game_won can't drift apart.
+    private static func otherParticipantsPhrase(_ names: [String]) -> String {
+        switch names.count {
+        case 0: return "a game"
+        case 1: return "a game with \(names[0])"
+        case 2: return "a game with \(names[0]) and \(names[1])"
+        default:
+            let remaining = names.count - 2
+            return "a game with \(names[0]), \(names[1]), and \(remaining) other\(remaining == 1 ? "" : "s")"
         }
     }
 
