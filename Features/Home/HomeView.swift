@@ -89,20 +89,15 @@ struct HomeView: View {
                     Spacer(minLength: 0)
                 }
             }
-
-            // Layer 4: splash overlay — covers everything below instantly on
-            // first appearance (`.identity` insertion, no fade-in), then
-            // fades out smoothly once `HomeViewModel.isLoadingData` flips to
-            // false (see `performLoadHomeFeed`'s `withAnimation`).
-            if viewModel.isLoadingData {
-                ZStack {
-                    Color.black.ignoresSafeArea()
-                    Image("drivt-logo-transparent")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 160)
-                }
-                .transition(.asymmetric(insertion: .identity, removal: .opacity))
+        }
+        .onChange(of: viewModel.isLoadingData) { _, newValue in
+            // Mirrored up to `AppRouter` so `RootView` — which sits above
+            // `RootTabView` and has no access to this private `@StateObject`
+            // — knows when to fade out its startup splash. Animated here
+            // (rather than in the view model) since this is the point where
+            // the state actually crosses into a view SwiftUI can animate.
+            withAnimation(.easeOut(duration: 0.35)) {
+                router.isHomeDataLoaded = !newValue
             }
         }
         .task {

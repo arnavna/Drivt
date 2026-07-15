@@ -374,6 +374,7 @@ struct GarageView: View {
             .padding(.top, 16)
             .padding(.bottom, 40)
         }
+        .scrollIndicators(.hidden)
         .refreshable { await viewModel.load() }
     }
 
@@ -400,6 +401,7 @@ struct GarageView: View {
             .padding(.top, 16)
             .padding(.bottom, 40)
         }
+        .scrollIndicators(.hidden)
         .refreshable { await viewModel.load() }
     }
 

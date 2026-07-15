@@ -1,6 +1,17 @@
 import SwiftUI
 import Auth
 
+/// Top-level startup state, resolved from `AuthService`. `.checkingSession`
+/// covers the gap between app launch and Supabase finishing its keychain
+/// check — treating that gap as "signed out" (rather than "unknown") is what
+/// used to cause `WelcomeView` to flash for a second before a restored
+/// session came back.
+enum AppState: Equatable {
+    case checkingSession
+    case authenticated
+    case unauthenticated
+}
+
 /// App root. Branches on the auth session: RootTabView when signed in, WelcomeView when not.
 ///
 /// AuthService restores any persisted session on launch (via its authStateChanges
@@ -10,6 +21,7 @@ import Auth
 struct RootView: View {
     @ObservedObject var auth: AuthService
     @EnvironmentObject private var deepLinks: DeepLinkRouter
+    @EnvironmentObject private var router: AppRouter
     @State private var profile: Profile?
 
     // Presentation for ResetPasswordView is its own state rather than a
@@ -27,26 +39,29 @@ struct RootView: View {
 
     private let userService = UserService()
 
+    private var appState: AppState {
+        guard auth.hasResolvedSession else { return .checkingSession }
+        return auth.session == nil ? .unauthenticated : .authenticated
+    }
+
     var body: some View {
         SwiftUI.Group {
-            if auth.session == nil {
+            switch appState {
+            case .checkingSession:
+                // Zero other views render here — no WelcomeView, no
+                // RootTabView — so nothing's `.task`/`.onAppear` fires early
+                // and the tab bar is genuinely absent, not just covered.
+                startupSplash
+
+            case .unauthenticated:
                 WelcomeView()
-            } else if let profile {
-                if profile.username == nil {
-                    OnboardingView(profile: profile) { updated in
-                        self.profile = updated
-                    }
-                } else {
-                    RootTabView()
-                }
-            } else {
-                // Session exists but the profile hasn't loaded yet — avoids a
-                // flash of the main tabs before we know if onboarding is needed.
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(AppColor.background.ignoresSafeArea())
+                    .transition(.opacity)
+
+            case .authenticated:
+                authenticatedContent
             }
         }
+        .animation(.easeOut(duration: 0.25), value: appState)
         .environmentObject(auth)
         .fullScreenCover(isPresented: $showResetPassword) {
             ResetPasswordView()
@@ -88,5 +103,51 @@ struct RootView: View {
                 deepLinks.profileIDToShow = targetID
             }
         }
+    }
+
+    /// Session resolved to signed-in. Mirrors the pre-`AppState` branching
+    /// (profile not yet loaded → splash instead of a flash of the tabs;
+    /// `username == nil` → OnboardingView; otherwise RootTabView), except
+    /// the final branch now keeps the startup splash layered on top of
+    /// `RootTabView` — rather than swapping views — until Home's first load
+    /// finishes (`AppRouter.isHomeDataLoaded`, mirrored from
+    /// `HomeViewModel.isLoadingData`), so the same splash instance persists
+    /// straight through session-check into data-load instead of a second,
+    /// separate loading state appearing after it.
+    @ViewBuilder
+    private var authenticatedContent: some View {
+        if let profile {
+            if profile.username == nil {
+                OnboardingView(profile: profile) { updated in
+                    self.profile = updated
+                }
+            } else {
+                ZStack {
+                    RootTabView()
+                    if !router.isHomeDataLoaded {
+                        startupSplash
+                    }
+                }
+            }
+        } else {
+            startupSplash
+        }
+    }
+
+    /// Full-screen black background + the app's mark, tinted the brand
+    /// orange. Appears instantly (`.identity` insertion — no fade-in, so
+    /// there's never a frame of something else showing through first) and
+    /// fades out on removal.
+    private var startupSplash: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            Image("drivt-logo-transparent")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 240, height: 240)
+                .foregroundColor(AppColor.brakeOrange)
+        }
+        .transition(.asymmetric(insertion: .identity, removal: .opacity))
     }
 }

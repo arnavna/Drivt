@@ -99,23 +99,26 @@ struct SpottedCarsSection: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "camera.fill")
-                .font(.system(size: 80, weight: .light))
-                .foregroundColor(.secondary)
-            Text(isCurrentUser ? "No cars spotted yet" : "This user has no spots yet")
-                .font(.title3.weight(.bold))
-                .foregroundColor(.white)
-            if isCurrentUser {
-                Text("Go to camera to log your first spot")
-                    .font(.subheadline)
-                    .foregroundColor(GAC.textFaint)
+        VStack {
+            Spacer(minLength: 0)
+            VStack(spacing: 10) {
+                Image(systemName: "camera.fill")
+                    .font(.system(size: 80, weight: .light))
+                    .foregroundColor(.secondary)
+                Text(isCurrentUser ? "No cars spotted yet" : "This user has no spots yet")
+                    .font(.title3.weight(.bold))
+                    .foregroundColor(.white)
+                if isCurrentUser {
+                    Text("Go to camera to log your first spot")
+                        .font(.subheadline)
+                        .foregroundColor(GAC.textFaint)
+                }
             }
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, minHeight: 220)
-        .padding(24)
-        .background(Color.clear)
-        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, minHeight: 320)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 24)
     }
 }
 

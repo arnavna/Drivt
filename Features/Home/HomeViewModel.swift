@@ -2,7 +2,6 @@ import Foundation
 import Realtime
 import Combine
 import Supabase
-import SwiftUI
 
 @MainActor
 final class HomeViewModel: ObservableObject {
@@ -38,11 +37,11 @@ final class HomeViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published var isLoadingMore = false
-    /// True until the very first `loadHomeFeed()` completes — drives
-    /// `HomeView`'s full-screen splash overlay. Unlike `isLoading` (which
-    /// flips on every reload, including pull-to-refresh), this only ever
-    /// goes true → false, once, so the splash never reappears after the
-    /// initial load.
+    /// True until the very first `loadHomeFeed()` completes. `HomeView`
+    /// mirrors this into `AppRouter.isHomeDataLoaded`, which `RootView` uses
+    /// to hold its startup splash up through Home's first load. Unlike
+    /// `isLoading` (which flips on every reload, including pull-to-refresh),
+    /// this only ever goes true → false, once.
     @Published var isLoadingData = true
 
     /// True as long as the most recently loaded page came back full — see
@@ -136,9 +135,7 @@ final class HomeViewModel: ObservableObject {
         lastFetchTime = Date()
         defer {
             isLoading = false
-            withAnimation(.easeOut(duration: 0.35)) {
-                isLoadingData = false
-            }
+            isLoadingData = false
         }
         await runCatchingCancellation {
             let actorIDs = try await activityService.fetchHomeFeedActorIDs()
