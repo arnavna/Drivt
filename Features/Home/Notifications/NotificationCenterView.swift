@@ -28,16 +28,6 @@ struct NotificationCenterView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    SearchSection(
-                        query:        $viewModel.searchQuery,
-                        results:      viewModel.searchResults,
-                        sentIDs:      viewModel.sentRequestIDs,
-                        isSearching:  viewModel.isSearching,
-                        onSearch:     { Task { await viewModel.search() } },
-                        onSend:       { p in Task { await viewModel.sendRequest(to: p) } },
-                        onSelectProfile: { previewedUserID = $0 }
-                    )
-
                     IncomingSection(
                         requests:  viewModel.incomingRequests,
                         isLoading: viewModel.isLoading,
@@ -131,106 +121,6 @@ struct NotificationCenterView: View {
             guard let actorID = notification.actorID else { return }
             previewedUserID = actorID
         }
-    }
-}
-
-// MARK: - Search by username
-
-private struct SearchSection: View {
-    @Binding var query: String
-    let results:     [Profile]
-    let sentIDs:     Set<UUID>
-    let isSearching: Bool
-    let onSearch:    () -> Void
-    let onSend:      (Profile) -> Void
-    let onSelectProfile: (UUID) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Add a Friend")
-                .font(.system(.headline, weight: .semibold))
-                .foregroundColor(AppColor.textMain)
-
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundColor(AppColor.textFaint)
-                TextField("Search by username", text: $query)
-                    .foregroundColor(AppColor.textMain)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .onSubmit(onSearch)
-                    .onChange(of: query) { _, _ in onSearch() }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(AppColor.raised)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
-
-            if isSearching {
-                HStack(spacing: 8) {
-                    ProgressView().tint(AppColor.textFaint)
-                    Text("Searching…")
-                        .font(.system(.caption))
-                        .foregroundColor(AppColor.textFaint)
-                }
-                .padding(.vertical, 4)
-            } else if !results.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(Array(results.enumerated()), id: \.element.id) { index, profile in
-                        SearchResultRow(
-                            profile:   profile,
-                            isPending: sentIDs.contains(profile.id),
-                            onTapAvatar: { onSelectProfile(profile.id) },
-                            onSend:    { onSend(profile) }
-                        )
-                        if index < results.count - 1 {
-                            Divider().background(AppColor.border).padding(.leading, 54)
-                        }
-                    }
-                }
-                .background(AppColor.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
-            } else if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text("No users found.")
-                    .font(.system(.subheadline))
-                    .foregroundColor(AppColor.textFaint)
-                    .padding(.vertical, 8)
-            }
-        }
-    }
-}
-
-private struct SearchResultRow: View {
-    let profile:   Profile
-    let isPending: Bool
-    let onTapAvatar: () -> Void
-    let onSend:    () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            AvatarView(profile: profile, size: 38, onTap: onTapAvatar)
-
-            Text(profile.label)
-                .font(.system(.subheadline, weight: .semibold))
-                .foregroundColor(AppColor.textMain)
-
-            Spacer()
-
-            Button(action: onSend) {
-                Text(isPending ? "Sent" : "Add")
-                    .font(.system(.caption, weight: .semibold))
-                    .foregroundColor(isPending ? AppColor.textMuted : .white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background(isPending ? AppColor.raised : AppColor.brakeOrange)
-                    .clipShape(Capsule())
-            }
-            .disabled(isPending)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
     }
 }
 

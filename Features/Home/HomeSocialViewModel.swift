@@ -18,6 +18,12 @@ final class HomeSocialViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
 
+    // MARK: - Search (Home inline search bar)
+
+    @Published var searchQuery: String = ""
+    @Published var searchResults: [Profile] = []
+    @Published var isSearchLoading = false
+
     private let service = FriendService()
     private let notificationService = NotificationService()
 
@@ -65,6 +71,11 @@ final class HomeSocialViewModel: ObservableObject {
     /// so `.task` (on appear) and the realtime callback racing each other
     /// can't interleave and overwrite state out of order.
     private var loadTask: Task<Void, Never>?
+
+    /// In-flight `search()` call, if any — cancelled before a new one starts
+    /// since `search()` fires on every keystroke and a slow earlier query
+    /// could otherwise resolve after a faster later one and clobber it.
+    private var searchTask: Task<Void, Never>?
 
     deinit {
         // Safety net: if stop() was never called, clean up the channel.
@@ -152,6 +163,43 @@ final class HomeSocialViewModel: ObservableObject {
             pendingIDs.remove(profile.id)
             errorMessage = error.localizedDescription
         }
+    }
+
+    // MARK: - Search
+
+    func search() async {
+        searchTask?.cancel()
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.performSearch()
+        }
+        searchTask = task
+        await task.value
+    }
+
+    private func performSearch() async {
+        let query = searchQuery.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else {
+            searchResults = []
+            return
+        }
+        isSearchLoading = true
+        defer { isSearchLoading = false }
+        await runCatchingCancellation {
+            searchResults = try await service.searchUsers(byUsername: query)
+        } onError: { message in
+            self.errorMessage = message
+        }
+    }
+
+    /// Resets the search bar's local state — called when the inline search
+    /// bar collapses (Cancel tap or dismiss-overlay tap) so a stale query
+    /// isn't sitting there the next time it's expanded.
+    func clearSearch() {
+        searchTask?.cancel()
+        searchQuery = ""
+        searchResults = []
+        isSearchLoading = false
     }
 
     // MARK: - Realtime
