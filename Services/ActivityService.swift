@@ -220,9 +220,49 @@ struct ActivityService {
 
     // MARK: - Read (called by HomeViewModel)
 
-    /// Fetches friends-only Home feed activity, newest first, limited to 50
-    /// rows. Uses PostgREST embedded joins to pull related profile/car/spot/
-    /// game (with participants) in a single round-trip.
+    /// Rows per page (newest first) — the Home feed loads a handful of posts
+    /// at a time via `.range` rather than fetching a friend group's entire
+    /// activity history up front. `HomeViewModel` drives `page` and stops
+    /// paging once a page comes back short, same pattern as
+    /// `NotificationService.pageSize`/`fetchNotifications(page:)`.
+    static let homeFeedPageSize = 5
+
+    /// Accepted friend ids (both sides of the `friendships` row) plus the
+    /// signed-in user's own id — the actor set both the Home feed and the
+    /// Crew map scope their paged queries to. Split out from
+    /// `fetchHomeFeed(actorIDs:page:)`/`fetchMapActivities(actorIDs:page:)` so
+    /// paging through several pages only resolves this once per load,
+    /// instead of re-running both friendship queries on every page.
+    private func acceptedFriendAndSelfIDs(me: UUID) async throws -> [UUID] {
+        async let sentRows: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("requester_id", value: me)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        async let receivedRows: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("addressee_id", value: me)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        let (sent, received) = try await (sentRows, receivedRows)
+        let friendIDs = sent.map(\.addresseeID) + received.map(\.requesterID)
+        return friendIDs + [me]
+    }
+
+    func fetchHomeFeedActorIDs() async throws -> [UUID] {
+        try await acceptedFriendAndSelfIDs(me: try await requireUserID())
+    }
+
+    /// Fetches one page (`homeFeedPageSize` rows) of friends-only Home feed
+    /// activity, newest first, for the actor set `fetchHomeFeedActorIDs()`
+    /// resolved. Uses PostgREST embedded joins to pull related
+    /// profile/car/spot/game (with participants) in a single round-trip.
     ///
     /// Restricted server-side to the two post types the redesigned Home
     /// feed actually renders (`car_spotted`, `game_won`) — everything else
@@ -235,34 +275,20 @@ struct ActivityService {
     /// find your own comments on your own post was Profile → the specific
     /// car → the spot photo, which is buried for something as core as
     /// checking replies on your own feed post.
-    func fetchHomeFeed() async throws -> [ActivityFeedEntry] {
-        let me = try await requireUserID()
+    func fetchHomeFeed(actorIDs: [UUID], page: Int) async throws -> [ActivityFeedEntry] {
+        let ids = actorIDs.map { $0.uuidString.lowercased() }
 
-        // Collect accepted friend IDs from both sides of the friendship row.
-        async let sentRows: [Friendship] = supabase
-            .from("friendships")
-            .select()
-            .eq("requester_id", value: me)
-            .eq("status", value: FriendshipStatus.accepted.rawValue)
-            .execute()
-            .value
-
-        async let receivedRows: [Friendship] = supabase
-            .from("friendships")
-            .select()
-            .eq("addressee_id", value: me)
-            .eq("status", value: FriendshipStatus.accepted.rawValue)
-            .execute()
-            .value
-
-        let (sent, received) = try await (sentRows, receivedRows)
-        let friendIDs = sent.map(\.addresseeID) + received.map(\.requesterID)
-        let actorIDs  = (friendIDs + [me]).map { $0.uuidString.lowercased() }
+        // Inclusive PostgREST range. Page 0 → rows 0...4 (exactly
+        // homeFeedPageSize rows), page 1 → 5...9, and so on — `.range` sends
+        // offset + limit so each page pulls at most homeFeedPageSize rows,
+        // never a friend group's entire activity history.
+        let from = page * Self.homeFeedPageSize
+        let to = from + Self.homeFeedPageSize - 1
 
         // Single query: activity rows + related data via PostgREST joins.
         // The `actor:profiles(...)` alias works because actor_id is the only
         // FK from activities → profiles. Same pattern for car / spot / drive.
-        let entries: [ActivityFeedEntry] = try await supabase
+        return try await supabase
             .from("activities")
             .select("""
                 id, actor_id, type, created_at,
@@ -273,53 +299,58 @@ struct ActivityService {
                 modification:car_modifications(type, car:cars(id, make, model, year, color, nickname, image_url, car_type)),
                 game:games(id, participants:game_participants(user_id, status, profile:profiles!user_id(display_name, username, avatar_url)))
             """)
-            .in("actor_id", values: actorIDs)
+            .in("actor_id", values: ids)
             .in("type", values: [ActivityType.carSpotted.rawValue, ActivityType.gameWon.rawValue])
             .order("created_at", ascending: false)
-            .limit(50)
+            .range(from: from, to: to)
             .execute()
             .value
-
-        return entries
     }
 
     // MARK: - Map (called by MapActivityViewModel)
 
-    /// Fetches recent car-spotted activities from accepted friends (who have location
-    /// sharing enabled) plus the current user's own spots. Returns at most 50 entries
-    /// from the last 7 days. Client-side filters out entries missing coordinates.
-    /// The user's own activities bypass the locationSharingEnabled check.
+    /// Rows per page (newest first, pre-filter) — see `homeFeedPageSize`'s
+    /// doc for the reasoning. `MapActivityViewModel` drives `page` the same
+    /// way `HomeViewModel` does.
+    static let mapActivityPageSize = 5
+
+    /// Result of one `fetchMapActivities(actorIDs:page:)` call. `hasMorePages`
+    /// is derived from the *raw* row count the query returned, not
+    /// `entries.count` — `entries` has already been filtered for missing
+    /// coordinates and location-sharing opt-out, so a raw page that was full
+    /// (meaning more rows likely exist past it) can still filter down to
+    /// fewer (or zero) displayable entries. Using the filtered count to
+    /// decide `hasMorePages` would stop paging early any time a page happened
+    /// to filter out a row.
+    struct MapActivityPage {
+        let entries: [MapActivityEntry]
+        let hasMorePages: Bool
+    }
+
+    func fetchMapActivityActorIDs() async throws -> [UUID] {
+        try await acceptedFriendAndSelfIDs(me: try await requireUserID())
+    }
+
+    /// Fetches one page of recent car-spotted activities from `actorIDs`
+    /// (accepted friends + self) within the last 7 days, then client-side
+    /// filters out entries missing coordinates or from a friend who has
+    /// location sharing turned off. The user's own activities bypass the
+    /// locationSharingEnabled check.
     ///
     /// The `spot:car_spots(...)` join now pulls `id`/`year`/`note`/`spotted_at`
     /// alongside the fields the map itself renders — `MapActivityViewModel`
     /// uses those to build a full `SpotActivity` per pin, so tapping into
     /// `.postDetail` has real note/like/comment data up front instead of a
     /// second round trip.
-    func fetchMapActivities() async throws -> [MapActivityEntry] {
+    func fetchMapActivities(actorIDs: [UUID], page: Int) async throws -> MapActivityPage {
         let me = try await requireUserID()
-
-        async let sentRows: [Friendship] = supabase
-            .from("friendships")
-            .select()
-            .eq("requester_id", value: me)
-            .eq("status", value: FriendshipStatus.accepted.rawValue)
-            .execute()
-            .value
-
-        async let receivedRows: [Friendship] = supabase
-            .from("friendships")
-            .select()
-            .eq("addressee_id", value: me)
-            .eq("status", value: FriendshipStatus.accepted.rawValue)
-            .execute()
-            .value
-
-        let (sent, received) = try await (sentRows, receivedRows)
-        let friendIDs = sent.map(\.addresseeID) + received.map(\.requesterID)
-        let actorIDs  = (friendIDs + [me]).map { $0.uuidString.lowercased() }
+        let ids = actorIDs.map { $0.uuidString.lowercased() }
 
         let formatter = ISO8601DateFormatter()
         let cutoff = formatter.string(from: Date().addingTimeInterval(-7 * 86400))
+
+        let from = page * Self.mapActivityPageSize
+        let to = from + Self.mapActivityPageSize - 1
 
         let entries: [MapActivityEntry] = try await supabase
             .from("activities")
@@ -329,18 +360,20 @@ struct ActivityService {
                 spot:car_spots(id, make, model, year, latitude, longitude, location_label, note, image_url, spotted_at, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph))
             """)
             .eq("type", value: ActivityType.carSpotted.rawValue)
-            .in("actor_id", values: actorIDs)
+            .in("actor_id", values: ids)
             .gte("created_at", value: cutoff)
             .order("created_at", ascending: false)
-            .limit(50)
+            .range(from: from, to: to)
             .execute()
             .value
 
-        return entries.filter {
+        let filtered = entries.filter {
             let isOwn = $0.actorID == me
             let sharingOK = isOwn || ($0.actor?.locationSharingEnabled == true)
             return sharingOK && $0.spot?.latitude != nil && $0.spot?.longitude != nil
         }
+
+        return MapActivityPage(entries: filtered, hasMorePages: entries.count == Self.mapActivityPageSize)
     }
 
     // MARK: - Garage (called by GarageViewModel)

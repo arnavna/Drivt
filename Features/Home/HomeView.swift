@@ -376,6 +376,34 @@ struct HomeView: View {
                         ActivityFeedRow(item: item, onTapPerson: { previewedUserID = $0 })
                     }
                 }
+
+                // Bottom loader row — the ONLY paging trigger, same pattern as
+                // `NotificationCenterView`'s. Its `.onAppear` fires solely
+                // because it's the last lazy child of the LazyVStack (so it
+                // materializes on scroll, not on load).
+                if viewModel.hasMorePages && !viewModel.isLoading {
+                    Button {
+                        Task { await viewModel.loadMoreFriendActivities() }
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if viewModel.isLoadingMore {
+                                ProgressView().tint(.white)
+                            } else {
+                                Image(systemName: "chevron.compact.down")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .foregroundColor(.white)
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(viewModel.isLoadingMore)
+                    .onAppear { Task { await viewModel.loadMoreFriendActivities() } }
+                }
             }
         }
     }

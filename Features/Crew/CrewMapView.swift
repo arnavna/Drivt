@@ -574,7 +574,14 @@ struct CrewMapView: View {
                 // (15%) still needs the lock: the list is barely visible
                 // there, so a stray touch is ambiguous between "scroll" and
                 // "expand."
-                isScrollLocked: drawerDetent == .collapsed
+                isScrollLocked: drawerDetent == .collapsed,
+                // Paging only applies to the unfiltered base feed — a
+                // cluster filter's `pins` is a fixed snapshot (see
+                // `ActivityDrawerView.hasMorePages`'s doc), so this is `false`
+                // whenever `isDrawerBackButtonActive` already is.
+                hasMorePages: !isDrawerBackButtonActive && viewModel.hasMorePages,
+                isLoadingMore: viewModel.isLoadingMore,
+                onLoadMore: { Task { await viewModel.loadMoreMapActivities() } }
             )
         }
     }
