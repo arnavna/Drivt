@@ -48,8 +48,8 @@ struct CarConfirmationView: View {
                     } else if viewModel.isLikelyScreenPhoto {
                         SpotScreenPhotoWarningBanner(onRetake: viewModel.retake)
                             .padding(.horizontal, 16)
-                    } else if viewModel.isAlreadyClaimedInActiveGame {
-                        SpotAlreadyClaimedBanner()
+                    } else if viewModel.claimStatus != .notClaimed {
+                        SpotAlreadyClaimedBanner(claimStatus: viewModel.claimStatus)
                             .padding(.horizontal, 16)
                     } else {
                         SpotPointsBanner(status: viewModel.effectiveVerificationStatus, earnsPoints: viewModel.earnsPoints)

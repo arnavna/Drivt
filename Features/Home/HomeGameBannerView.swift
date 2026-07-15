@@ -249,7 +249,7 @@ private struct LiveGameBanner: View {
     HomeGameBannerView(
         game: Game(
             id: UUID(), creatorID: UUID(), groupID: nil, title: "Weekend Spot Race",
-            gameType: .spotRace, winCondition: .mostPointsByEndTime, status: .active,
+            gameType: .spotRace, winCondition: .mostPointsByEndTime, repeatPolicy: .perUser, status: .active,
             visibility: .private, startsAt: .now, endsAt: .now.addingTimeInterval(3600 * 5),
             targetPoints: nil, targetRarityTier: nil, targetCarMake: nil, targetCarModel: nil,
             winnerUserID: nil, completedAt: nil, createdAt: .now, updatedAt: .now

@@ -56,6 +56,7 @@ struct GameService {
     func createSpotRaceGame(
         title: String,
         winCondition: GameWinCondition,
+        repeatPolicy: GameRepeatPolicy = .perUser,
         durationDays: Int? = nil,
         targetRarityTier: RarityTier? = nil,
         groupID: UUID? = nil
@@ -86,6 +87,7 @@ struct GameService {
             let title: String
             let game_type: String
             let win_condition: String
+            let repeat_policy: String
             let ends_at: Date?
             let target_rarity_tier: String?
         }
@@ -93,6 +95,7 @@ struct GameService {
         let payload = NewGame(
             creator_id: userID, group_id: groupID, title: title,
             game_type: GameType.spotRace.rawValue, win_condition: winCondition.rawValue,
+            repeat_policy: repeatPolicy.rawValue,
             ends_at: endsAt,
             target_rarity_tier: targetRarityTier?.rawValue
         )
@@ -406,24 +409,48 @@ struct GameService {
         }
     }
 
-    /// This user's own claimed cars in `gameID` — every `game_spot_entries`
-    /// row they have, not capped like `fetchRecentQualifyingSpots`, since
-    /// "Your Spots" is meant to be sorted/browsed as a full personal
-    /// collection rather than skimmed as a recent-activity feed.
-    func fetchMySpots(gameID: UUID) async throws -> [MyGameSpotEntry] {
-        let userID = try await requireUserID()
-        return try await supabase
+    enum GameSpotsScope: Hashable {
+        /// Only the signed-in user's own claimed cars.
+        case mine
+        /// Every participant's claimed cars — relevant either way, but
+        /// specifically what a Challenge-mode game needs so players can
+        /// see what's still available.
+        case everyone
+    }
+
+    /// Claimed cars in `gameID`, for either scope — every
+    /// `game_spot_entries` row, not capped like `fetchRecentQualifyingSpots`,
+    /// since "Your Spots" is meant to be sorted/browsed as a full
+    /// collection rather than skimmed as a recent-activity feed. `.mine`
+    /// filters at the database (fewer rows over the wire, not just fewer
+    /// rows displayed); `.everyone` relies on RLS already permitting any
+    /// participant to read the whole game's entries (see the
+    /// `game_spot_entries: select own or shared game` policy).
+    func fetchClaimedSpots(gameID: UUID, scope: GameSpotsScope) async throws -> [MyGameSpotEntry] {
+        let baseQuery = supabase
             .from("game_spot_entries")
             .select("""
                 id, points_counted, created_at,
                 spot:car_spots(make, model, image_url),
-                car_definition:car_definitions(rarity_tier)
+                car_definition:car_definitions(rarity_tier),
+                spotter:profiles(display_name, username)
             """)
             .eq("game_id", value: gameID)
-            .eq("user_id", value: userID)
-            .order("created_at", ascending: false)
-            .execute()
-            .value
+
+        switch scope {
+        case .mine:
+            let userID = try await requireUserID()
+            return try await baseQuery
+                .eq("user_id", value: userID)
+                .order("created_at", ascending: false)
+                .execute()
+                .value
+        case .everyone:
+            return try await baseQuery
+                .order("created_at", ascending: false)
+                .execute()
+                .value
+        }
     }
 
     func fetchRecentQualifyingSpots(gameID: UUID, limit: Int = 25) async throws -> [GameQualifyingSpot] {

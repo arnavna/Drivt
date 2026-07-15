@@ -38,6 +38,38 @@ enum GameWinCondition: String, Codable, Sendable, CaseIterable, Equatable {
     }
 }
 
+/// Only meaningful for `.mostPointsByEndTime` games — a specific-rarity
+/// game already ends on its first qualifying spot game-wide, so there's
+/// never a second qualifying spot to repeat against either way. Set once
+/// at creation (`StartGameFlowView`'s Mode picker), never changed after.
+enum GameRepeatPolicy: String, Codable, Sendable, CaseIterable, Equatable {
+    /// Standard — the original, default behavior. A car you've already
+    /// scanned yourself doesn't earn you points again, but everyone
+    /// plays independently; the same car can be claimed once per player.
+    case perUser = "per_user"
+    /// Challenge — once *any* participant claims a car, it's off-limits
+    /// to everyone else in the game. First claim wins that car's points.
+    case global
+
+    var displayName: String {
+        switch self {
+        case .perUser: return "Standard"
+        case .global:  return "Challenge"
+        }
+    }
+
+    /// One-sentence explanation shown on the New Game screen — see
+    /// `StartGameFlowView`'s mode description card.
+    var shortDescription: String {
+        switch self {
+        case .perUser:
+            return "Cars you've already spotted won't earn points again, but everyone plays independently."
+        case .global:
+            return "Once someone claims a car, it's off-limits to everyone else — first to spot it wins the points."
+        }
+    }
+}
+
 enum GameStatus: String, Codable, Sendable, Equatable {
     case active
     case completed
@@ -61,6 +93,7 @@ struct Game: Codable, Identifiable, Sendable, Equatable {
     var title: String
     var gameType: GameType
     var winCondition: GameWinCondition
+    var repeatPolicy: GameRepeatPolicy
     var status: GameStatus
     var visibility: GameVisibility
     let startsAt: Date
@@ -81,6 +114,7 @@ struct Game: Codable, Identifiable, Sendable, Equatable {
         case title
         case gameType    = "game_type"
         case winCondition = "win_condition"
+        case repeatPolicy = "repeat_policy"
         case status
         case visibility
         case startsAt    = "starts_at"
@@ -207,14 +241,16 @@ struct GameQualifyingSpot: Codable, Sendable, Equatable, Identifiable {
 }
 
 /// A row from `game_spot_entries`, embedding the spot's own make/model/
-/// photo (always present, even for a no-catalog-match spot) and, if the
-/// spot matched a catalog entry, its rarity tier — what "Your Spots"
-/// (`MySpotsView`) reads. Unlike `GameQualifyingSpot` (the
-/// `game_qualifying_spots` view, scoped to *every* participant and capped
-/// at a handful of recent rows for a feed), this is always scoped to the
-/// signed-in user via `GameService.fetchMySpots` and returns everything
-/// they've claimed — meant to be sorted/browsed as a personal collection,
-/// not skimmed as recent activity.
+/// photo (always present, even for a no-catalog-match spot), the
+/// spotter's profile, and, if the spot matched a catalog entry, its
+/// rarity tier — what "Your Spots" (`MySpotsView`) reads, for either the
+/// Mine or Everyone scope (see `GameService.fetchClaimedSpots`). Unlike
+/// `GameQualifyingSpot` (the `game_qualifying_spots` view, capped at a
+/// handful of recent rows for a feed), this returns *everything* claimed
+/// in the requested scope — meant to be sorted/browsed as a collection,
+/// not skimmed as recent activity. `spotter` is fetched either way (cheap
+/// — same query, no extra round trip) even though only the Everyone view
+/// actually displays it, so one model/query shape serves both scopes.
 struct MyGameSpotEntry: Decodable, Sendable, Equatable, Identifiable {
     let id: UUID
     let pointsCounted: Int
@@ -225,6 +261,7 @@ struct MyGameSpotEntry: Decodable, Sendable, Equatable, Identifiable {
     /// `GameProgressService.qualifies`), shown as its own "Unrated" group
     /// rather than dropped.
     let carDefinition: CarDefinitionSummary?
+    let spotter: SpotterSummary
 
     struct SpotSummary: Decodable, Sendable, Equatable {
         let make: String
@@ -245,12 +282,25 @@ struct MyGameSpotEntry: Decodable, Sendable, Equatable, Identifiable {
         }
     }
 
+    struct SpotterSummary: Decodable, Sendable, Equatable {
+        let displayName: String?
+        let username: String?
+
+        enum CodingKeys: String, CodingKey {
+            case displayName = "display_name"
+            case username
+        }
+
+        var label: String { displayName ?? username ?? "Someone" }
+    }
+
     enum CodingKeys: String, CodingKey {
         case id
         case pointsCounted = "points_counted"
         case createdAt = "created_at"
         case spot
         case carDefinition = "car_definition"
+        case spotter
     }
 
     var displayTitle: String { "\(spot.make) \(spot.model)" }

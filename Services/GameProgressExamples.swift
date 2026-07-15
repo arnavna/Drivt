@@ -44,12 +44,14 @@ enum GameProgressExamples {
 
     private static func makeGame(
         winCondition: GameWinCondition,
+        repeatPolicy: GameRepeatPolicy = .perUser,
         targetPoints: Int? = nil,
         targetRarityTier: RarityTier? = nil
     ) -> Game {
         Game(
             id: UUID(), creatorID: UUID(), groupID: nil, title: "Spot Race",
-            gameType: .spotRace, winCondition: winCondition, status: .active, visibility: .private,
+            gameType: .spotRace, winCondition: winCondition, repeatPolicy: repeatPolicy,
+            status: .active, visibility: .private,
             startsAt: now, endsAt: winCondition == .mostPointsByEndTime ? now.addingTimeInterval(86400) : nil,
             targetPoints: targetPoints, targetRarityTier: targetRarityTier,
             targetCarMake: nil, targetCarModel: nil,
@@ -127,7 +129,7 @@ enum GameProgressExamples {
             !GameProgressService.qualifies(spot: makeSpot(), matchedDefinition: nil, for: rareGame)
         )
 
-        // --- Repeat prevention (most-points-by-end-time only) ---
+        // --- Repeat prevention: Standard mode (most-points-by-end-time only) ---
 
         let repeatCivic = makeDefinition(make: "Honda", model: "Civic", rarityTier: .common)
         let repeatCivicSpot = makeSpot(awardedPoints: 42, carDefinitionID: repeatCivic.id)
@@ -136,14 +138,14 @@ enum GameProgressExamples {
             "a car not yet claimed by this user still qualifies",
             GameProgressService.qualifies(
                 spot: repeatCivicSpot, matchedDefinition: repeatCivic,
-                alreadyClaimedCarDefinitionIDs: [], for: mostPointsGame
+                claimedByMe: [], for: mostPointsGame
             )
         )
         check(
             "the same car already claimed by this user in this game no longer qualifies",
             !GameProgressService.qualifies(
                 spot: repeatCivicSpot, matchedDefinition: repeatCivic,
-                alreadyClaimedCarDefinitionIDs: [repeatCivic.id], for: mostPointsGame
+                claimedByMe: [repeatCivic.id], for: mostPointsGame
             )
         )
         let otherClaimedCar = makeDefinition(make: "Ford", model: "F-150", rarityTier: .common)
@@ -151,21 +153,61 @@ enum GameProgressExamples {
             "having claimed a DIFFERENT car doesn't block this one",
             GameProgressService.qualifies(
                 spot: repeatCivicSpot, matchedDefinition: repeatCivic,
-                alreadyClaimedCarDefinitionIDs: [otherClaimedCar.id], for: mostPointsGame
+                claimedByMe: [otherClaimedCar.id], for: mostPointsGame
             )
         )
         check(
             "a spot with no catalog match is exempt from the repeat check even with claims present",
             GameProgressService.qualifies(
                 spot: makeSpot(awardedPoints: 1, carDefinitionID: nil), matchedDefinition: nil,
-                alreadyClaimedCarDefinitionIDs: [repeatCivic.id, otherClaimedCar.id], for: mostPointsGame
+                claimedByMe: [repeatCivic.id, otherClaimedCar.id], for: mostPointsGame
             )
         )
         check(
             "the repeat check only applies to most-points-by-end-time, not specific-rarity",
             GameProgressService.qualifies(
                 spot: makeSpot(carDefinitionID: rareF150.id), matchedDefinition: rareF150,
-                alreadyClaimedCarDefinitionIDs: [rareF150.id], for: rareGame
+                claimedByMe: [rareF150.id], for: rareGame
+            )
+        )
+        check(
+            "Standard mode ignores a claim by someone else entirely — only claimedByMe matters",
+            GameProgressService.qualifies(
+                spot: repeatCivicSpot, matchedDefinition: repeatCivic,
+                claimedByMe: [], claimedByAnyone: [repeatCivic.id], for: mostPointsGame
+            )
+        )
+
+        // --- Repeat prevention: Challenge mode (global — anyone's claim blocks everyone) ---
+
+        let challengeGame = makeGame(winCondition: .mostPointsByEndTime, repeatPolicy: .global)
+
+        check(
+            "Challenge mode: a car nobody's claimed yet still qualifies",
+            GameProgressService.qualifies(
+                spot: repeatCivicSpot, matchedDefinition: repeatCivic,
+                claimedByAnyone: [], for: challengeGame
+            )
+        )
+        check(
+            "Challenge mode: a car already claimed by ANYONE (not just this user) no longer qualifies",
+            !GameProgressService.qualifies(
+                spot: repeatCivicSpot, matchedDefinition: repeatCivic,
+                claimedByMe: [], claimedByAnyone: [repeatCivic.id], for: challengeGame
+            )
+        )
+        check(
+            "Challenge mode: this user's own earlier claim also blocks them, same as anyone else's",
+            !GameProgressService.qualifies(
+                spot: repeatCivicSpot, matchedDefinition: repeatCivic,
+                claimedByMe: [repeatCivic.id], claimedByAnyone: [repeatCivic.id], for: challengeGame
+            )
+        )
+        check(
+            "Challenge mode ignores claimedByMe entirely — only claimedByAnyone matters",
+            !GameProgressService.qualifies(
+                spot: repeatCivicSpot, matchedDefinition: repeatCivic,
+                claimedByMe: [], claimedByAnyone: [repeatCivic.id], for: challengeGame
             )
         )
 

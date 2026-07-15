@@ -3,15 +3,12 @@ import Combine
 
 @MainActor
 final class MySpotsViewModel: ObservableObject {
-    enum SortMode: String, CaseIterable {
-        case rarity = "Rarity"
-        case brand = "Brand"
-    }
+    typealias Scope = GameService.GameSpotsScope
 
     @Published private(set) var entries: [MyGameSpotEntry] = []
     @Published private(set) var isLoading = false
     @Published var errorMessage: String?
-    @Published var sortMode: SortMode = .rarity
+    @Published var scope: Scope = .mine
 
     let gameID: UUID
     private let gameService = GameService()
@@ -24,15 +21,16 @@ final class MySpotsViewModel: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         do {
-            entries = try await gameService.fetchMySpots(gameID: gameID)
+            entries = try await gameService.fetchClaimedSpots(gameID: gameID, scope: scope)
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
     /// Rarity groups, ultra rare first — an "Unrated" group (no catalog
-    /// match) trails at the bottom rather than being dropped. Only
-    /// consulted in `.rarity` sort mode.
+    /// match) trails at the bottom rather than being dropped. Always
+    /// grouped this way regardless of scope — brand sorting was cut, it
+    /// didn't earn its keep against a game-collecting list this size.
     var groupedByRarity: [(title: String, entries: [MyGameSpotEntry])] {
         var byTier: [RarityTier: [MyGameSpotEntry]] = [:]
         var unrated: [MyGameSpotEntry] = []
@@ -52,16 +50,5 @@ final class MySpotsViewModel: ObservableObject {
             groups.append(("Unrated", unrated))
         }
         return groups
-    }
-
-    /// Flat, alphabetical by make then model — no sub-grouping (a car-
-    /// collecting game realistically won't span enough distinct brands in
-    /// one game to need letter-section headers the way Contacts does).
-    var sortedByBrand: [MyGameSpotEntry] {
-        entries.sorted { lhs, rhs in
-            let makeComparison = lhs.spot.make.localizedCaseInsensitiveCompare(rhs.spot.make)
-            if makeComparison != .orderedSame { return makeComparison == .orderedAscending }
-            return lhs.spot.model.localizedCaseInsensitiveCompare(rhs.spot.model) == .orderedAscending
-        }
     }
 }

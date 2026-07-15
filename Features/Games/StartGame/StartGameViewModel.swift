@@ -9,6 +9,10 @@ final class StartGameViewModel: ObservableObject {
     let title = "Spot Race"
 
     @Published var winCondition: GameWinCondition = .mostPointsByEndTime
+    /// Only meaningful for `.mostPointsByEndTime` — see `GameRepeatPolicy`.
+    /// Standard by default; the Mode picker only shows for that win
+    /// condition (see `StartGameFlowView`).
+    @Published var repeatPolicy: GameRepeatPolicy = .perUser
     @Published var durationDays = 3
     @Published var targetRarityTier: RarityTier?
 
@@ -104,6 +108,7 @@ final class StartGameViewModel: ObservableObject {
             return try await gameService.createSpotRaceGame(
                 title: title,
                 winCondition: winCondition,
+                repeatPolicy: winCondition == .mostPointsByEndTime ? repeatPolicy : .perUser,
                 durationDays: winCondition == .mostPointsByEndTime ? durationDays : nil,
                 targetRarityTier: winCondition == .firstToSpecificRarity ? targetRarityTier : nil,
                 groupID: selectedGroupID

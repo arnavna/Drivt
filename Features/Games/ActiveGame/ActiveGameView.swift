@@ -77,9 +77,21 @@ struct ActiveGameView: View {
 
     private func header(_ game: Game) -> some View {
         HStack(alignment: .center) {
-            Text(game.title)
-                .font(.largeTitle.bold())
-                .foregroundColor(GC.textMain)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(game.title)
+                    .font(.largeTitle.bold())
+                    .foregroundColor(GC.textMain)
+                // Very minimal on purpose — just enough that a joining
+                // player knows which mode they're in. Repeat policy is
+                // meaningless for "first to a rarity" games (see
+                // GameRepeatPolicy's doc comment), so this only shows for
+                // the win condition it actually applies to.
+                if game.winCondition == .mostPointsByEndTime {
+                    Text("\(game.repeatPolicy.displayName) Mode")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(GC.textFaint)
+                }
+            }
             Spacer()
             if game.status == .active {
                 liveBadge

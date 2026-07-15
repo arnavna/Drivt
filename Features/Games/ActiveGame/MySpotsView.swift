@@ -2,11 +2,11 @@ import SwiftUI
 import NukeUI
 import Nuke
 
-/// "Your Spots" — every car this user has claimed in a Spot Race game, one
-/// sortable full-screen list. Deliberately its own screen, not an inline
-/// accordion on `ActiveGameView`: the whole point is keeping the active
-/// game page uncluttered no matter how many cars someone has spotted, and
-/// a long sortable list needs its own room for a sort control that an
+/// "Your Spots" — every car claimed in a Spot Race game, grouped by
+/// rarity, with a Mine / Everyone toggle. Deliberately its own screen,
+/// not an inline accordion on `ActiveGameView`: the whole point is
+/// keeping the active game page uncluttered no matter how many cars
+/// someone has spotted, and a long list needs its own room that an
 /// inline expansion or a bottom sheet doesn't comfortably have.
 struct MySpotsView: View {
     @StateObject private var viewModel: MySpotsViewModel
@@ -31,19 +31,30 @@ struct MySpotsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
         .refreshable { await viewModel.load() }
+        .onChange(of: viewModel.scope) { _, _ in
+            Task { await viewModel.load() }
+        }
     }
 
     // MARK: - Empty state
 
     private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "car.side.fill")
-                .font(.system(size: 32))
-                .foregroundColor(GC.textFaint)
-            Text("No spots yet. Go spot something!")
-                .font(.subheadline)
-                .foregroundColor(GC.textMuted)
+        VStack(spacing: 14) {
+            scopePicker
+                .padding(.horizontal, 16)
+
+            Spacer()
+            VStack(spacing: 10) {
+                Image(systemName: "car.side.fill")
+                    .font(.system(size: 32))
+                    .foregroundColor(GC.textFaint)
+                Text(viewModel.scope == .mine ? "No spots yet. Go spot something!" : "Nobody's claimed a car yet.")
+                    .font(.subheadline)
+                    .foregroundColor(GC.textMuted)
+            }
+            Spacer()
         }
+        .padding(.top, 12)
     }
 
     // MARK: - Content
@@ -51,29 +62,21 @@ struct MySpotsView: View {
     private var content: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                sortPicker
+                scopePicker
                     .padding(.horizontal, 16)
                     .padding(.top, 12)
                     .padding(.bottom, 4)
                     .background(GC.bg)
 
-                if viewModel.sortMode == .rarity {
-                    ForEach(viewModel.groupedByRarity, id: \.title) { group in
-                        Section {
-                            ForEach(group.entries) { entry in
-                                spotRow(entry)
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 6)
-                            }
-                        } header: {
-                            sectionHeader(group.title)
+                ForEach(viewModel.groupedByRarity, id: \.title) { group in
+                    Section {
+                        ForEach(group.entries) { entry in
+                            spotRow(entry)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 6)
                         }
-                    }
-                } else {
-                    ForEach(viewModel.sortedByBrand) { entry in
-                        spotRow(entry)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 6)
+                    } header: {
+                        sectionHeader(group.title)
                     }
                 }
 
@@ -82,11 +85,10 @@ struct MySpotsView: View {
         }
     }
 
-    private var sortPicker: some View {
-        Picker("Sort", selection: $viewModel.sortMode) {
-            ForEach(MySpotsViewModel.SortMode.allCases, id: \.self) { mode in
-                Text(mode.rawValue).tag(mode)
-            }
+    private var scopePicker: some View {
+        Picker("Scope", selection: $viewModel.scope) {
+            Text("Mine").tag(MySpotsViewModel.Scope.mine)
+            Text("Everyone").tag(MySpotsViewModel.Scope.everyone)
         }
         .pickerStyle(.segmented)
     }
@@ -114,15 +116,23 @@ struct MySpotsView: View {
                     .foregroundColor(GC.textMain)
                     .lineLimit(1)
 
-                if let tier = entry.rarityTier {
-                    Text(tier.displayName.uppercased())
-                        .font(.caption2.weight(.bold))
-                        .foregroundColor(tier.badgeColor)
-                        .kerning(0.3)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(tier.badgeColor.opacity(0.16))
-                        .clipShape(Capsule())
+                HStack(spacing: 6) {
+                    if let tier = entry.rarityTier {
+                        Text(tier.displayName.uppercased())
+                            .font(.caption2.weight(.bold))
+                            .foregroundColor(tier.badgeColor)
+                            .kerning(0.3)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(tier.badgeColor.opacity(0.16))
+                            .clipShape(Capsule())
+                    }
+                    if viewModel.scope == .everyone {
+                        Text(entry.spotter.label)
+                            .font(.caption)
+                            .foregroundColor(GC.textFaint)
+                            .lineLimit(1)
+                    }
                 }
             }
 

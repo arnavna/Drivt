@@ -37,7 +37,7 @@ struct StartGameFlowView: View {
             .background(GC.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .bottom) {
-                createButton
+                bottomBar
             }
             .sheet(isPresented: $isShowingCreateGroup) {
                 CreateGroupView(friends: viewModel.friends) { name, friendIDs in
@@ -128,6 +128,21 @@ struct StartGameFlowView: View {
     private var winConditionConfig: some View {
         switch viewModel.winCondition {
         case .mostPointsByEndTime:
+            // Repeat policy only means anything for this win condition —
+            // "first to a rarity" already ends on its first qualifying
+            // spot game-wide, so there's never a second spot to repeat
+            // against either way.
+            VStack(alignment: .leading, spacing: 10) {
+                sectionLabel("Mode")
+                HStack(spacing: 10) {
+                    ForEach(GameRepeatPolicy.allCases, id: \.self) { policy in
+                        modePill(policy)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 30)
+
             VStack(alignment: .leading, spacing: 10) {
                 sectionLabel("Duration")
                 HStack(spacing: 10) {
@@ -165,6 +180,26 @@ struct StartGameFlowView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
                 .background(isSelected ? tier.badgeColor : GC.overlay(0.05))
+                .cornerRadius(14)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(isSelected ? Color.clear : GC.overlay(0.08), lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func modePill(_ policy: GameRepeatPolicy) -> some View {
+        let isSelected = viewModel.repeatPolicy == policy
+        return Button {
+            viewModel.repeatPolicy = policy
+        } label: {
+            Text(policy.displayName)
+                .font(.system(size: 16, weight: isSelected ? .heavy : .bold))
+                .foregroundColor(isSelected ? Color(hex: "1A0C08") : GC.textOnDark(0.6))
+                .frame(maxWidth: .infinity)
+                .frame(height: 50)
+                .background(isSelected ? GC.orange : GC.overlay(0.05))
                 .cornerRadius(14)
                 .overlay(
                     RoundedRectangle(cornerRadius: 14)
@@ -306,6 +341,38 @@ struct StartGameFlowView: View {
             .kerning(0.6)
     }
 
+    // MARK: - Bottom bar
+
+    // Mode description card lives here, not in winConditionConfig, per
+    // the product ask: it should sit right above Create, always visible
+    // together with it regardless of scroll position — not scroll away
+    // with the rest of the form content.
+    private var bottomBar: some View {
+        VStack(spacing: 12) {
+            if viewModel.winCondition == .mostPointsByEndTime {
+                modeDescriptionCard
+                    .padding(.horizontal, 20)
+            }
+            createButton
+                .padding(.horizontal, 20)
+        }
+        .padding(.top, 12)
+        .padding(.bottom, 28)
+        .background(GC.bg)
+    }
+
+    private var modeDescriptionCard: some View {
+        Text(viewModel.repeatPolicy.shortDescription)
+            .font(.system(size: 13))
+            .foregroundColor(GC.textOnDark(0.7))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(GC.overlay(0.06))
+            .cornerRadius(14)
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(GC.overlay(0.1), lineWidth: 1))
+    }
+
     private var createButton: some View {
         Button {
             Task {
@@ -340,10 +407,6 @@ struct StartGameFlowView: View {
             .cornerRadius(17)
         }
         .disabled(!viewModel.canCreate || viewModel.isCreating)
-        .padding(.horizontal, 20)
-        .padding(.top, 12)
-        .padding(.bottom, 28)
-        .background(GC.bg)
     }
 }
 

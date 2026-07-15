@@ -62,26 +62,39 @@ struct GameProgressService {
 
         let participantByGameID = Dictionary(uniqueKeysWithValues: myParticipations.map { ($0.gameID, $0) })
 
-        // This user's already-claimed cars per active game — fetched once
-        // up front for the whole batch, not per-game, so `qualifies()`
-        // below can stay a pure/synchronous function (see its own doc
-        // comment on why that matters) rather than needing to become
-        // async and lose its direct testability via `GameProgressExamples`.
-        let claimedCarsByGameID = try await fetchAlreadyClaimedCarDefinitionIDs(userID: userID, gameIDs: gameIDs)
+        // Every claimed car per active game, both "by this user" and "by
+        // anyone" — fetched once, in a single unfiltered query, up front
+        // for the whole batch. One query serves both Standard (per-user)
+        // and Challenge (global) games rather than needing a second query
+        // for the global case, and keeps `qualifies()` itself pure/
+        // synchronous (see its own doc comment on why that matters)
+        // rather than needing to become async and lose its direct
+        // testability via `GameProgressExamples`.
+        let claimedCars = try await fetchClaimedCarDefinitionIDs(gameIDs: gameIDs, userID: userID)
 
         for game in activeGames {
             guard let participant = participantByGameID[game.id], let joinedAt = participant.joinedAt else { continue }
             // Never retroactively count a spot made before this user joined.
             guard Self.isSpotWithinParticipation(spot: spot, joinedAt: joinedAt) else { continue }
-            let alreadyClaimed = claimedCarsByGameID[game.id] ?? []
-            guard Self.qualifies(spot: spot, matchedDefinition: matchedDefinition, alreadyClaimedCarDefinitionIDs: alreadyClaimed, for: game) else { continue }
+            guard Self.qualifies(
+                spot: spot, matchedDefinition: matchedDefinition,
+                claimedByMe: claimedCars.byMe[game.id] ?? [],
+                claimedByAnyone: claimedCars.byAnyone[game.id] ?? [],
+                for: game
+            ) else { continue }
 
             do {
-                try await recordEntry(game: game, spot: spot, userID: userID, carDefinitionID: matchedDefinition?.id, points: awardedPoints)
+                try await recordEntry(
+                    game: game, spot: spot, userID: userID,
+                    carDefinitionID: matchedDefinition?.id, points: awardedPoints
+                )
             } catch {
                 // Most likely the unique (game_id, spot_id) constraint —
-                // this spot was already recorded against this game.
-                // Either way, don't let one game's failure stop the rest.
+                // this spot was already recorded against this game — or,
+                // for a Challenge-mode game, the (game_id, car_definition_id)
+                // constraint, meaning someone else's claim on this exact
+                // car won the race between when this ran and now. Either
+                // way, don't let one game's failure stop the rest.
                 continue
             }
 
@@ -89,35 +102,50 @@ struct GameProgressService {
         }
     }
 
-    /// Whether the signed-in user's current active most-points-by-end-time
-    /// game (if any — a user can only ever have one active game at a time,
-    /// see `GameService.createSpotRaceGame`) already has an entry for
-    /// `carDefinitionID` recorded against them. Surfaced in the UI *before*
-    /// submission (see `CameraSpottingViewModel.isAlreadyClaimedInActiveGame`)
+    /// Whether, and by whom, `carDefinitionID` has already been claimed in
+    /// the signed-in user's current active most-points-by-end-time game
+    /// (if any — a user can only ever have one active game at a time, see
+    /// `GameService.createSpotRaceGame`). Surfaced in the UI *before*
+    /// submission (see `CameraSpottingViewModel.claimStatus`)
     /// so the user knows ahead of time this won't earn game points — this
     /// mirrors, but doesn't replace, the authoritative repeat check
     /// `qualifies()` already does server-side inside
-    /// `recordSpotAgainstActiveGames` at actual submit time. Best-effort:
-    /// `false` on any failure or when there's no qualifying active game,
-    /// never throws — this is advisory only, never a gate on posting.
-    func isCarAlreadyClaimedInActiveGame(carDefinitionID: UUID) async -> Bool {
-        guard let userID = try? await requireUserID() else { return false }
+    /// `recordSpotAgainstActiveGames` at actual submit time. `.notClaimed`
+    /// on any failure or when there's no qualifying active game, never
+    /// throws — this is advisory only, never a gate on posting.
+    enum ClaimStatus: Equatable {
+        case notClaimed
+        case claimedByMe
+        /// Only possible in a Challenge-mode (`.global`) game — Standard
+        /// mode never blocks on someone else's claim.
+        case claimedByOther
+    }
+
+    func claimStatus(forCarDefinitionID carDefinitionID: UUID) async -> ClaimStatus {
+        guard let userID = try? await requireUserID() else { return .notClaimed }
         guard let activeGames = try? await gameService.fetchActiveGamesForCurrentUser(),
               let game = activeGames.first(where: { $0.winCondition == .mostPointsByEndTime }) else {
-            return false
+            return .notClaimed
         }
 
-        struct ExistingRow: Decodable { let id: UUID }
+        struct ExistingRow: Decodable {
+            let userID: UUID
+            enum CodingKeys: String, CodingKey { case userID = "user_id" }
+        }
         let rows: [ExistingRow] = (try? await supabase
             .from("game_spot_entries")
-            .select("id")
+            .select("user_id")
             .eq("game_id", value: game.id)
-            .eq("user_id", value: userID)
             .eq("car_definition_id", value: carDefinitionID)
-            .limit(1)
             .execute()
             .value) ?? []
-        return !rows.isEmpty
+
+        if rows.contains(where: { $0.userID == userID }) { return .claimedByMe }
+        // Standard mode only ever cares about this user's own claim — a
+        // claim by someone else never blocks them, so the rows above are
+        // irrelevant unless this is a Challenge-mode game.
+        guard game.repeatPolicy == .global, !rows.isEmpty else { return .notClaimed }
+        return .claimedByOther
     }
 
     /// Whether a spot has passed anti-cheat verification/scoring at all —
@@ -137,26 +165,26 @@ struct GameProgressService {
 
     /// Whether `spot` satisfies `game`'s win-condition-specific rule. Base
     /// gates (verified/point-counting, joined-before-spot) are already
-    /// checked by the caller. `alreadyClaimedCarDefinitionIDs` is this
-    /// user's own claimed-car set *for this specific game* — the caller
-    /// resolves it once per batch (a DB read) so this function itself
-    /// stays pure/synchronous and directly testable, same as before.
+    /// checked by the caller. `claimedByMe`/`claimedByAnyone` are claimed-
+    /// car sets *for this specific game* — the caller resolves both once
+    /// per batch (a single DB read covering every active game) so this
+    /// function itself stays pure/synchronous and directly testable, same
+    /// as before; which one actually applies depends on `game.repeatPolicy`.
     static func qualifies(
         spot: Spot, matchedDefinition: CarDefinition?,
-        alreadyClaimedCarDefinitionIDs: Set<UUID> = [], for game: Game
+        claimedByMe: Set<UUID> = [], claimedByAnyone: Set<UUID> = [], for game: Game
     ) -> Bool {
         switch game.winCondition {
         case .mostPointsByEndTime:
-            // Default repeat policy: a car (by catalog identity, not the
-            // literal physical vehicle — see the fuzzy-match work this
-            // depends on) this user has already scanned in this game
-            // doesn't earn points again. A spot with no catalog match at
-            // all has nothing to dedupe against, so it's exempt — always
-            // qualifies, same as before.
-            if let definitionID = matchedDefinition?.id, alreadyClaimedCarDefinitionIDs.contains(definitionID) {
-                return false
-            }
-            return true
+            // A car (by catalog identity, not the literal physical
+            // vehicle — see the fuzzy-match work this depends on) already
+            // claimed doesn't earn points again — by this user only in
+            // Standard mode, by anyone in Challenge mode. A spot with no
+            // catalog match at all has nothing to dedupe against, so it's
+            // exempt — always qualifies, regardless of mode.
+            guard let definitionID = matchedDefinition?.id else { return true }
+            let alreadyClaimed = game.repeatPolicy == .global ? claimedByAnyone : claimedByMe
+            return !alreadyClaimed.contains(definitionID)
         case .firstToSpecificRarity:
             // No repeat check here: this win condition already completes
             // the game on the very first qualifying spot (see
@@ -169,37 +197,50 @@ struct GameProgressService {
         }
     }
 
-    /// This user's claimed `car_definition_id`s, grouped by game, across
-    /// `gameIDs` — one batched query rather than one per game. A `nil`
+    /// Claimed `car_definition_id`s across `gameIDs`, grouped by game, both
+    /// "by this user" (`byMe`) and "by anyone" (`byAnyone`) — a single
+    /// unfiltered query rather than one query per mode, since which set a
+    /// given game actually needs depends on its own `repeatPolicy` and is
+    /// decided by the caller (`qualifies()`), not here. A `nil`
     /// `car_definition_id` (a no-catalog-match spot recorded before this
     /// column existed, or before a future definition was deactivated) is
     /// dropped rather than tracked, matching `qualifies()`'s own "nothing
     /// to dedupe against" exemption.
-    private func fetchAlreadyClaimedCarDefinitionIDs(userID: UUID, gameIDs: [UUID]) async throws -> [UUID: Set<UUID>] {
-        guard !gameIDs.isEmpty else { return [:] }
+    private struct ClaimedCarMaps {
+        let byMe: [UUID: Set<UUID>]
+        let byAnyone: [UUID: Set<UUID>]
+    }
+
+    private func fetchClaimedCarDefinitionIDs(gameIDs: [UUID], userID: UUID) async throws -> ClaimedCarMaps {
+        guard !gameIDs.isEmpty else { return ClaimedCarMaps(byMe: [:], byAnyone: [:]) }
 
         struct ClaimedRow: Decodable {
             let gameID: UUID
+            let userID: UUID
             let carDefinitionID: UUID?
             enum CodingKeys: String, CodingKey {
                 case gameID = "game_id"
+                case userID = "user_id"
                 case carDefinitionID = "car_definition_id"
             }
         }
         let rows: [ClaimedRow] = try await supabase
             .from("game_spot_entries")
-            .select("game_id, car_definition_id")
-            .eq("user_id", value: userID)
+            .select("game_id, user_id, car_definition_id")
             .in("game_id", values: gameIDs)
             .execute()
             .value
 
-        var result: [UUID: Set<UUID>] = [:]
+        var byMe: [UUID: Set<UUID>] = [:]
+        var byAnyone: [UUID: Set<UUID>] = [:]
         for row in rows {
             guard let definitionID = row.carDefinitionID else { continue }
-            result[row.gameID, default: []].insert(definitionID)
+            byAnyone[row.gameID, default: []].insert(definitionID)
+            if row.userID == userID {
+                byMe[row.gameID, default: []].insert(definitionID)
+            }
         }
-        return result
+        return ClaimedCarMaps(byMe: byMe, byAnyone: byAnyone)
     }
 
     private func recordEntry(game: Game, spot: Spot, userID: UUID, carDefinitionID: UUID?, points: Int) async throws {
@@ -208,12 +249,14 @@ struct GameProgressService {
             let spot_id: UUID
             let user_id: UUID
             let car_definition_id: UUID?
+            let repeat_policy: String
             let points_counted: Int
             let qualifies_for_win_condition: Bool
         }
         let payload = NewEntry(
             game_id: game.id, spot_id: spot.id, user_id: userID,
             car_definition_id: carDefinitionID,
+            repeat_policy: game.repeatPolicy.rawValue,
             points_counted: points, qualifies_for_win_condition: true
         )
         try await supabase.from("game_spot_entries").insert(payload).execute()
