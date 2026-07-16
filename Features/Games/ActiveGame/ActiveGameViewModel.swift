@@ -64,9 +64,13 @@ final class ActiveGameViewModel: ObservableObject {
         // fetch — a hiccup here just leaves activityIDsBySpot empty, and
         // the detail sheet falls back to the spot's own id (comments show
         // 0 / can't post) rather than blocking the rest of the page.
-        if let recentSpots = details?.recentSpots, !recentSpots.isEmpty {
+        // Only the first 5 — matches recentSpotsSection's own display cap
+        // (ActiveGameView.swift), no reason to resolve activity ids for
+        // spots that never render a row at all.
+        let visibleSpots = details?.recentSpots.prefix(5) ?? []
+        if !visibleSpots.isEmpty {
             activityIDsBySpot = (try? await activityService.fetchActivityIDs(
-                forSpotIDs: recentSpots.map(\.spotID)
+                forSpotIDs: visibleSpots.map(\.spotID)
             )) ?? [:]
         }
     }

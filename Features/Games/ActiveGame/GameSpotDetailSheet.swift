@@ -16,6 +16,13 @@ struct GameSpotDetailSheet: View {
     let spotActivity: SpotActivity
 
     @Environment(\.dismiss) private var dismiss
+    // Starts at 0 (no proactive count fetch — same "shows 0 briefly" cost
+    // Garage's own fallback path already accepts) and self-corrects the
+    // moment InlineCommentsSection below finishes its own load, via
+    // onCommentCountChange — same wiring Garage/Crew already use for this
+    // exact footer badge, just missing here before. Without it the footer
+    // showed a permanently-stuck 0 even once real comments existed.
+    @State private var commentCount = 0
 
     var body: some View {
         ZStack {
@@ -39,8 +46,13 @@ struct GameSpotDetailSheet: View {
                     .padding(.top, 12)
                     .padding(.bottom, 8)
 
-                    ActivityCarSpotCard(spot: spotActivity, isDetailView: true)
-                        .padding(.bottom, 24)
+                    ActivityCarSpotCard(
+                        spot: spotActivity,
+                        commentCount: commentCount,
+                        onCommentCountChange: { commentCount = $0 },
+                        isDetailView: true
+                    )
+                    .padding(.bottom, 24)
                 }
             }
         }
