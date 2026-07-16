@@ -173,6 +173,13 @@ struct SignUpView: View {
                 }
             }
 
+            Text("Using Apple? Select \"Share My Email\" if you want to link this with an existing Google or Email account.")
+                .font(.caption2)
+                .foregroundColor(.white.opacity(0.35))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 4)
+
             if isSigningInWithGoogle {
                 ProgressView()
                     .tint(AppColor.brakeOrange)
@@ -183,8 +190,11 @@ struct SignUpView: View {
                     signUpWithGoogle()
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "g.circle.fill")
-                            .font(.body.weight(.semibold))
+                        Image("google-icon")
+                            .renderingMode(.original)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 18, height: 18)
                         Text("Sign Up with Google")
                             .font(.body.weight(.bold))
                     }

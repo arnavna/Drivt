@@ -1,0 +1,16 @@
+{
+  "images" : [
+    {
+      "filename" : "Theme=Light, Show text=No, Shape=Square, Platform=iOS.svg",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  },
+  "properties" : {
+    "preserves-vector-representation" : true,
+    "template-rendering-intent" : "template"
+  }
+}
