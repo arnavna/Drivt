@@ -188,7 +188,7 @@ private struct DreamCarCard: View {
         // identically bounded.
         VStack(alignment: .leading, spacing: 0) {
             ZStack {
-                if let car {
+                if car != nil {
                     // maxHeight: .infinity, same reasoning as GarageCarCard's
                     // hero — a fixed height under-claimed space and let the
                     // ZStack's .bottomTrailing alignment drift it off-center.
@@ -227,7 +227,7 @@ private struct DreamCarCard: View {
                         Text(car?.displayTitle ?? emptyTitle)
                             .font(.system(size: 19, weight: .bold))
                             .foregroundColor(GAC.textMain)
-                        Group {
+                        SwiftUI.Group {
                             if let car {
                                 HStack(spacing: 0) {
                                     if let nickname = car.nickname {

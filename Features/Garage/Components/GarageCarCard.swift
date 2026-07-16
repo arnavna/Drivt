@@ -68,7 +68,7 @@ struct GarageCarCard: View {
                         Text(car?.displayTitle ?? emptyTitle)
                             .font(.system(size: 19, weight: .bold))
                             .foregroundColor(GAC.textMain)
-                        Group {
+                        SwiftUI.Group {
                             if let car {
                                 HStack(spacing: 0) {
                                     if let nickname = car.nickname {
