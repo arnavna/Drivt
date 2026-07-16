@@ -73,11 +73,10 @@ struct SignUpView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(emailFieldFocused ? "Welcome" : "Let's get started.")
+            Text("Let's get started.")
                 .font(.system(size: 32, weight: .black, design: .rounded))
                 .foregroundColor(.white)
                 .fixedSize(horizontal: false, vertical: true)
-                .animation(.easeInOut(duration: 0.2), value: emailFieldFocused)
 
             Text("First, enter your email address.")
                 .font(.title3.weight(.medium))

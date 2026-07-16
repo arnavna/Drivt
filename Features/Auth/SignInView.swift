@@ -18,62 +18,55 @@ struct SignInView: View {
 
     @State private var email = ""
     @State private var password = ""
+    @State private var isPasswordVisible = false
     @State private var isSubmitting = false
     @State private var isSigningInWithGoogle = false
     @State private var errorMessage: String?
 
+    @FocusState private var focusedField: Field?
+
+    private enum Field {
+        case email, password
+    }
+
     var body: some View {
-        VStack(spacing: 24) {
-            VStack(spacing: 8) {
-                Text("Welcome back")
-                    .font(.system(size: 28, weight: .semibold, design: .rounded))
-                    .foregroundColor(AppColor.textMain)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(spacing: 32) {
+            header
 
-            VStack(spacing: 12) {
-                AuthTextField(
-                    placeholder: "Email",
-                    text: $email,
-                    keyboardType: .emailAddress,
-                    textContentType: .username
-                )
-                AuthTextField(
-                    placeholder: "Password",
-                    text: $password,
-                    isSecure: true,
-                    textContentType: .password
-                )
+            VStack(spacing: 24) {
+                emailField
+                passwordField
+
+                NavigationLink("Forgot password?", value: AuthRoute.forgotPassword(normalizedEmail))
+                    .font(.footnote.weight(.medium))
+                    .foregroundColor(AppColor.brakeOrange)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .disabled(normalizedEmail.isEmpty)
             }
 
-            NavigationLink("Forgot password?", value: AuthRoute.forgotPassword(normalizedEmail))
-                .font(.footnote)
-                .foregroundColor(AppColor.brakeOrange)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .disabled(normalizedEmail.isEmpty)
+            continueButton
 
-            Button(action: signIn) {
-                if isSubmitting {
-                    ProgressView().tint(AppColor.textMain)
-                } else {
-                    Text("Sign In")
-                        .fontWeight(.semibold)
-                }
-            }
-            .frame(height: 48)
-            .background(AppColor.brakeOrange)
-            .foregroundColor(AppColor.textMain)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .disabled(!canSubmit || isSubmitting)
-            .opacity(canSubmit ? 1 : 0.5)
-
-            googleFallbackSection
+            socialStack
 
             Spacer()
         }
         .padding(.horizontal, 24)
-        .padding(.top, 32)
-        .background(AppColor.background.ignoresSafeArea())
+        .padding(.top, 48)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button {
+                    path.removeLast()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.body.weight(.semibold))
+                        .foregroundColor(.white)
+                        .padding(.leading, 6)
+                }
+            }
+        }
         .alert(
             "Sign in failed",
             isPresented: Binding(
@@ -87,6 +80,166 @@ struct SignInView: View {
         }
     }
 
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Welcome back")
+                .font(.system(size: 32, weight: .black, design: .rounded))
+                .foregroundColor(.white)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("Enter your credentials again to log in.")
+                .font(.title3.weight(.medium))
+                .foregroundColor(.white.opacity(0.6))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .layoutPriority(1)
+    }
+
+    private var emailField: some View {
+        VStack(spacing: 8) {
+            TextField(
+                "",
+                text: $email,
+                prompt: Text("Email Address").foregroundColor(.white.opacity(0.35))
+            )
+            .keyboardType(.emailAddress)
+            .textContentType(.username)
+            .autocapitalization(.none)
+            .autocorrectionDisabled()
+            .focused($focusedField, equals: .email)
+            .foregroundColor(.white)
+            .padding(.vertical, 10)
+            .background(Color.clear)
+
+            Rectangle()
+                .fill(focusedField == .email ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .frame(height: 1.5)
+                .shadow(
+                    color: focusedField == .email ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    radius: 6
+                )
+        }
+        .animation(.easeInOut(duration: 0.2), value: focusedField)
+    }
+
+    private var passwordField: some View {
+        VStack(spacing: 8) {
+            HStack {
+                if isPasswordVisible {
+                    TextField(
+                        "",
+                        text: $password,
+                        prompt: Text("Password").foregroundColor(.white.opacity(0.35))
+                    )
+                    .textContentType(.password)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .focused($focusedField, equals: .password)
+                    .foregroundColor(.white)
+                } else {
+                    SecureField(
+                        "",
+                        text: $password,
+                        prompt: Text("Password").foregroundColor(.white.opacity(0.35))
+                    )
+                    .textContentType(.password)
+                    .focused($focusedField, equals: .password)
+                    .foregroundColor(.white)
+                }
+
+                Button {
+                    isPasswordVisible.toggle()
+                } label: {
+                    Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
+                        .foregroundColor(.white.opacity(0.5))
+                }
+            }
+            .padding(.vertical, 10)
+            .background(Color.clear)
+
+            Rectangle()
+                .fill(focusedField == .password ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .frame(height: 1.5)
+                .shadow(
+                    color: focusedField == .password ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    radius: 6
+                )
+        }
+        .animation(.easeInOut(duration: 0.2), value: focusedField)
+    }
+
+    private var continueButton: some View {
+        Button(action: signIn) {
+            SwiftUI.Group {
+                if isSubmitting {
+                    ProgressView().tint(.white)
+                } else {
+                    Text("Continue")
+                        .font(.body.weight(.bold))
+                }
+            }
+            .foregroundColor(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
+            .background(AppColor.brakeOrange)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .disabled(!canSubmit || isSubmitting)
+        .opacity(canSubmit ? 1 : 0.5)
+    }
+
+    private var socialStack: some View {
+        VStack(spacing: 16) {
+            HStack(spacing: 12) {
+                Rectangle().fill(Color.white.opacity(0.15)).frame(height: 1)
+                Text("or")
+                    .font(.footnote)
+                    .foregroundColor(.white.opacity(0.4))
+                Rectangle().fill(Color.white.opacity(0.15)).frame(height: 1)
+            }
+
+            Button {
+                signInWithApple()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "apple.logo")
+                        .font(.body.weight(.semibold))
+                    Text("Sign in with Apple")
+                        .font(.body.weight(.bold))
+                }
+                .foregroundColor(.black)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+
+            if isSigningInWithGoogle {
+                ProgressView()
+                    .tint(AppColor.brakeOrange)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+            } else {
+                Button {
+                    signInWithGoogle()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "g.circle.fill")
+                            .font(.body.weight(.semibold))
+                        Text("Sign in with Google")
+                            .font(.body.weight(.bold))
+                    }
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(AppColor.garageBlue)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+            }
+        }
+    }
+
     private var normalizedEmail: String {
         email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
@@ -95,31 +248,8 @@ struct SignInView: View {
         !normalizedEmail.isEmpty && !password.isEmpty
     }
 
-    @ViewBuilder
-    private var googleFallbackSection: some View {
-        VStack(spacing: 16) {
-            HStack {
-                Rectangle().fill(AppColor.border).frame(height: 1)
-                Text("or")
-                    .font(.footnote)
-                    .foregroundColor(AppColor.textFaint)
-                Rectangle().fill(AppColor.border).frame(height: 1)
-            }
-
-            if isSigningInWithGoogle {
-                ProgressView()
-                    .controlSize(.large)
-                    .tint(AppColor.brakeOrange)
-                    .frame(height: 48)
-            } else {
-                GoogleSignInButton(
-                    scheme: .dark,
-                    style: .wide,
-                    action: signInWithGoogle
-                )
-                .frame(height: 48)
-            }
-        }
+    private func signInWithApple() {
+        // TODO: wire up Sign in with Apple.
     }
 
     private func signIn() {
