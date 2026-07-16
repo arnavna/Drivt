@@ -1,93 +1,36 @@
 import SwiftUI
-import GoogleSignIn
-import GoogleSignInSwift
+import UIKit
+import Combine
 
-/// Signed-out landing screen: Create Account, Sign In, and Continue with
-/// Google, each a clearly separate path (no shared "smart email" funnel).
+/// Signed-out landing screen: Create Account and Sign In, each a clearly
+/// separate path (no shared "smart email" funnel). Google sign-in lives on
+/// the individual Sign Up / Sign In screens, not here.
 /// Night Drive themed. Hosts the auth flow's single NavigationStack.
 struct WelcomeView: View {
-    @EnvironmentObject private var auth: AuthService
     @EnvironmentObject private var deepLinks: DeepLinkRouter
 
-    @State private var isSigningIn = false
-    @State private var errorMessage: String?
     @State private var path: [AuthRoute] = []
 
     var body: some View {
         NavigationStack(path: $path) {
-            VStack(spacing: 32) {
+            VStack(spacing: 0) {
                 Spacer()
 
-                VStack(spacing: 8) {
-                    Text("Apex")
-                        .font(.system(size: 40, weight: .semibold, design: .rounded))
-                        .foregroundColor(AppColor.textMain)
-
-                    Text("Log your garage. Spot the rare ones.")
-                        .font(.subheadline)
-                        .foregroundColor(AppColor.textMuted)
-                }
+                header
 
                 Spacer()
 
-                SwiftUI.Group {
-                    if isSigningIn {
-                        ProgressView()
-                            .controlSize(.large)
-                            .tint(AppColor.brakeOrange)
-                            .frame(height: 48)
-                    } else {
-                        VStack(spacing: 16) {
-                            GoogleSignInButton(
-                                scheme: .dark,
-                                style: .wide,
-                                action: signInWithGoogle
-                            )
-                            .frame(height: 48)
+                FeatureShowcase()
+                    .aspectRatio(1, contentMode: .fit)
 
-                            HStack {
-                                Rectangle().fill(AppColor.border).frame(height: 1)
-                                Text("or")
-                                    .font(.footnote)
-                                    .foregroundColor(AppColor.textFaint)
-                                Rectangle().fill(AppColor.border).frame(height: 1)
-                            }
+                Spacer()
+                    .frame(height: 24)
 
-                            NavigationLink("Create Account", value: AuthRoute.signUp)
-                                .frame(height: 48)
-                                .background(AppColor.brakeOrange)
-                                .foregroundColor(AppColor.textMain)
-                                .fontWeight(.semibold)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-
-                            NavigationLink("Sign In", value: AuthRoute.signIn)
-                                .frame(height: 48)
-                                .background(AppColor.surface)
-                                .foregroundColor(AppColor.textMain)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .stroke(AppColor.border, lineWidth: 1)
-                                )
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                        }
-                    }
-                }
-                .padding(.horizontal, 32)
-                .padding(.bottom, 48)
+                actions
             }
+            .padding(.horizontal, 24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppColor.background.ignoresSafeArea())
-            .alert(
-                "Sign in failed",
-                isPresented: Binding(
-                    get: { errorMessage != nil },
-                    set: { if !$0 { errorMessage = nil } }
-                )
-            ) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(errorMessage ?? "")
-            }
             .navigationDestination(for: AuthRoute.self) { route in
                 switch route {
                 case .signUp:
@@ -95,9 +38,11 @@ struct WelcomeView: View {
                 case .signIn:
                     SignInView(path: $path)
                 case .verifyEmail(let email):
-                    EmailVerificationView(email: email)
+                    EmailVerificationView(email: email, path: $path)
                 case .forgotPassword(let email):
                     ForgotPasswordView(email: email)
+                case .createPassword(let email):
+                    CreatePasswordView(email: email, path: $path)
                 }
             }
         }
@@ -115,18 +60,131 @@ struct WelcomeView: View {
         }
     }
 
-    private func signInWithGoogle() {
-        Task {
-            isSigningIn = true
-            defer { isSigningIn = false }
-            do {
-                try await auth.signInWithGoogle()
-                // On success, RootView swaps to MainView via the published session.
-            } catch let error as GIDSignInError where error.code == .canceled {
-                // User dismissed the Google sheet — not an error worth surfacing.
-            } catch {
-                errorMessage = error.localizedDescription
+    private var header: some View {
+        VStack(spacing: 16) {
+            Image("drivt-logo-transparent")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(height: 92)
+                .foregroundColor(AppColor.brakeOrange)
+
+            Text("Spot rare cars. Build your garage.")
+                .font(.title3)
+                .fontWeight(.bold)
+                .foregroundColor(AppColor.textMain)
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    private var actions: some View {
+        VStack(spacing: 14) {
+            Button {
+                path.append(.signUp)
+            } label: {
+                Text("Get Started")
+                    .font(.body)
+                    .fontWeight(.bold)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(AppColor.brakeOrange)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
             }
+
+            Button {
+                path.append(.signIn)
+            } label: {
+                Text("Already have an account? ")
+                    .foregroundColor(AppColor.textMain.opacity(0.6))
+                + Text("Log In")
+                    .foregroundColor(AppColor.textMain.opacity(0.85))
+                    .fontWeight(.semibold)
+            }
+            .font(.subheadline)
+            .padding(.top, 2)
+        }
+        .padding(.bottom, 40)
+    }
+}
+
+/// Swipeable "what you can do here" preview shown between the header and
+/// the CTAs. Purely presentational — no state feeds back into auth.
+private struct FeatureShowcase: View {
+    private struct Feature: Identifiable {
+        let id = UUID()
+        let symbol: String
+        let title: String
+        let description: String
+    }
+
+    private let features: [Feature] = [
+        Feature(
+            symbol: "camera.fill",
+            title: "Spot Rare Cars",
+            description: "Track everything from common to exotic vehicles"
+        ),
+        Feature(
+            symbol: "car.side.fill",
+            title: "Build Your Garage",
+            description: "Show off the your dream and owned cars"
+        ),
+        Feature(
+            symbol: "trophy.fill",
+            title: "Beat Your Friends",
+            description: "Play car spotting games and top the leaderboards"
+        )
+    ]
+
+    @State private var selection = 0
+
+    private let autoRotateTimer = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        TabView(selection: $selection) {
+            ForEach(Array(features.enumerated()), id: \.element.id) { index, feature in
+                FeatureCard(feature: feature)
+                    .padding(.horizontal, 4)
+                    .tag(index)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .always))
+        .indexViewStyle(.page(backgroundDisplayMode: .never))
+        .onAppear {
+            UIPageControl.appearance().currentPageIndicatorTintColor = UIColor(AppColor.brakeOrange)
+            UIPageControl.appearance().pageIndicatorTintColor = UIColor.white.withAlphaComponent(0.25)
+        }
+        .onReceive(autoRotateTimer) { _ in
+            withAnimation(.easeInOut) {
+                selection = (selection + 1) % features.count
+            }
+        }
+    }
+
+    private struct FeatureCard: View {
+        let feature: Feature
+
+        var body: some View {
+            VStack(spacing: 20) {
+                Image(systemName: feature.symbol)
+                    .font(.system(size: 60, weight: .semibold))
+                    .foregroundColor(AppColor.brakeOrange)
+                    .shadow(color: AppColor.brakeOrange.opacity(0.15), radius: 8, x: 0, y: 4)
+
+                Text(feature.title)
+                    .font(.system(.title2, design: .rounded).weight(.heavy))
+                    .foregroundColor(AppColor.brakeOrange)
+                    .shadow(color: AppColor.brakeOrange.opacity(0.15), radius: 8, x: 0, y: 4)
+
+                Text(feature.description)
+                    .font(.body)
+                    .foregroundColor(.white)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.bottom, 24)
         }
     }
 }

@@ -9,4 +9,5 @@ enum AuthRoute: Hashable {
     case signIn
     case verifyEmail(String)
     case forgotPassword(String)
+    case createPassword(email: String)
 }
