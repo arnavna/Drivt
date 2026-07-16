@@ -5,6 +5,7 @@ import Nuke
 struct ActiveGameView: View {
     @StateObject private var viewModel: ActiveGameViewModel
     @State private var previewedUserID: UUID?
+    @State private var previewedSpot: SpotActivity?
     @State private var showActionConfirmation = false
     @Environment(\.dismiss) private var dismiss
 
@@ -67,6 +68,9 @@ struct ActiveGameView: View {
         .refreshable { await viewModel.load() }
         .sheet(item: $previewedUserID) { userID in
             ProfilePreviewView(userID: userID)
+        }
+        .sheet(item: $previewedSpot) { spotActivity in
+            GameSpotDetailSheet(spotActivity: spotActivity)
         }
         .onChange(of: viewModel.didLeaveOrDeleteGame) { _, didLeaveOrDelete in
             if didLeaveOrDelete { dismiss() }
@@ -224,7 +228,7 @@ struct ActiveGameView: View {
             // wouldn't.
             Divider().background(GC.border)
             NavigationLink {
-                MySpotsView(gameID: game.id)
+                MySpotsView(gameID: game.id, repeatPolicy: game.repeatPolicy)
             } label: {
                 HStack(spacing: 6) {
                     Text("Your Spots")
@@ -319,7 +323,7 @@ struct ActiveGameView: View {
                 emptySpotsCard("No qualifying spots yet. Go spot something!")
             } else {
                 VStack(spacing: 10) {
-                    ForEach(spots.prefix(10)) { spot in
+                    ForEach(spots.prefix(5)) { spot in
                         qualifyingSpotRow(spot)
                     }
                 }
@@ -328,31 +332,80 @@ struct ActiveGameView: View {
     }
 
     private func qualifyingSpotRow(_ spot: GameQualifyingSpot) -> some View {
-        HStack(spacing: 12) {
-            spotThumbnail(spot)
+        Button {
+            previewedSpot = spotActivity(for: spot)
+        } label: {
+            HStack(spacing: 12) {
+                spotThumbnail(spot)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("+\(spot.pointsCounted) POINT\(spot.pointsCounted == 1 ? "" : "S")")
-                    .font(.caption2.weight(.bold))
-                    .foregroundColor(GC.green)
-                    .kerning(0.3)
-                Text(spot.displayTitle)
-                    .font(.headline.weight(.semibold))
-                    .foregroundColor(GC.textMain)
-                Text("Spotted by \(spot.spotterLabel) · \(timeAgoLabel(spot.createdAt)) · \(spot.locationLabel ?? "Unknown area")")
-                    .font(.caption)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("+\(spot.pointsCounted) POINT\(spot.pointsCounted == 1 ? "" : "S")")
+                        .font(.caption2.weight(.bold))
+                        .foregroundColor(GC.green)
+                        .kerning(0.3)
+                    HStack(spacing: 6) {
+                        Text(spot.displayTitle)
+                            .font(.headline.weight(.semibold))
+                            .foregroundColor(GC.textMain)
+                            .lineLimit(1)
+                        if let tier = spot.rarityTier {
+                            Text(tier.displayName.uppercased())
+                                .font(.caption2.weight(.bold))
+                                .foregroundColor(tier.badgeColor)
+                                .kerning(0.3)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(tier.badgeColor.opacity(0.16))
+                                .clipShape(Capsule())
+                        }
+                    }
+                    Text("Spotted by \(spot.spotterLabel) · \(timeAgoLabel(spot.createdAt)) · \(spot.locationLabel ?? "Unknown area")")
+                        .font(.caption)
+                        .foregroundColor(GC.textFaint)
+                }
+
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
                     .foregroundColor(GC.textFaint)
             }
-
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundColor(GC.textFaint)
+            .padding(12)
+            .background(GC.raised)
+            .cornerRadius(12)
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
         }
-        .padding(12)
-        .background(GC.raised)
-        .cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
+        .buttonStyle(.plain)
+    }
+
+    /// Builds a `SpotActivity` from `GameQualifyingSpot`'s own fields, for
+    /// `ActivityCarSpotCard`'s detail sheet. `id` must be the spot's real
+    /// `activities.id`, not `spot.entryID` (a `game_spot_entries.id`) or
+    /// `spot.spotID` — comments key off `activities.id` specifically, and
+    /// `ActivityCarSpotCard`'s detail layout always wires up a live,
+    /// writable comment thread against whatever id it's given; a fabricated
+    /// id doesn't crash, but it would silently show zero comments and fail
+    /// to post new ones (the `activity_comments.activity_id` foreign key
+    /// requires a real row). `viewModel.activityIDsBySpot` is the same
+    /// batched-lookup-with-graceful-fallback pattern
+    /// `GarageViewModel.activityIDsBySpot` already uses for exactly this.
+    /// This view otherwise has no spotter avatar/note/rarity-stats data
+    /// (the game view was never joined for those), so the card falls back
+    /// to its own built-in placeholders (initials badge, "No notes added,"
+    /// no stats block) for those — none of that is a crash risk, see
+    /// `ActivityCarSpotCard`'s own nil-handling.
+    private func spotActivity(for spot: GameQualifyingSpot) -> SpotActivity {
+        SpotActivity(
+            id: viewModel.activityIDsBySpot[spot.spotID] ?? spot.spotID,
+            spot: Spot(
+                id: spot.spotID, spotterID: spot.userID, make: spot.make, model: spot.model,
+                year: spot.year, imageURL: spot.imageURL, locationLabel: spot.locationLabel,
+                spottedAt: spot.createdAt
+            ),
+            actorID: spot.userID,
+            personName: spot.spotterLabel,
+            avatarURL: nil,
+            timeAgo: timeAgoLabel(spot.createdAt)
+        )
     }
 
     @ViewBuilder

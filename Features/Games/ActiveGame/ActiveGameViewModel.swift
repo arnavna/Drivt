@@ -24,8 +24,17 @@ final class ActiveGameViewModel: ObservableObject {
     /// observes this to pop itself, since the game record (or this
     /// user's participant row) is gone and there's nothing left to show.
     @Published private(set) var didLeaveOrDeleteGame = false
+    /// Keyed by `car_spots.id` → its `car_spotted` activity row id — same
+    /// purpose and same fallback-to-spot-id-on-miss reasoning as
+    /// `GarageViewModel.activityIDsBySpot`. "Recent qualifying spots"
+    /// rows need this to open a real, commentable detail sheet — comments
+    /// key off `activities.id`, not the game entry or spot id, and using
+    /// either of those directly would silently show zero comments and
+    /// fail to post new ones (the foreign key requires a real activity).
+    @Published private(set) var activityIDsBySpot: [UUID: UUID] = [:]
 
     private let gameService = GameService()
+    private let activityService = ActivityService()
 
     init(gameID: UUID) {
         self.gameID = gameID
@@ -49,6 +58,20 @@ final class ActiveGameViewModel: ObservableObject {
             errorMessage = nil
         } onError: { message in
             self.errorMessage = message
+        }
+
+        // Best-effort, same reasoning as Garage's own version of this
+        // fetch — a hiccup here just leaves activityIDsBySpot empty, and
+        // the detail sheet falls back to the spot's own id (comments show
+        // 0 / can't post) rather than blocking the rest of the page.
+        // Only the first 5 — matches recentSpotsSection's own display cap
+        // (ActiveGameView.swift), no reason to resolve activity ids for
+        // spots that never render a row at all.
+        let visibleSpots = details?.recentSpots.prefix(5) ?? []
+        if !visibleSpots.isEmpty {
+            activityIDsBySpot = (try? await activityService.fetchActivityIDs(
+                forSpotIDs: visibleSpots.map(\.spotID)
+            )) ?? [:]
         }
     }
 

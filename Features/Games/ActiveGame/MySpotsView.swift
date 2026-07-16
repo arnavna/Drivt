@@ -10,9 +10,15 @@ import Nuke
 /// inline expansion or a bottom sheet doesn't comfortably have.
 struct MySpotsView: View {
     @StateObject private var viewModel: MySpotsViewModel
+    /// "Your Spots" for a Standard-mode game, "Game Spots" for Challenge
+    /// — Challenge mode's whole point is that a car isn't only *yours*
+    /// once claimed, it's off-limits to everyone, so the title shouldn't
+    /// imply personal ownership the way "Your Spots" does.
+    private let title: String
 
-    init(gameID: UUID) {
+    init(gameID: UUID, repeatPolicy: GameRepeatPolicy) {
         _viewModel = StateObject(wrappedValue: MySpotsViewModel(gameID: gameID))
+        title = repeatPolicy == .global ? "Game Spots" : "Your Spots"
     }
 
     var body: some View {
@@ -27,13 +33,18 @@ struct MySpotsView: View {
                 content
             }
         }
-        .navigationTitle("Your Spots")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .task { await viewModel.load() }
+        // `.task(id:)`, not a plain `.task` + `.onChange(of: scope)` pair
+        // — the old version spawned a detached, uncancelled `Task` per
+        // scope change, so rapidly flipping Mine/Everyone could race and
+        // leave `entries` populated from whichever response landed last,
+        // not whichever scope the segmented control currently shows.
+        // `.task(id:)` auto-cancels the in-flight load when `scope`
+        // changes again before it finishes, and already covers the
+        // initial load — no separate `.task { }` needed.
+        .task(id: viewModel.scope) { await viewModel.load() }
         .refreshable { await viewModel.load() }
-        .onChange(of: viewModel.scope) { _, _ in
-            Task { await viewModel.load() }
-        }
     }
 
     // MARK: - Empty state
@@ -178,6 +189,6 @@ struct MySpotsView: View {
 
 #Preview {
     NavigationStack {
-        MySpotsView(gameID: UUID())
+        MySpotsView(gameID: UUID(), repeatPolicy: .perUser)
     }
 }

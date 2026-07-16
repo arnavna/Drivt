@@ -214,6 +214,12 @@ struct GameQualifyingSpot: Codable, Sendable, Equatable, Identifiable {
     var locationLabel: String?
     var displayName: String?
     var username: String?
+    /// `nil` when the spot never matched a catalog entry — same "nothing
+    /// to rate" exemption as everywhere else this app deals with
+    /// `car_definition_id`. Deliberately just rarity, not the fuller
+    /// "Rarity / Introduced / Top Speed" trio `SpotStatsView` shows
+    /// elsewhere — not needed for this list.
+    var rarityTier: RarityTier?
 
     var id: UUID { entryID }
 
@@ -237,6 +243,7 @@ struct GameQualifyingSpot: Codable, Sendable, Equatable, Identifiable {
         case locationLabel = "location_label"
         case displayName = "display_name"
         case username
+        case rarityTier = "rarity_tier"
     }
 }
 
