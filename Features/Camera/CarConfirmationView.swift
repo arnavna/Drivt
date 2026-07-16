@@ -325,7 +325,7 @@ struct CarConfirmationView: View {
         VStack(spacing: 8) {
             Divider().background(AppColor.border)
 
-            Group {
+            SwiftUI.Group {
                 if let reason = viewModel.mismatchReason {
                     SpotRetakeRequiredBanner(reason: reason, onRetake: viewModel.retake)
                 } else if viewModel.isLikelyScreenPhoto {
