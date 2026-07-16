@@ -15,16 +15,24 @@ import Combine
 /// close-up of the plate) is often a genuinely small fraction of even a
 /// full-resolution photo — small enough that Vision's default text-height
 /// floor and full-frame analysis can simply never recognize it as text at
-/// all, independent of the length/aspect filtering below. Two things here
-/// specifically target that: an explicit, lower `minimumTextHeight` on
-/// every pass, and a fallback second pass — upscaled, cropped to the
-/// bottom of the frame where a bumper plate usually sits — that only runs
-/// when the full-frame pass at native resolution finds nothing.
+/// all, independent of the length/aspect filtering below. Several things
+/// here specifically target that, all favoring recall over precision —
+/// there's no real-user data yet to calibrate more tightly against, and a
+/// missed plate is worse than an oversized or occasionally misplaced blur
+/// box: an explicit, lower `minimumTextHeight` on every pass, a loosened
+/// length/aspect/confidence filter, a wide blur margin, and always running
+/// both the native-resolution pass and an upscaled lower-frame retry
+/// (rather than only falling back when the first pass finds literally
+/// nothing).
 ///
 /// TODO: replace the text-region heuristic with a dedicated plate detector
 /// (e.g. a small on-device CoreML model) once one exists — text detection
 /// is a reasonable proxy but will miss unusual fonts/angles and can
-/// occasionally blur other short signage in frame.
+/// occasionally blur other short signage in frame. Deliberately not
+/// pursuing that now — no training data/infrastructure exists for it, and
+/// it's not worth the investment before this app has real users to learn
+/// from. See the `cameraDetectionSensitivity` branch discussion for the
+/// fuller reasoning.
 enum LicensePlateBlurService {
 
     /// Vision's own default minimum recognizable text height is tuned for
@@ -33,17 +41,18 @@ enum LicensePlateBlurService {
     /// recognition on smaller text than it otherwise would, at some cost
     /// to processing time and (mildly) to noise — acceptable here since
     /// the length/aspect filter downstream still has to agree before
-    /// anything gets blurred.
-    private static let minimumTextHeight: Float = 0.015
+    /// anything gets blurred. Tuned deliberately toward recall over
+    /// precision pre-launch: missing a plate is worse than an oversized
+    /// or occasionally misplaced blur box, and there's no real-user data
+    /// yet to calibrate more precisely against.
+    private static let minimumTextHeight: Float = 0.01
 
     /// Bottom fraction of the frame (in normal upright viewing
-    /// orientation) retried at higher resolution when the full-frame pass
-    /// finds nothing plate-like — where a bumper-mounted plate typically
-    /// falls for a normally-framed spotting photo. A fallback, not a
-    /// replacement: an unusually framed photo where the plate falls
-    /// outside this band just gets whatever the full-frame pass already
-    /// found (nothing, in that case), rather than a wrong crop silently
-    /// overriding a right one.
+    /// orientation) always retried at higher resolution alongside the
+    /// full-frame pass — where a bumper-mounted plate typically falls for
+    /// a normally-framed spotting photo. An unusually framed photo where
+    /// the plate falls outside this band just doesn't get anything extra
+    /// from this pass; the full-frame pass still covers it independently.
     private static let fallbackCropHeightFraction: CGFloat = 0.65
     /// Upscaling doesn't add real detail, but is a common practical trick
     /// for small-text OCR recall — it can nudge borderline-sized text over
@@ -123,7 +132,10 @@ enum LicensePlateBlurService {
                 let candidates = results.compactMap { observation -> TextCandidate? in
                     guard let candidate = observation.topCandidates(1).first else { return nil }
                     let text = candidate.string.trimmingCharacters(in: .whitespaces)
-                    guard !text.isEmpty, candidate.confidence > 0.3 else { return nil }
+                    // Lowered from 0.3 — favors catching more angle-distorted
+                    // or low-contrast plate text over precision; the length/
+                    // aspect filter downstream is still the real gate.
+                    guard !text.isEmpty, candidate.confidence > 0.2 else { return nil }
                     return TextCandidate(box: observation.boundingBox, text: text, confidence: candidate.confidence)
                 }
                 continuation.resume(returning: candidates)
@@ -189,25 +201,37 @@ enum LicensePlateBlurService {
 
     /// Vision text regions (normalized 0...1, bottom-left origin — same
     /// convention Core Image uses, so no flip is needed later) that look
-    /// plate-like: short, wider than tall. Runs the full-frame pass at
-    /// native resolution first; if that finds nothing, falls back to a
-    /// cropped/upscaled retry (see `plateLikeRegionsFromFallbackCrop`)
-    /// rather than giving up. This is a heuristic, not a real plate
-    /// detector — it has no notion of "that's a badge/model lettering,
-    /// not a plate," so any short, wide text anywhere in frame (including
-    /// on the car itself) qualifies. The DEBUG log in
+    /// plate-like: short, wider than tall. This is a heuristic, not a real
+    /// plate detector — it has no notion of "that's a badge/model
+    /// lettering, not a plate," so any short, wide text anywhere in frame
+    /// (including on the car itself) qualifies. The DEBUG log in
     /// `filterPlateLikeCandidates` exists specifically to catch that: it
     /// prints every merged candidate and whether it tripped each gate, so
     /// a spot that got misidentified can be checked for a false-positive
     /// blur over a badge/grille/lettering.
+    ///
+    /// Always runs both the native-resolution pass and the upscaled
+    /// lower-frame fallback (see `plateLikeRegionsFromFallbackCrop`) and
+    /// unions their results, rather than only trying the fallback when the
+    /// native pass finds nothing. That "only if empty" gate meant one
+    /// spurious native-scale match anywhere in the photo (a badge, a
+    /// sign) silently skipped the fallback entirely, leaving a real
+    /// angled/distant plate completely unchecked just because something
+    /// else got flagged first. A duplicate/overlapping region from both
+    /// passes just gets blurred twice, which is harmless — recall matters
+    /// more than the redundant compositing cost here.
     private static func plateLikeRegions(in cgImage: CGImage) async -> [CGRect] {
+        async let native = nativeScalePlateLikeRegions(in: cgImage)
+        async let fallback = plateLikeRegionsFromFallbackCrop(of: cgImage)
+        let (nativeRegions, fallbackRegions) = await (native, fallback)
+        debugLog("native scale found \(nativeRegions.count) region(s), fallback crop found \(fallbackRegions.count) region(s)")
+        return nativeRegions + fallbackRegions
+    }
+
+    private static func nativeScalePlateLikeRegions(in cgImage: CGImage) async -> [CGRect] {
         let candidates = await recognizedTextCandidates(in: cgImage)
         let merged = mergeAdjacentCandidates(candidates)
-        let filtered = filterPlateLikeCandidates(merged)
-        guard filtered.isEmpty else { return filtered }
-
-        debugLog("no plate-like candidates at native scale — retrying upscaled lower-frame crop")
-        return await plateLikeRegionsFromFallbackCrop(of: cgImage)
+        return filterPlateLikeCandidates(merged)
     }
 
     private static func filterPlateLikeCandidates(_ candidates: [TextCandidate]) -> [CGRect] {
@@ -215,8 +239,15 @@ enum LicensePlateBlurService {
             let compactText = candidate.text.replacingOccurrences(of: " ", with: "")
             let aspect = candidate.box.width / max(candidate.box.height, 0.001)
 
-            let passesLength = (4...10).contains(compactText.count) // plate-length text
-            let passesAspect = aspect > 1.3 // wider than tall, like a plate
+            // Both loosened from (4...10)/1.3 — an angled plate can read
+            // back shorter/longer than its real character count (OCR
+            // splits/merges differently at an angle) and less elongated
+            // than its true aspect ratio (foreshortening). Widening both
+            // gates catches more real plates at the cost of also catching
+            // more short car-badge text — an accepted trade for now, see
+            // `minimumTextHeight`'s doc comment.
+            let passesLength = (3...12).contains(compactText.count) // plate-length text
+            let passesAspect = aspect > 1.0 // wider than tall, like a plate
             let willBlur = passesLength && passesAspect
 
             debugLog(
@@ -309,7 +340,12 @@ enum LicensePlateBlurService {
                 y: normalized.minY * imageSize.height,
                 width: normalized.width * imageSize.width,
                 height: normalized.height * imageSize.height
-            ).insetBy(dx: -6, dy: -6) // small padding around the detected text
+            // Widened from -6 — deliberately generous margin so a plate
+            // that's angled, partially misdetected, or slightly larger
+            // than its OCR box still ends up fully covered, even if that
+            // means eating some surrounding bumper/badge. Privacy over
+            // precision pre-launch.
+            ).insetBy(dx: -15, dy: -15)
 
             let patch = blurredImage.cropped(to: rect)
             composited = patch.composited(over: composited)
