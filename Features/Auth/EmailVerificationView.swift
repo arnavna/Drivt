@@ -4,9 +4,10 @@ import SwiftUI
 /// brand-new email/password account. Pushed from SignUpView once `signUp`
 /// reports the account needs confirmation. On success `verifyOTP` establishes
 /// a session and RootView routes into onboarding/tabs on its own, so there's no
-/// manual navigation here. Night Drive themed.
+/// manual navigation here. Pure black, high-contrast restyle to match Step 1.
 struct EmailVerificationView: View {
     let email: String
+    @Binding var path: [AuthRoute]
 
     @EnvironmentObject private var auth: AuthService
 
@@ -18,6 +19,8 @@ struct EmailVerificationView: View {
     @State private var canResend = true
     @State private var cooldownTask: Task<Void, Never>?
 
+    @FocusState private var codeFieldFocused: Bool
+
     private enum ResendState: Equatable {
         case idle, sending, sent
     }
@@ -25,92 +28,129 @@ struct EmailVerificationView: View {
     private static let resendCooldown: Duration = .seconds(30)
 
     var body: some View {
-        VStack(spacing: 24) {
-            VStack(spacing: 8) {
-                Text("Verify your email")
-                    .font(.system(size: 28, weight: .semibold, design: .rounded))
-                    .foregroundColor(AppColor.textMain)
+        VStack(spacing: 32) {
+            header
 
-                Text("Enter the 6-digit code we sent to \(email).")
-                    .font(.subheadline)
-                    .foregroundColor(AppColor.textMuted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            heroIcon
 
-            VStack(alignment: .leading, spacing: 8) {
-                AuthTextField(
-                    placeholder: "6-digit code",
-                    text: $code,
-                    keyboardType: .numberPad,
-                    textContentType: .oneTimeCode
-                )
-                .onChange(of: code) { _, newValue in
-                    // Keep it to at most 6 digits; clear a stale error as they retype.
-                    let digits = String(newValue.filter(\.isNumber).prefix(6))
-                    if digits != newValue { code = digits }
-                    if errorMessage != nil { errorMessage = nil }
-                }
+            codeField
 
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundColor(AppColor.brakeOrange)
-                }
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .foregroundColor(AppColor.brakeOrange)
             }
 
-            Button(action: verify) {
-                if isSubmitting {
-                    ProgressView().tint(AppColor.textMain)
-                } else {
-                    Text("Verify")
-                        .fontWeight(.semibold)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .background(AppColor.brakeOrange)
-            .foregroundColor(AppColor.textMain)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .disabled(!canVerify || isSubmitting)
-            .opacity(canVerify ? 1 : 0.5)
+            continueButton
 
-            resendSection
+            resendLink
 
             Spacer()
         }
         .padding(.horizontal, 24)
-        .padding(.top, 32)
-        .background(AppColor.background.ignoresSafeArea())
+        .padding(.top, 48)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button {
+                    path.removeLast()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.body.weight(.semibold))
+                        .foregroundColor(.white)
+                        .padding(.leading, 6)
+                }
+            }
+        }
         .onDisappear { cooldownTask?.cancel() }
     }
 
-    @ViewBuilder
-    private var resendSection: some View {
-        switch resendState {
-        case .idle, .sending:
-            Button(action: resend) {
-                if resendState == .sending {
-                    ProgressView().tint(AppColor.brakeOrange)
-                } else {
-                    Text("Didn't get a code? Send again")
-                }
-            }
-            .font(.footnote)
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Check your inbox.")
+                .font(.system(size: 32, weight: .black, design: .rounded))
+                .foregroundColor(.white)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("We sent you a 6-digit verification code.")
+                .font(.headline)
+                .foregroundColor(.white)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var heroIcon: some View {
+        Image(systemName: "envelope.badge.shield.half.filled")
+            .font(.system(size: 80))
             .foregroundColor(AppColor.brakeOrange)
-            .disabled(resendState == .sending)
+            .shadow(color: AppColor.brakeOrange.opacity(0.2), radius: 10, x: 0, y: 5)
+            .padding(.vertical, 8)
+    }
 
-        case .sent:
-            VStack(spacing: 8) {
-                Text("Sent a new code to \(email).")
-                    .font(.footnote)
-                    .foregroundColor(AppColor.successGreen)
+    private var codeField: some View {
+        VStack(spacing: 8) {
+            TextField(
+                "",
+                text: $code,
+                prompt: Text("6-digit code").foregroundColor(.white.opacity(0.35))
+            )
+            .keyboardType(.numberPad)
+            .textContentType(.oneTimeCode)
+            .multilineTextAlignment(.center)
+            .focused($codeFieldFocused)
+            .foregroundColor(.white)
+            .font(.title2.weight(.semibold))
+            .padding(.vertical, 10)
+            .background(Color.clear)
+            .onChange(of: code) { _, newValue in
+                let digits = String(newValue.filter(\.isNumber).prefix(6))
+                if digits != newValue { code = digits }
+                if errorMessage != nil { errorMessage = nil }
+            }
 
-                Button("Send again") { resend() }
-                    .font(.footnote)
-                    .foregroundColor(canResend ? AppColor.brakeOrange : AppColor.textFaint)
-                    .disabled(!canResend)
+            Rectangle()
+                .fill(codeFieldFocused ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .frame(height: 1.5)
+                .shadow(
+                    color: codeFieldFocused ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    radius: 6
+                )
+        }
+        .animation(.easeInOut(duration: 0.2), value: codeFieldFocused)
+    }
+
+    private var continueButton: some View {
+        Button(action: verify) {
+            if isSubmitting {
+                ProgressView().tint(.white)
+            } else {
+                Text("Continue")
+                    .font(.body.weight(.bold))
+                    .foregroundColor(.white)
             }
         }
+        .frame(maxWidth: .infinity)
+        .frame(height: 52)
+        .background(AppColor.brakeOrange)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .disabled(!canVerify || isSubmitting)
+        .opacity(canVerify ? 1 : 0.5)
+    }
+
+    private var resendLink: some View {
+        Button(action: resend) {
+            if resendState == .sending {
+                ProgressView().tint(.white.opacity(0.6))
+            } else {
+                Text("Didn't get it? Resend code")
+                    .font(.footnote.weight(.medium))
+                    .foregroundColor(.white.opacity(0.6))
+            }
+        }
+        .disabled(!canResend || resendState == .sending)
     }
 
     private var canVerify: Bool {

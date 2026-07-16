@@ -1,69 +1,52 @@
 import SwiftUI
 import Auth
+import GoogleSignIn
+import GoogleSignInSwift
 
-/// Create-account screen: Email, Password, Confirm Password. Night Drive
-/// themed, pushed from WelcomeView.
+/// Create-account flow, Step 1: Email Entry. Pure black, high-energy
+/// restyle — pushed from WelcomeView. Password/confirm steps come later;
+/// "Continue" is a placeholder until Step 2 exists.
 struct SignUpView: View {
     @Binding var path: [AuthRoute]
 
     @EnvironmentObject private var auth: AuthService
 
     @State private var email = ""
-    @State private var password = ""
-    @State private var confirmPassword = ""
-    @State private var isSubmitting = false
+    @State private var isEmailFocused = false
+    @State private var isSigningInWithGoogle = false
     @State private var errorMessage: String?
 
+    @FocusState private var emailFieldFocused: Bool
+
     var body: some View {
-        VStack(spacing: 24) {
-            VStack(spacing: 8) {
-                Text("Create your account")
-                    .font(.system(size: 28, weight: .semibold, design: .rounded))
-                    .foregroundColor(AppColor.textMain)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(spacing: 32) {
+            header
 
-            VStack(spacing: 12) {
-                AuthTextField(
-                    placeholder: "Email",
-                    text: $email,
-                    keyboardType: .emailAddress,
-                    textContentType: .username
-                )
-                AuthTextField(
-                    placeholder: "Password",
-                    text: $password,
-                    isSecure: true,
-                    textContentType: .newPassword
-                )
-                AuthTextField(
-                    placeholder: "Confirm password",
-                    text: $confirmPassword,
-                    isSecure: true,
-                    textContentType: .newPassword
-                )
-            }
+            emailField
 
-            Button(action: signUp) {
-                if isSubmitting {
-                    ProgressView().tint(AppColor.textMain)
-                } else {
-                    Text("Sign Up")
-                        .fontWeight(.semibold)
-                }
-            }
-            .frame(height: 48)
-            .background(AppColor.brakeOrange)
-            .foregroundColor(AppColor.textMain)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .disabled(!canSubmit || isSubmitting)
-            .opacity(canSubmit ? 1 : 0.5)
+            continueButton
+
+            socialStack
 
             Spacer()
         }
         .padding(.horizontal, 24)
-        .padding(.top, 32)
-        .background(AppColor.background.ignoresSafeArea())
+        .padding(.top, 48)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.ignoresSafeArea())
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button {
+                    path.removeLast()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.body.weight(.semibold))
+                        .foregroundColor(.white)
+                        .padding(.leading, 6)
+                }
+            }
+        }
         .alert(
             "Sign up failed",
             isPresented: Binding(
@@ -77,51 +60,171 @@ struct SignUpView: View {
         }
     }
 
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(emailFieldFocused ? "Welcome" : "Welcome. Let's get started.")
+                .font(.system(size: 32, weight: .black, design: .rounded))
+                .foregroundColor(.white)
+                .fixedSize(horizontal: false, vertical: true)
+                .animation(.easeInOut(duration: 0.2), value: emailFieldFocused)
+
+            Text("First, enter your email address.")
+                .font(.title3.weight(.medium))
+                .foregroundColor(.white.opacity(0.6))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .layoutPriority(1)
+    }
+
+    private var emailField: some View {
+        VStack(spacing: 8) {
+            TextField(
+                "",
+                text: $email,
+                prompt: Text("Email Address").foregroundColor(.white.opacity(0.35))
+            )
+            .keyboardType(.emailAddress)
+            .textContentType(.username)
+            .autocapitalization(.none)
+            .autocorrectionDisabled()
+            .focused($emailFieldFocused)
+            .foregroundColor(.white)
+            .padding(.vertical, 10)
+            .background(Color.clear)
+
+            Rectangle()
+                .fill(emailFieldFocused ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .frame(height: 1.5)
+                .shadow(
+                    color: emailFieldFocused ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    radius: 6
+                )
+        }
+        .animation(.easeInOut(duration: 0.2), value: emailFieldFocused)
+    }
+
+    private var continueButton: some View {
+        Button(action: continueTapped) {
+            Text("Continue")
+                .font(.body.weight(.bold))
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(AppColor.brakeOrange)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .disabled(!canContinue)
+        .opacity(canContinue ? 1 : 0.5)
+    }
+
+    private var socialStack: some View {
+        VStack(spacing: 16) {
+            HStack(spacing: 12) {
+                Rectangle().fill(Color.white.opacity(0.15)).frame(height: 1)
+                Text("or")
+                    .font(.footnote)
+                    .foregroundColor(.white.opacity(0.4))
+                Rectangle().fill(Color.white.opacity(0.15)).frame(height: 1)
+            }
+
+            Button(action: signUpWithApple) {
+                HStack(spacing: 8) {
+                    Image(systemName: "apple.logo")
+                        .font(.body.weight(.semibold))
+                    Text("Sign Up with Apple")
+                        .font(.body.weight(.bold))
+                }
+                .foregroundColor(.black)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+
+            if isSigningInWithGoogle {
+                ProgressView()
+                    .tint(AppColor.brakeOrange)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+            } else {
+                Button(action: signUpWithGoogle) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "g.circle.fill")
+                            .font(.body.weight(.semibold))
+                        Text("Sign Up with Google")
+                            .font(.body.weight(.bold))
+                    }
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(AppColor.garageBlue)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+            }
+        }
+    }
+
     private var normalizedEmail: String {
         email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    private var canSubmit: Bool {
-        !normalizedEmail.isEmpty && !password.isEmpty && password == confirmPassword
+    private var canContinue: Bool {
+        !normalizedEmail.isEmpty
     }
 
-    private func signUp() {
+    private func continueTapped() {
+        guard isValidEmail(normalizedEmail) else {
+            errorMessage = "Enter a valid email address."
+            return
+        }
+        path.append(.createPassword(email: normalizedEmail))
+    }
+
+    private func isValidEmail(_ email: String) -> Bool {
+        let pattern = #"^\S+@\S+\.\S+$"#
+        return email.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    private func signUpWithApple() {
+        // TODO: wire up Sign in with Apple.
+    }
+
+    private func signUpWithGoogle() {
         Task {
-            isSubmitting = true
-            defer { isSubmitting = false }
+            isSigningInWithGoogle = true
+            defer { isSigningInWithGoogle = false }
             do {
-                guard password == confirmPassword else {
-                    errorMessage = "Passwords don't match."
-                    return
-                }
-                switch try await auth.signUp(email: normalizedEmail, password: password) {
-                case .signedIn:
-                    // Session (and the trigger-created profiles row) exist
-                    // immediately — safe to write referrer_id now.
-                    await ReferralService.consumePendingReferrer()
-                    // RootView swaps to OnboardingView via the published session.
-                    break
-                case .confirmationRequired:
-                    // Push the OTP screen — the account isn't active until the
-                    // emailed code is verified, so it can't reach Home yet.
-                    path.append(.verifyEmail(normalizedEmail))
-                case .emailInUse:
-                    // No confirmation email was sent for this — Supabase
-                    // silently no-ops signUp for an already-registered
-                    // address instead of erroring, so this is the only
-                    // signal we get. Surface it instead of leaving the user
-                    // waiting on a code that's never coming.
-                    errorMessage = "An account with this email already exists. Please sign in instead."
-                }
-            } catch let error as AuthError {
-                if case .api(_, let errorCode, _, _) = error, errorCode == .emailExists {
-                    errorMessage = "This email is already registered. Please sign in instead."
-                } else {
-                    errorMessage = error.localizedDescription
-                }
+                try await auth.signInWithGoogle()
+                await ReferralService.consumePendingReferrer()
+                // On success, RootView swaps to onboarding/tabs via the published session.
+            } catch let error as GIDSignInError where error.code == .canceled {
+                // User dismissed the Google sheet — not an error worth surfacing.
             } catch {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+}
+
+#Preview {
+    NavigationStack {
+        SignUpView(path: .constant([]))
+            .environmentObject(AuthService())
+    }
+    .preferredColorScheme(.dark)
+}
+
+/// Restores the interactive edge-swipe-to-pop gesture, which iOS disables
+/// whenever a screen supplies a custom leading toolbar item (as SignUpView's
+/// back chevron does) instead of the default back button.
+extension UINavigationController: UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        return viewControllers.count > 1
     }
 }
