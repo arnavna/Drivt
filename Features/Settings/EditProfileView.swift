@@ -68,8 +68,8 @@ struct EditProfileView: View {
 
                 Spacer()
 
-                Button(action: save) {
-                    Group {
+                SwiftUI.Button(role: nil, action: save, label: {
+                    SwiftUI.Group {
                         if isSaving {
                             ProgressView().tint(AppColor.textMain)
                         } else {
@@ -81,7 +81,7 @@ struct EditProfileView: View {
                     .background(AppColor.brakeOrange)
                     .foregroundColor(AppColor.textMain)
                     .contentShape(Rectangle())
-                }
+                })
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .disabled(!canSave)
                 .opacity(canSave ? 1 : 0.5)
