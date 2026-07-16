@@ -79,6 +79,12 @@ struct DreamCarSection: View {
             }
             .padding(.bottom, 24)
 
+            // Nothing to show once the hero has taken the one dream car and
+            // there's neither another car to grid out nor an add tile to
+            // offer (`allowAdd: false`, e.g. onboarding's static preview) —
+            // skip the section header entirely rather than leaving a
+            // dangling "ALSO CHASING" label over an empty grid.
+            if !gridCars.isEmpty || (allowAdd && !isReordering) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("ALSO CHASING")
@@ -134,6 +140,7 @@ struct DreamCarSection: View {
                     }
                 }
                 .padding(.horizontal, 16)
+            }
             }
         }
     }

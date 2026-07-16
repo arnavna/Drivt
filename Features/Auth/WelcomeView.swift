@@ -14,17 +14,26 @@ struct WelcomeView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
+                // 1. Logo + app subheader — untouched.
                 Spacer()
+                    .frame(height: 40)
 
                 header
 
+                // 2–3. Clean, positive gap before the tab header + card
+                // carousel (now a fixed, deterministic height — see
+                // FeatureShowcase.carouselHeight — so this gap can never be
+                // eaten into by the carousel overflowing its box).
                 Spacer()
+                    .frame(height: 32)
 
                 FeatureShowcase()
-                    .aspectRatio(1, contentMode: .fit)
 
-                Spacer()
-                    .frame(height: 24)
+                // 4–5. Page dots live inside FeatureShowcase's own frame;
+                // this flexible spacer just gives the button area room to
+                // breathe, using the free space lower on the screen instead
+                // of cramming everything toward the top.
+                Spacer(minLength: 24)
 
                 actions
             }
@@ -109,28 +118,28 @@ struct WelcomeView: View {
 }
 
 /// Swipeable "what you can do here" preview shown between the header and
-/// the CTAs. Purely presentational — no state feeds back into auth.
+/// the CTAs. Purely presentational — no state feeds back into auth. Each
+/// page pairs an orange tab header + description with a "Real UI" preview
+/// card built from the app's actual feed/garage/games components (see
+/// `OnboardingPreviewCards.swift`) rather than a generic icon, so what a
+/// signed-out user sees here matches what the product actually looks like.
 private struct FeatureShowcase: View {
     private struct Feature: Identifiable {
         let id = UUID()
-        let symbol: String
         let title: String
         let description: String
     }
 
     private let features: [Feature] = [
         Feature(
-            symbol: "camera.fill",
             title: "Spot Rare Cars",
             description: "Track everything from common to exotic vehicles"
         ),
         Feature(
-            symbol: "car.side.fill",
             title: "Build Your Garage",
-            description: "Show off the your dream and owned cars"
+            description: "Show off your dream and owned cars"
         ),
         Feature(
-            symbol: "trophy.fill",
             title: "Beat Your Friends",
             description: "Play car spotting games and top the leaderboards"
         )
@@ -140,14 +149,49 @@ private struct FeatureShowcase: View {
 
     private let autoRotateTimer = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
 
+    /// Tall enough to hold every preview card at its natural height —
+    /// `DreamCarSection`'s hero (the tallest of the three) lands around
+    /// 280–290pt, `OnboardingLeaderboardCard`'s `ActiveGameView`-styled rows
+    /// around 260pt — without clipping into real content. A few points of
+    /// headroom above the tallest estimate since these are arithmetic
+    /// estimates, not a measured layout pass. Keeps the carousel's overall
+    /// size perfectly stable across all three tabs instead of resizing per
+    /// page.
+    private let cardHeight: CGFloat = 310
+
+    /// Explicit total height for the whole `TabView` page (title +
+    /// description + `cardHeight` + the paddings between them, see
+    /// `FeatureCard.body`). `TabView` with `.page` style has no reliable
+    /// intrinsic content size — left unconstrained inside a `VStack`
+    /// between `Spacer`s, it can under-report its true height, so a page's
+    /// actual (taller) content paints outside its reserved layout box
+    /// rather than being contained by it. That's what was overlapping
+    /// `WelcomeView.header` above it, regardless of how much spacing sat
+    /// between them — the box itself was under-sized, not just
+    /// mispositioned. An explicit frame here removes that ambiguity.
+    private let carouselHeight: CGFloat = 470
+
     var body: some View {
         TabView(selection: $selection) {
-            ForEach(Array(features.enumerated()), id: \.element.id) { index, feature in
-                FeatureCard(feature: feature)
-                    .padding(.horizontal, 4)
-                    .tag(index)
+            FeatureCard(feature: features[0], cardHeight: cardHeight) {
+                OnboardingSpotCard()
             }
+            .padding(.horizontal, 4)
+            .tag(0)
+
+            FeatureCard(feature: features[1], cardHeight: cardHeight) {
+                OnboardingGarageCard()
+            }
+            .padding(.horizontal, 4)
+            .tag(1)
+
+            FeatureCard(feature: features[2], cardHeight: cardHeight) {
+                OnboardingLeaderboardCard()
+            }
+            .padding(.horizontal, 4)
+            .tag(2)
         }
+        .frame(height: carouselHeight)
         .tabViewStyle(.page(indexDisplayMode: .always))
         .indexViewStyle(.page(backgroundDisplayMode: .never))
         .onAppear {
@@ -161,30 +205,42 @@ private struct FeatureShowcase: View {
         }
     }
 
-    private struct FeatureCard: View {
+    private struct FeatureCard<Content: View>: View {
         let feature: Feature
+        let cardHeight: CGFloat
+        let content: Content
+
+        init(feature: Feature, cardHeight: CGFloat, @ViewBuilder content: () -> Content) {
+            self.feature = feature
+            self.cardHeight = cardHeight
+            self.content = content()
+        }
 
         var body: some View {
-            VStack(spacing: 20) {
-                Image(systemName: feature.symbol)
-                    .font(.system(size: 60, weight: .semibold))
-                    .foregroundColor(AppColor.brakeOrange)
-                    .shadow(color: AppColor.brakeOrange.opacity(0.15), radius: 8, x: 0, y: 4)
-
+            VStack(spacing: 10) {
                 Text(feature.title)
                     .font(.system(.title2, design: .rounded).weight(.heavy))
                     .foregroundColor(AppColor.brakeOrange)
-                    .shadow(color: AppColor.brakeOrange.opacity(0.15), radius: 8, x: 0, y: 4)
+                    .shadow(color: AppColor.brakeOrange.opacity(0.45), radius: 14, x: 0, y: 6)
 
+                // Matches WelcomeView.header's own subheader exactly
+                // (font/weight/color/alignment) — same typographic voice
+                // top-to-bottom on this screen instead of two different
+                // "secondary text" treatments.
                 Text(feature.description)
-                    .font(.body)
-                    .foregroundColor(.white)
+                    .font(.title3)
+                    .fontWeight(.bold)
+                    .foregroundColor(AppColor.textMain)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+
+                content
+                    .padding(.top, 18)
+                    .frame(height: cardHeight, alignment: .top)
+                    .clipped()
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.bottom, 24)
+            .padding(.bottom, 30)
         }
     }
 }

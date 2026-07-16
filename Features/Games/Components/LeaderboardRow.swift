@@ -3,9 +3,6 @@ import SwiftUI
 struct LeaderboardRow: View {
     let entry: LeaderboardEntry
     var onTapAvatar: ((UUID) -> Void)? = nil
-    /// "spots" (default) for real Games leaderboards; onboarding's mock
-    /// "Beat Your Friends" card passes "Points" to match its header column.
-    var unitLabel: String = "spots"
 
     var body: some View {
         HStack(spacing: 12) {
@@ -28,7 +25,7 @@ struct LeaderboardRow: View {
 
             Spacer()
 
-            Text("\(entry.spots) \(unitLabel)")
+            Text("\(entry.spots) spots")
                 .font(.subheadline.weight(.medium))
                 .foregroundColor(entry.isCurrentUser ? GC.orange : GC.textMuted)
         }
