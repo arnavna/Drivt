@@ -45,7 +45,13 @@ enum CarDefinitionMatchingExamples {
             definition(make: "Honda", model: "CR-V", yearStart: 1996, yearEnd: 2026, bodyStyle: "SUV", rarityTier: .common, basePoints: 10),
             definition(make: "Chevrolet", model: "Corvette", yearStart: 1953, yearEnd: 2026, bodyStyle: "coupe", rarityTier: .enthusiast, basePoints: 50),
             definition(make: "Chevrolet", model: "Corvette Stingray", yearStart: 2020, yearEnd: 2026, bodyStyle: "coupe", rarityTier: .rare, basePoints: 100),
+            // Diacritic fixture: catalog stores the plain-ASCII spelling —
+            // the real-world case that motivated the diacritic-insensitive
+            // normalize() fix was the AI returning the accented "Huracán"
+            // against exactly this row.
+            definition(make: "Lamborghini", model: "Huracan", yearStart: 2014, yearEnd: 2026, bodyStyle: "coupe", rarityTier: .rare, basePoints: 200),
             definition(make: "Generic", model: "Sedan", yearStart: 1990, yearEnd: 2026, bodyStyle: "sedan", rarityTier: .common, basePoints: 10),
+            definition(make: "Generic", model: "Coupe", yearStart: 1990, yearEnd: 2026, bodyStyle: "coupe", rarityTier: .common, basePoints: 10),
         ]
     }
 
@@ -141,6 +147,45 @@ enum CarDefinitionMatchingExamples {
         check(
             "that fuzzy match does not receive Stingray-level rarity/points",
             vagueCorvetteGuess?.definition.rarityTier == .enthusiast && vagueCorvetteGuess?.definition.basePoints == 50
+        )
+
+        // --- Diacritic-insensitive matching ---
+
+        // The real-world bug this covers: the AI returned the accented
+        // "Huracán," the catalog stores plain-ASCII "Huracan," and an
+        // exact-string compare silently fell through to the generic
+        // body-style fallback — a rare-tier Lamborghini scored like an
+        // unidentified common car. Must match directly (not via the fuzzy
+        // fallback, which wouldn't help here — token sets {"huracán"} and
+        // {"huracan"} aren't subsets of each other without folding).
+        let accentedGuess = CarDefinitionService.bestMatch(
+            among: candidates, make: "Lamborghini", model: "Huracán", trim: nil,
+            estimatedYearStart: 2020, estimatedYearEnd: 2020, bodyStyle: "coupe"
+        )
+        check("accented AI guess matches the plain-ASCII catalog row directly", accentedGuess?.definition.model == "Huracan")
+        check("accented match quality is .makeModelYear, not a fallback", accentedGuess?.quality == .makeModelYear)
+        check("accented match gets the real rare tier, not generic common", accentedGuess?.definition.rarityTier == .rare)
+
+        // And the reverse direction — a plain-ASCII guess against a
+        // hypothetically-accented catalog entry — works the same way,
+        // since folding is applied to both sides equally.
+        let plainGuessAccentedCandidate = CarDefinitionService.bestMatch(
+            among: [
+                CarDefinition(
+                    id: UUID(), make: "Citroën", model: "DS", trim: nil, generationName: nil,
+                    yearStart: 1955, yearEnd: 1975, bodyStyle: "sedan",
+                    rarityTier: .veryRare, basePoints: 150,
+                    topSpeedMph: nil, productionStartYear: nil, tags: [], region: "EU",
+                    isActive: true, assetKey: nil, fallbackAssetKey: nil,
+                    createdAt: Date(), updatedAt: Date()
+                )
+            ],
+            make: "Citroen", model: "DS", trim: nil,
+            estimatedYearStart: 1960, estimatedYearEnd: 1960, bodyStyle: "sedan"
+        )
+        check(
+            "plain-ASCII guess matches an accented catalog make",
+            plainGuessAccentedCandidate?.definition.rarityTier == .veryRare
         )
 
         // --- Scoring ---

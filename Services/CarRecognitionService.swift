@@ -236,7 +236,15 @@ struct CarRecognitionService {
     /// this same tokenization for its own fuzzy catalog-match fallback, so
     /// both call sites agree on what counts as "the same word."
     static func normalizedTokens(_ text: String) -> Set<String> {
-        let cleaned = text.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " }
+        // Diacritic folding happens on the whole string before the
+        // per-character cleanup below, so e.g. "Huracán" tokenizes to
+        // {"huracan"} — the same as the catalog's plain-ASCII "Huracan"
+        // — instead of {"huracán"}, a set that would never equal or be a
+        // subset of anything the catalog actually stores. See
+        // `CarDefinitionService.normalize`'s doc comment for the full
+        // reasoning (same fix, same underlying bug).
+        let folded = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+        let cleaned = folded.map { $0.isLetter || $0.isNumber ? $0 : " " }
         return Set(String(cleaned).split(separator: " ").map(String.init))
     }
 
@@ -272,7 +280,11 @@ struct CarRecognitionService {
         }
     }
 
+    /// See `CarDefinitionService.normalize`'s doc comment — same fix, same
+    /// reasoning: diacritic-insensitive so an accented AI guess and a
+    /// plain-ASCII (or vice versa) user edit still compare equal.
     private static func normalize(_ text: String) -> String {
-        text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

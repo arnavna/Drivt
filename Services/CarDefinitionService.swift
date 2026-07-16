@@ -294,7 +294,18 @@ struct CarDefinitionService {
         })
     }
 
+    /// Case- *and* diacritic-insensitive on purpose: the AI has returned a
+    /// real car's accented spelling (e.g. "Huracán") against a catalog
+    /// entry stored plain-ASCII ("Huracan"), and an exact-string compare
+    /// silently failed the match — the spot fell all the way through to
+    /// the generic body-style fallback, a rare-tier Lamborghini scored
+    /// like an unidentified common car. `.folding` handles this the same
+    /// way regardless of which side (AI output, catalog data, a user's
+    /// typed edit) has the accent, so this isn't a fix for one car name,
+    /// it's a fix for the whole class of them (Königsegg, Citroën, an
+    /// accented trim name, anything).
     private static func normalize(_ text: String) -> String {
-        text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
