@@ -148,6 +148,34 @@ struct SignUpView: View {
                 Rectangle().fill(Color.white.opacity(0.15)).frame(height: 1)
             }
 
+            if isSigningInWithGoogle {
+                ProgressView()
+                    .tint(.black)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            } else {
+                Button {
+                    signUpWithGoogle()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image("google-icon")
+                            .renderingMode(.original)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 18, height: 18)
+                        Text("Sign Up with Google")
+                            .font(.body.weight(.bold))
+                    }
+                    .foregroundColor(.black)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+            }
+
             if isSigningInWithApple {
                 ProgressView()
                     .tint(.black)
@@ -179,32 +207,6 @@ struct SignUpView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 4)
-
-            if isSigningInWithGoogle {
-                ProgressView()
-                    .tint(AppColor.brakeOrange)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-            } else {
-                Button {
-                    signUpWithGoogle()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image("google-icon")
-                            .renderingMode(.original)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 18, height: 18)
-                        Text("Sign Up with Google")
-                            .font(.body.weight(.bold))
-                    }
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-                    .background(AppColor.garageBlue)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                }
-            }
         }
     }
 

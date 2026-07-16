@@ -1,7 +1,7 @@
 {
   "images" : [
     {
-      "filename" : "Theme=Light, Show text=No, Shape=Square, Platform=iOS.svg",
+      "filename" : "google-icon.svg",
       "idiom" : "universal"
     }
   ],
@@ -11,6 +11,6 @@
   },
   "properties" : {
     "preserves-vector-representation" : true,
-    "template-rendering-intent" : "template"
+    "template-rendering-intent" : "original"
   }
 }
