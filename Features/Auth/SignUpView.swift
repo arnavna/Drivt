@@ -1,5 +1,6 @@
 import SwiftUI
 import Auth
+import AuthenticationServices
 import GoogleSignIn
 import GoogleSignInSwift
 
@@ -14,6 +15,7 @@ struct SignUpView: View {
     @State private var email = ""
     @State private var isEmailFocused = false
     @State private var isCheckingEmail = false
+    @State private var isSigningInWithApple = false
     @State private var isSigningInWithGoogle = false
     @State private var showEmailInUseAlert = false
     @State private var errorMessage: String?
@@ -73,11 +75,10 @@ struct SignUpView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(emailFieldFocused ? "Welcome" : "Welcome. Let's get started.")
+            Text("Let's get started.")
                 .font(.system(size: 32, weight: .black, design: .rounded))
                 .foregroundColor(.white)
                 .fixedSize(horizontal: false, vertical: true)
-                .animation(.easeInOut(duration: 0.2), value: emailFieldFocused)
 
             Text("First, enter your email address.")
                 .font(.title3.weight(.medium))
@@ -147,44 +148,65 @@ struct SignUpView: View {
                 Rectangle().fill(Color.white.opacity(0.15)).frame(height: 1)
             }
 
-            Button {
-                signUpWithApple()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "apple.logo")
-                        .font(.body.weight(.semibold))
-                    Text("Sign Up with Apple")
-                        .font(.body.weight(.bold))
-                }
-                .foregroundColor(.black)
-                .frame(maxWidth: .infinity)
-                .frame(height: 52)
-                .background(Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-            }
-
             if isSigningInWithGoogle {
                 ProgressView()
-                    .tint(AppColor.brakeOrange)
+                    .tint(.black)
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
             } else {
                 Button {
                     signUpWithGoogle()
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "g.circle.fill")
-                            .font(.body.weight(.semibold))
+                        Image("google-icon")
+                            .renderingMode(.original)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 18, height: 18)
                         Text("Sign Up with Google")
                             .font(.body.weight(.bold))
                     }
-                    .foregroundColor(.white)
+                    .foregroundColor(.black)
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
-                    .background(AppColor.garageBlue)
+                    .background(Color.white)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                 }
             }
+
+            if isSigningInWithApple {
+                ProgressView()
+                    .tint(.black)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            } else {
+                Button {
+                    signUpWithApple()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "apple.logo")
+                            .font(.body.weight(.semibold))
+                        Text("Sign Up with Apple")
+                            .font(.body.weight(.bold))
+                    }
+                    .foregroundColor(.black)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+            }
+
+            Text("Using Apple? Select \"Share My Email\" if you want to link this with an existing Google or Email account.")
+                .font(.caption2)
+                .foregroundColor(.white.opacity(0.35))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 4)
         }
     }
 
@@ -223,7 +245,19 @@ struct SignUpView: View {
     }
 
     private func signUpWithApple() {
-        // TODO: wire up Sign in with Apple.
+        Task {
+            isSigningInWithApple = true
+            defer { isSigningInWithApple = false }
+            do {
+                try await auth.signInWithApple()
+                await ReferralService.consumePendingReferrer()
+                // On success, RootView swaps to onboarding/tabs via the published session.
+            } catch let error as ASAuthorizationError where error.code == .canceled {
+                // User dismissed the Apple sheet — not an error worth surfacing.
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     private func signUpWithGoogle() {

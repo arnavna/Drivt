@@ -2,6 +2,7 @@ import SwiftUI
 import PhotosUI
 import NukeUI
 import Nuke
+import Auth
 
 /// First-run screen for a signed-in user whose `profiles.username` is still
 /// null. Two-step flow: profile picture (with circular crop), then display
@@ -11,6 +12,8 @@ struct OnboardingView: View {
     let profile: Profile
     let onComplete: (Profile) -> Void
 
+    @EnvironmentObject private var auth: AuthService
+
     private let userService = UserService()
 
     private enum Step {
@@ -18,6 +21,10 @@ struct OnboardingView: View {
     }
 
     @State private var step: Step = .photo
+    /// Confirmation before backing out of Step 1 — doing so signs the user
+    /// out (RootView then routes to WelcomeView), so an accidental tap/swipe
+    /// shouldn't drop their session silently.
+    @State private var showSignOutConfirmation = false
 
     // MARK: Step 1 — photo
 
@@ -51,7 +58,7 @@ struct OnboardingView: View {
     }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
 
             switch step {
@@ -68,6 +75,12 @@ struct OnboardingView: View {
                         removal: .move(edge: .trailing).combined(with: .opacity)
                     ))
             }
+
+            // Fixed above the sliding steps so the chevron stays put through
+            // the Step 1 ↔ Step 2 transition; `handleBack()` routes by step.
+            backButton
+                .padding(.top, 8)
+                .padding(.leading, 18)
         }
         .task {
             guard displayName.isEmpty else { return }
@@ -107,6 +120,67 @@ struct OnboardingView: View {
         } message: {
             Text(errorMessage ?? "")
         }
+        .alert(
+            "Are you sure you want to go back?",
+            isPresented: $showSignOutConfirmation
+        ) {
+            Button("Sign Out", role: .destructive) {
+                Task { try? await auth.signOut() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Leaving now will sign you out of your account.")
+        }
+        // Left-edge swipe mimics the interactive pop gesture that
+        // CreatePasswordView gets for free inside the auth NavigationStack —
+        // OnboardingView is presented outside that stack, so we drive the
+        // same "back" intent manually.
+        .gesture(edgeSwipeBackGesture)
+    }
+
+    /// A drag that starts near the left edge and travels rightward past a
+    /// threshold triggers `handleBack()` — same destination as the chevron
+    /// on whichever step is showing.
+    private var edgeSwipeBackGesture: some Gesture {
+        DragGesture(minimumDistance: 20)
+            .onEnded { value in
+                let startedAtEdge = value.startLocation.x < 40
+                let draggedRight = value.translation.width > 80
+                    && abs(value.translation.height) < 60
+                if startedAtEdge && draggedRight {
+                    handleBack()
+                }
+            }
+    }
+
+    /// Step 2 → Step 1 (animated); Step 1 → sign-out confirmation.
+    private func handleBack() {
+        switch step {
+        case .details:
+            withAnimation(.easeInOut(duration: 0.3)) {
+                step = .photo
+            }
+        case .photo:
+            showSignOutConfirmation = true
+        }
+    }
+
+    /// The chevron back button, styled to match CreatePasswordView's
+    /// navigation-bar leading item. OnboardingView has no nav bar (it's
+    /// outside the auth NavigationStack), so it's placed as a top-leading
+    /// overlay instead of a `ToolbarItem`.
+    private var backButton: some View {
+        Button(action: handleBack) {
+            Image(systemName: "chevron.left")
+                .font(.body.weight(.semibold))
+                .foregroundColor(.white)
+                .padding(.leading, 6)
+                // Widen the tappable area beyond the glyph so the chevron is
+                // as forgiving to hit as a real nav-bar back button.
+                .contentShape(Rectangle())
+                .padding(.vertical, 8)
+                .padding(.trailing, 12)
+        }
     }
 
     // MARK: - Step 1: Profile Picture
@@ -130,21 +204,29 @@ struct OnboardingView: View {
 
             Spacer()
 
-            Button {
-                withAnimation(.easeInOut(duration: 0.3)) {
-                    step = .details
+            VStack(spacing: 12) {
+                skipButton {
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        step = .details
+                    }
                 }
-            } label: {
-                Text("Continue")
-                    .font(.body.weight(.bold))
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-                    .background(AppColor.brakeOrange)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
+
+                Button {
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        step = .details
+                    }
+                } label: {
+                    Text("Continue")
+                        .font(.body.weight(.bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 52)
+                        .background(AppColor.brakeOrange)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+                .disabled(croppedAvatarImage == nil)
+                .opacity(croppedAvatarImage == nil ? 0.5 : 1)
             }
-            .disabled(croppedAvatarImage == nil)
-            .opacity(croppedAvatarImage == nil ? 0.5 : 1)
         }
         .padding(.horizontal, 24)
         .padding(.top, 48)
@@ -234,7 +316,10 @@ struct OnboardingView: View {
                 handleField
             }
 
-            saveButton
+            VStack(spacing: 12) {
+                skipButton(action: smartSkip)
+                saveButton
+            }
 
             Spacer()
         }
@@ -441,6 +526,97 @@ struct OnboardingView: View {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+
+    // MARK: - Skip
+
+    /// Muted secondary action, stacked above each step's primary button.
+    /// Background matches the photo placeholder; text matches the subheaders.
+    private func skipButton(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text("Skip")
+                .font(.body.weight(.semibold))
+                .foregroundColor(.gray)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(Color(white: 0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .disabled(isSaving)
+        .opacity(isSaving ? 0.5 : 1)
+    }
+
+    /// Step 2 "smart skip": auto-fill a display name and a unique handle,
+    /// upload any photo already cropped in Step 1, save, and complete the
+    /// flow in the background — the user lands straight on the feed.
+    private func smartSkip() {
+        isSaving = true
+        Task {
+            defer { isSaving = false }
+            do {
+                let name = await resolvedDisplayName()
+                let handle = try await generatedUniqueHandle()
+                if let croppedAvatarImage, let data = croppedAvatarImage.jpegData(compressionQuality: 0.9) {
+                    _ = try await userService.uploadAvatar(data)
+                }
+                let updated = try await userService.updateProfile(displayName: name, username: handle)
+                onComplete(updated)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    /// The name to save when skipping: whatever they've typed, else the
+    /// OAuth-provided name (Google/Apple), else a name parsed from the email
+    /// prefix, else a clean automotive-themed fallback.
+    private func resolvedDisplayName() async -> String {
+        let typed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty { return typed }
+        if let oauth = await userService.oauthDisplayName() { return oauth }
+        return displayNameFromEmail(auth.session?.user.email)
+    }
+
+    /// Turns an email's local part into a presentable display name:
+    /// strip trailing digits (`sujan123` → `sujan`), split on `.`/`_`/`-`,
+    /// capitalize each word, and join with spaces (`sujan.poudel` →
+    /// `Sujan Poudel`). Falls back to "Rider" if nothing usable remains.
+    private func displayNameFromEmail(_ email: String?) -> String {
+        let localPart = (email ?? "").split(separator: "@").first.map(String.init) ?? ""
+        // Drop trailing numbers only (keep digits that sit mid-string).
+        let trimmed = localPart.replacingOccurrences(
+            of: "[0-9]+$", with: "", options: .regularExpression
+        )
+        let words = trimmed
+            .split(whereSeparator: { $0 == "." || $0 == "_" || $0 == "-" })
+            .map { $0.prefix(1).uppercased() + $0.dropFirst() }
+        let name = words.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? "Rider" : name
+    }
+
+    /// Derives a handle from the email's local part (e.g.
+    /// `sujanpoudeloct@gmail.com` → `sujanpoudeloct`), sanitized to the
+    /// `[a-z0-9_]{3,20}` rule the manual field enforces. If it's taken,
+    /// appends `_` + a random 3-digit number until a free one is found
+    /// (e.g. `sujanpoudel_102`). Falls open to a timestamp-suffixed handle so
+    /// skip can never dead-end on collisions.
+    private func generatedUniqueHandle() async throws -> String {
+        let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789_")
+        let localPart = (auth.session?.user.email ?? "")
+            .split(separator: "@").first.map(String.init) ?? ""
+        var base = String(localPart.lowercased().filter { allowed.contains($0) })
+        if base.count < 3 { base = "user" }
+        base = String(base.prefix(20))
+
+        if try await userService.isUsernameAvailable(base) { return base }
+
+        // Reserve room for a "_NNN" suffix inside the 20-char cap.
+        let root = String(base.prefix(16))
+        for _ in 0..<10 {
+            let candidate = "\(root)_\(Int.random(in: 100...999))"
+            if try await userService.isUsernameAvailable(candidate) { return candidate }
+        }
+        return "\(String(base.prefix(12)))_\(Int(Date().timeIntervalSince1970) % 100000)"
     }
 }
 

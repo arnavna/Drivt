@@ -30,6 +30,15 @@ struct ActivityCarSpotCard: View {
     /// screen — same small-thumbnail-left layout as Feed Mode, just with the
     /// comment thread inlined below instead of behind a tap.
     var isDetailView: Bool = false
+    /// Overrides `spot.imageURL`'s remote Nuke load with a bundled asset for
+    /// both the thumbnail and the full-screen viewer — used by onboarding's
+    /// static preview card, which has no real photo to fetch. `nil` (default)
+    /// preserves the normal remote-image path for every real call site.
+    var localImage: Image? = nil
+    /// Onboarding's static preview card has nothing real to fetch/show in a
+    /// comments sheet — set true to no-op the comment button's tap instead
+    /// of presenting `CommentsSheetView`. `false` everywhere else.
+    var commentsDisabled: Bool = false
 
     @State private var showFullPhoto = false
     @State private var showComments = false
@@ -47,7 +56,7 @@ struct ActivityCarSpotCard: View {
             }
         }
         .fullScreenCover(isPresented: $showFullPhoto) {
-            ActivitySpotPhotoViewer(spot: spot)
+            ActivitySpotPhotoViewer(spot: spot, localImage: localImage)
         }
         .fullScreenCover(isPresented: $showComments) {
             CommentsSheetView(activityID: spot.id, onTapPerson: onTapPerson, onCommentCountChange: onCommentCountChange)
@@ -237,7 +246,9 @@ struct ActivityCarSpotCard: View {
     @ViewBuilder
     private var thumbnail: some View {
         ZStack {
-            if let urlString = spot.spot.imageURL,
+            if let localImage {
+                localImage.resizable().scaledToFill()
+            } else if let urlString = spot.spot.imageURL,
                let url = URL(string: urlString)?.supabaseThumbnail(width: 160, height: 160) {
                 LazyImage(url: url) { state in
                     if let image = state.image {
@@ -357,7 +368,7 @@ struct ActivityCarSpotCard: View {
         HStack(spacing: 8) {
             likeButton
 
-            Button { showComments = true } label: {
+            Button { if !commentsDisabled { showComments = true } } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "bubble.left")
                         .font(.system(size: 13, weight: .semibold))
@@ -416,6 +427,9 @@ struct ActivityCarSpotCard: View {
 /// (that one has make/model/location sections; this is a quick-look).
 struct ActivitySpotPhotoViewer: View {
     let spot: SpotActivity
+    /// See `ActivityCarSpotCard.localImage` — same bundled-asset override,
+    /// threaded through so onboarding's zoom view doesn't try a remote fetch.
+    var localImage: Image? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -448,7 +462,9 @@ struct ActivitySpotPhotoViewer: View {
     @ViewBuilder
     private var photo: some View {
         ZStack {
-            if let urlString = spot.spot.imageURL,
+            if let localImage {
+                localImage.resizable().scaledToFit()
+            } else if let urlString = spot.spot.imageURL,
                let url = URL(string: urlString)?.supabaseThumbnail(width: 700, height: 700, quality: 80, resize: .contain) {
                 LazyImage(url: url) { state in
                     if let image = state.image {

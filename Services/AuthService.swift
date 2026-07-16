@@ -2,6 +2,8 @@ import Foundation
 import Combine
 import Supabase
 import GoogleSignIn
+import AuthenticationServices
+import CryptoKit
 import UIKit
 
 /// Owns the app's authentication state and the native Google Sign In flow.
@@ -81,6 +83,68 @@ final class AuthService: ObservableObject {
             )
         )
         // `session` updates via the authStateChanges listener.
+    }
+
+    // MARK: - Apple Sign In
+
+    /// Runs native Sign in with Apple, then exchanges the Apple identity token
+    /// for a Supabase session via `signInWithIdToken`. Mirrors `signInWithGoogle`
+    /// above: same DB trigger creates the `profiles` row on first sign-in, so
+    /// onboarding (`RootView`'s `profile.username == nil` check) picks up an
+    /// Apple-created account exactly like a Google or email one — no
+    /// provider-specific branch needed there.
+    ///
+    /// Apple requires a nonce round-trip to prevent replay: a random raw nonce
+    /// is SHA256-hashed and attached to the request Apple signs over, and the
+    /// same raw nonce is handed to Supabase, which hashes it again to verify
+    /// against the nonce claim inside the returned identity token.
+    func signInWithApple() async throws {
+        let rawNonce = Self.randomNonceString()
+        let request = ASAuthorizationAppleIDProvider().createRequest()
+        request.requestedScopes = [.fullName, .email]
+        request.nonce = Self.sha256(rawNonce)
+
+        let presenter = try Self.rootViewController()
+        let coordinator = AppleSignInCoordinator(presenter: presenter)
+        let authorization = try await coordinator.perform(request: request)
+
+        guard
+            let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+            let identityTokenData = credential.identityToken,
+            let idToken = String(data: identityTokenData, encoding: .utf8)
+        else {
+            throw AppAuthError.missingAppleIdentityToken
+        }
+
+        // Apple only includes the user's name in `credential.fullName` on the
+        // very first authorization for this app — Supabase forwards whatever
+        // it gets as `user_metadata.full_name`, which `UserService.oauthDisplayName()`
+        // and OnboardingView already read for Google. A skipped/absent name here
+        // falls through to that same email-derived placeholder, no extra
+        // handling required.
+        try await supabase.auth.signInWithIdToken(
+            credentials: OpenIDConnectCredentials(
+                provider: .apple,
+                idToken: idToken,
+                nonce: rawNonce
+            )
+        )
+        // `session` updates via the authStateChanges listener.
+    }
+
+    private static func randomNonceString(length: Int = 32) -> String {
+        var randomBytes = [UInt8](repeating: 0, count: length)
+        let status = SecRandomCopyBytes(kSecRandomDefault, randomBytes.count, &randomBytes)
+        precondition(status == errSecSuccess, "Unable to generate nonce, SecRandomCopyBytes failed with OSStatus \(status)")
+
+        let charset: [Character] = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._")
+        return String(randomBytes.map { charset[Int($0) % charset.count] })
+    }
+
+    private static func sha256(_ input: String) -> String {
+        SHA256.hash(data: Data(input.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
     }
 
     // MARK: - Auth provider lookup
@@ -317,6 +381,7 @@ final class AuthService: ObservableObject {
 enum AppAuthError: LocalizedError {
     case noPresenter
     case missingIDToken
+    case missingAppleIdentityToken
     case missingSession
     case sessionExpired
 
@@ -324,8 +389,46 @@ enum AppAuthError: LocalizedError {
         switch self {
         case .noPresenter:    return "Couldn't find a window to present sign in."
         case .missingIDToken: return "Google didn't return an ID token."
+        case .missingAppleIdentityToken: return "Apple didn't return an identity token."
         case .missingSession: return "That code didn't check out. Request a new one and try again."
         case .sessionExpired: return "Your session has expired. Please sign in again."
         }
+    }
+}
+
+/// Bridges Sign in with Apple's delegate-based `ASAuthorizationController` API
+/// to `async/await`. Retained for the duration of `perform(request:)` by being
+/// held in the caller's local scope across the `await` — ARC keeps it alive
+/// until the continuation resumes.
+private final class AppleSignInCoordinator: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    private let presenter: UIViewController
+    private var continuation: CheckedContinuation<ASAuthorization, Error>?
+
+    init(presenter: UIViewController) {
+        self.presenter = presenter
+    }
+
+    func perform(request: ASAuthorizationAppleIDRequest) async throws -> ASAuthorization {
+        try await withCheckedThrowingContinuation { continuation in
+            self.continuation = continuation
+            let controller = ASAuthorizationController(authorizationRequests: [request])
+            controller.delegate = self
+            controller.presentationContextProvider = self
+            controller.performRequests()
+        }
+    }
+
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        continuation?.resume(returning: authorization)
+        continuation = nil
+    }
+
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        continuation?.resume(throwing: error)
+        continuation = nil
+    }
+
+    func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        presenter.view.window ?? ASPresentationAnchor()
     }
 }

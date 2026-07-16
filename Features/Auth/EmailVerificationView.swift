@@ -100,10 +100,14 @@ struct EmailVerificationView: View {
                 .foregroundColor(.white)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("We sent you a 6-digit verification code.")
-                .font(.headline)
-                .foregroundColor(.white)
-                .fixedSize(horizontal: false, vertical: true)
+            (
+                Text("We sent you a 6-digit verification code to ")
+                    .foregroundColor(.white)
+                + Text(email)
+                    .foregroundColor(AppColor.brakeOrange)
+            )
+            .font(.headline)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
