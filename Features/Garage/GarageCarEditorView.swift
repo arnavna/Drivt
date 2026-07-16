@@ -509,9 +509,11 @@ private struct AddCarWizardView: View {
         }
         .frame(width: swatchSize + 10, height: swatchSize + 10)
         .animation(.easeInOut(duration: 0.12), value: color)
-        .sheet(isPresented: $showColorPicker) {
-            NativeColorPickerPanel(color: $customColorPickerColor)
-        }
+        .overlay(
+            ColorPickerPresenter(color: $customColorPickerColor, isPresented: $showColorPicker)
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+        )
     }
 
     private func modChip(_ modType: ModificationType) -> some View {
@@ -873,24 +875,37 @@ private struct AddCarWizardView: View {
     }
 }
 
-private struct NativeColorPickerPanel: UIViewControllerRepresentable {
+// Presents UIColorPickerViewController through UIKit's own present() so it
+// gets the correct modal backdrop — embedding it directly in a SwiftUI .sheet
+// causes the picker's background to bleed through the underlying screen.
+private struct ColorPickerPresenter: UIViewControllerRepresentable {
     @Binding var color: Color
+    @Binding var isPresented: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIViewController(context: Context) -> UIColorPickerViewController {
-        let picker = UIColorPickerViewController()
-        picker.selectedColor = UIColor(color)
-        picker.supportsAlpha = false
-        picker.delegate = context.coordinator
-        return picker
+    func makeUIViewController(context: Context) -> UIViewController {
+        UIViewController()
     }
 
-    func updateUIViewController(_ uiViewController: UIColorPickerViewController, context: Context) {}
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
+        if isPresented, uiViewController.presentedViewController == nil {
+            DispatchQueue.main.async {
+                guard uiViewController.view.window != nil else { return }
+                let picker = UIColorPickerViewController()
+                picker.selectedColor = UIColor(self.color)
+                picker.supportsAlpha = false
+                picker.delegate = context.coordinator
+                uiViewController.present(picker, animated: true)
+            }
+        } else if !isPresented, uiViewController.presentedViewController != nil {
+            uiViewController.dismiss(animated: true)
+        }
+    }
 
     class Coordinator: NSObject, UIColorPickerViewControllerDelegate {
-        let parent: NativeColorPickerPanel
-        init(_ parent: NativeColorPickerPanel) { self.parent = parent }
+        let parent: ColorPickerPresenter
+        init(_ parent: ColorPickerPresenter) { self.parent = parent }
 
         func colorPickerViewController(
             _ viewController: UIColorPickerViewController,
@@ -898,6 +913,10 @@ private struct NativeColorPickerPanel: UIViewControllerRepresentable {
             continuously: Bool
         ) {
             parent.color = Color(color)
+        }
+
+        func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
+            parent.isPresented = false
         }
     }
 }
