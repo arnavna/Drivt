@@ -1,5 +1,4 @@
 import SwiftUI
-import PhotosUI
 import NukeUI
 import Nuke
 
@@ -19,7 +18,7 @@ struct EditProfileView: View {
     @State private var usernameStatus: UsernameStatus = .unchanged
     @State private var usernameCheckTask: Task<Void, Never>?
 
-    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var showImagePicker = false
     @State private var selectedImageData: Data?
 
     @State private var isSaving = false
@@ -70,16 +69,19 @@ struct EditProfileView: View {
                 Spacer()
 
                 Button(action: save) {
-                    if isSaving {
-                        ProgressView().tint(AppColor.textMain)
-                    } else {
-                        Text("Save").fontWeight(.semibold)
+                    Group {
+                        if isSaving {
+                            ProgressView().tint(AppColor.textMain)
+                        } else {
+                            Text("Save").fontWeight(.semibold)
+                        }
                     }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(AppColor.brakeOrange)
+                    .foregroundColor(AppColor.textMain)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: 48)
-                .background(AppColor.brakeOrange)
-                .foregroundColor(AppColor.textMain)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .disabled(!canSave)
                 .opacity(canSave ? 1 : 0.5)
@@ -88,10 +90,8 @@ struct EditProfileView: View {
         }
         .navigationTitle("Edit Profile")
         .navigationBarTitleDisplayMode(.inline)
-        .onChange(of: selectedPhotoItem) { _, newItem in
-            Task {
-                selectedImageData = try? await newItem?.loadTransferable(type: Data.self)
-            }
+        .sheet(isPresented: $showImagePicker) {
+            ImagePickerWithCrop(imageData: $selectedImageData)
         }
         .alert(
             "Couldn't save profile",
@@ -107,7 +107,7 @@ struct EditProfileView: View {
     }
 
     private var avatarPicker: some View {
-        PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+        Button { showImagePicker = true } label: {
             ZStack {
                 Circle().fill(AppColor.surface)
 
@@ -242,6 +242,41 @@ struct EditProfileView: View {
             } catch {
                 errorMessage = error.localizedDescription
             }
+        }
+    }
+}
+
+private struct ImagePickerWithCrop: UIViewControllerRepresentable {
+    @Binding var imageData: Data?
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .photoLibrary
+        picker.allowsEditing = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let parent: ImagePickerWithCrop
+        init(_ parent: ImagePickerWithCrop) { self.parent = parent }
+
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+        ) {
+            let picked = info[.editedImage] as? UIImage
+                      ?? info[.originalImage] as? UIImage
+            parent.imageData = picked?.jpegData(compressionQuality: 0.9)
+            picker.dismiss(animated: true)
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            picker.dismiss(animated: true)
         }
     }
 }
