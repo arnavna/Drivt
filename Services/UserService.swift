@@ -95,13 +95,17 @@ final class UserService {
         if let displayName { changes["display_name"] = displayName }
         if let username { changes["username"] = username }
 
-        return try await supabase
-            .from("profiles")
-            .update(changes)
-            .eq("id", value: userID)
-            .single()
-            .execute()
-            .value
+        do {
+            return try await supabase
+                .from("profiles")
+                .update(changes)
+                .eq("id", value: userID)
+                .single()
+                .execute()
+                .value
+        } catch let error as PostgrestError where error.code == "23505" {
+            throw UserServiceError.usernameTaken
+        }
     }
 
     // MARK: - Location sharing
@@ -292,6 +296,20 @@ final class UserService {
         } catch let error as PostgrestError where error.code == "23505" {
             throw UserServiceError.usernameTaken
         }
+    }
+
+    // MARK: - OAuth metadata
+
+    /// Best-effort display name from the current session's OAuth metadata
+    /// (Google/Apple populate `full_name` or `name` on `user_metadata`) — used
+    /// to pre-fill Step 2 of onboarding so Google/Apple sign-ups don't have
+    /// to retype a name the provider already gave us. `nil` for email/password
+    /// signups, which never get this metadata.
+    func oauthDisplayName() async -> String? {
+        guard let metadata = try? await supabase.auth.session.user.userMetadata else { return nil }
+        let fullName = metadata["full_name"]?.stringValue ?? metadata["name"]?.stringValue
+        let trimmed = fullName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed?.isEmpty == false ? trimmed : nil
     }
 
     // MARK: - Referral

@@ -7,10 +7,15 @@ struct CreatePasswordView: View {
     let email: String
     @Binding var path: [AuthRoute]
 
+    @EnvironmentObject private var auth: AuthService
+
     @State private var password = ""
     @State private var confirmPassword = ""
     @State private var isPasswordVisible = false
     @State private var isConfirmPasswordVisible = false
+    @State private var isSubmitting = false
+    @State private var errorMessage: String?
+    @State private var showEmailInUseAlert = false
 
     @FocusState private var focusedField: Field?
 
@@ -48,6 +53,26 @@ struct CreatePasswordView: View {
                 }
             }
         }
+        .alert(
+            "Sign up failed",
+            isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
+        .alert(
+            "Email already registered",
+            isPresented: $showEmailInUseAlert
+        ) {
+            Button("Sign In") { path = [.signIn] }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This email is already registered. Would you like to sign in instead?")
+        }
     }
 
     private var header: some View {
@@ -66,64 +91,26 @@ struct CreatePasswordView: View {
     }
 
     private var passwordField: some View {
-        secureField(
-            placeholder: "Password",
-            text: $password,
-            isVisible: $isPasswordVisible,
-            contentType: .newPassword,
-            field: .password
-        )
-    }
-
-    private var confirmPasswordField: some View {
-        secureField(
-            placeholder: "Confirm Password",
-            text: $confirmPassword,
-            isVisible: $isConfirmPasswordVisible,
-            contentType: .password,
-            field: .confirmPassword
-        )
-    }
-
-    private func secureField(
-        placeholder: String,
-        text: Binding<String>,
-        isVisible: Binding<Bool>,
-        contentType: UITextContentType,
-        field: Field
-    ) -> some View {
-        let isFocused = focusedField == field
-
-        return VStack(spacing: 8) {
+        VStack(spacing: 8) {
             HStack {
-                if isVisible.wrappedValue {
-                    TextField(
-                        "",
-                        text: text,
-                        prompt: Text(placeholder).foregroundColor(.white.opacity(0.35))
-                    )
-                    .textContentType(contentType)
-                    .autocapitalization(.none)
-                    .autocorrectionDisabled()
-                    .focused($focusedField, equals: field)
-                    .foregroundColor(.white)
+                if isPasswordVisible {
+                    TextField("Password", text: $password)
+                        .textContentType(.newPassword)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .focused($focusedField, equals: .password)
+                        .foregroundColor(.white)
                 } else {
-                    SecureField(
-                        "",
-                        text: text,
-                        prompt: Text(placeholder).foregroundColor(.white.opacity(0.35))
-                    )
-                    .textContentType(contentType)
-                    .autocapitalization(.none)
-                    .autocorrectionDisabled()
-                    .focused($focusedField, equals: field)
-                    .foregroundColor(.white)
+                    SecureField("Password", text: $password)
+                        .textContentType(.newPassword)
+                        .focused($focusedField, equals: .password)
+                        .foregroundColor(.white)
                 }
 
                 Button {
-                    isVisible.wrappedValue.toggle()
+                    isPasswordVisible.toggle()
                 } label: {
-                    Image(systemName: isVisible.wrappedValue ? "eye.slash" : "eye")
+                    Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
                         .foregroundColor(.white.opacity(0.5))
                 }
             }
@@ -131,27 +118,76 @@ struct CreatePasswordView: View {
             .background(Color.clear)
 
             Rectangle()
-                .fill(isFocused ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .fill(focusedField == .password ? AppColor.brakeOrange : Color.white.opacity(0.25))
                 .frame(height: 1.5)
                 .shadow(
-                    color: isFocused ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    color: focusedField == .password ? AppColor.brakeOrange.opacity(0.6) : .clear,
                     radius: 6
                 )
         }
-        .animation(.easeInOut(duration: 0.2), value: isFocused)
+        .animation(.easeInOut(duration: 0.2), value: focusedField)
+    }
+
+    private var confirmPasswordField: some View {
+        VStack(spacing: 8) {
+            HStack {
+                if isConfirmPasswordVisible {
+                    TextField("Confirm Password", text: $confirmPassword)
+                        .textContentType(.newPassword)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .focused($focusedField, equals: .confirmPassword)
+                        .foregroundColor(.white)
+                } else {
+                    SecureField("Confirm Password", text: $confirmPassword)
+                        .textContentType(.newPassword)
+                        .focused($focusedField, equals: .confirmPassword)
+                        .foregroundColor(.white)
+                }
+
+                Button {
+                    isConfirmPasswordVisible.toggle()
+                } label: {
+                    Image(systemName: isConfirmPasswordVisible ? "eye.slash" : "eye")
+                        .foregroundColor(.white.opacity(0.5))
+                }
+            }
+            .padding(.vertical, 10)
+            .background(Color.clear)
+
+            Rectangle()
+                .fill(focusedField == .confirmPassword ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .frame(height: 1.5)
+                .shadow(
+                    color: focusedField == .confirmPassword ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    radius: 6
+                )
+        }
+        .animation(.easeInOut(duration: 0.2), value: focusedField)
     }
 
     private var continueButton: some View {
         Button(action: continueTapped) {
-            Text("Continue")
-                .font(.body.weight(.bold))
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .frame(height: 52)
-                .background(AppColor.brakeOrange.opacity(canContinue ? 1 : 0.4))
-                .clipShape(RoundedRectangle(cornerRadius: 14))
+            if isSubmitting {
+                ProgressView()
+                    .tint(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(AppColor.brakeOrange.opacity(canContinue ? 1 : 0.4))
+                    .cornerRadius(14)
+                    .contentShape(RoundedRectangle(cornerRadius: 14))
+            } else {
+                Text("Continue")
+                    .font(.body.weight(.bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(AppColor.brakeOrange.opacity(canContinue ? 1 : 0.4))
+                    .cornerRadius(14)
+                    .contentShape(RoundedRectangle(cornerRadius: 14))
+            }
         }
-        .disabled(!canContinue)
+        .disabled(!canContinue || isSubmitting)
     }
 
     private var canContinue: Bool {
@@ -159,13 +195,30 @@ struct CreatePasswordView: View {
     }
 
     private func continueTapped() {
-        path.append(.verifyEmail(email))
+        Task {
+            isSubmitting = true
+            defer { isSubmitting = false }
+            do {
+                let outcome = try await auth.signUp(email: email, password: password)
+                switch outcome {
+                case .confirmationRequired:
+                    path.append(.verifyEmail(email))
+                case .signedIn:
+                    break // RootView routes away once `session` publishes.
+                case .emailInUse:
+                    showEmailInUseAlert = true
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 }
 
 #Preview {
     NavigationStack {
         CreatePasswordView(email: "test@example.com", path: .constant([]))
+            .environmentObject(AuthService())
     }
     .preferredColorScheme(.dark)
 }

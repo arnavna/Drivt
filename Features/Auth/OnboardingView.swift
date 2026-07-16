@@ -4,20 +4,38 @@ import NukeUI
 import Nuke
 
 /// First-run screen for a signed-in user whose `profiles.username` is still
-/// null. Collects a unique username and an optional avatar, then hands the
-/// updated `Profile` back so RootView can route into the main tabs.
+/// null. Two-step flow: profile picture (with circular crop), then display
+/// name + handle. Hands the updated `Profile` back so RootView can route
+/// into the main tabs.
 struct OnboardingView: View {
     let profile: Profile
     let onComplete: (Profile) -> Void
 
     private let userService = UserService()
 
+    private enum Step {
+        case photo, details
+    }
+
+    @State private var step: Step = .photo
+
+    // MARK: Step 1 — photo
+
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var isLoadingPhoto = false
+    @State private var rawImageForCropping: UIImage?
+    @State private var croppedAvatarImage: UIImage?
+    @State private var showCropper = false
+
+    // MARK: Step 2 — details
+
+    @State private var displayName = ""
     @State private var username = ""
     @State private var usernameStatus: UsernameStatus = .idle
     @State private var usernameCheckTask: Task<Void, Never>?
 
-    @State private var selectedPhotoItem: PhotosPickerItem?
-    @State private var selectedImageData: Data?
+    @FocusState private var displayNameFocused: Bool
+    @FocusState private var handleFocused: Bool
 
     @State private var isSaving = false
     @State private var errorMessage: String?
@@ -27,57 +45,48 @@ struct OnboardingView: View {
     }
 
     var body: some View {
-        VStack(spacing: 24) {
-            VStack(spacing: 8) {
-                Text("Set up your profile")
-                    .font(.system(size: 28, weight: .semibold, design: .rounded))
-                    .foregroundColor(AppColor.textMain)
+        ZStack {
+            Color.black.ignoresSafeArea()
 
-                Text("Pick a username and an avatar so your crew can find you.")
-                    .font(.subheadline)
-                    .foregroundColor(AppColor.textMuted)
+            switch step {
+            case .photo:
+                photoStep
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .leading).combined(with: .opacity),
+                        removal: .move(edge: .leading).combined(with: .opacity)
+                    ))
+            case .details:
+                detailsStep
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .trailing).combined(with: .opacity),
+                        removal: .move(edge: .trailing).combined(with: .opacity)
+                    ))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            avatarPicker
-
-            VStack(alignment: .leading, spacing: 6) {
-                AuthTextField(
-                    placeholder: "Username",
-                    text: $username,
-                    keyboardType: .asciiCapable,
-                    textContentType: .username
-                )
-                .onChange(of: username) { _, newValue in
-                    scheduleUsernameCheck(newValue)
-                }
-
-                statusLabel
-            }
-
-            Button(action: save) {
-                if isSaving {
-                    ProgressView().tint(AppColor.textMain)
-                } else {
-                    Text("Continue")
-                        .fontWeight(.semibold)
-                }
-            }
-            .frame(height: 48)
-            .background(AppColor.brakeOrange)
-            .foregroundColor(AppColor.textMain)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .disabled(!canSave)
-            .opacity(canSave ? 1 : 0.5)
-
-            Spacer()
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 48)
-        .background(AppColor.background.ignoresSafeArea())
+        .task {
+            guard displayName.isEmpty else { return }
+            if let oauthName = await userService.oauthDisplayName() {
+                displayName = oauthName
+            }
+        }
         .onChange(of: selectedPhotoItem) { _, newItem in
-            Task {
-                selectedImageData = try? await newItem?.loadTransferable(type: Data.self)
+            loadPickedPhoto(newItem)
+        }
+        .fullScreenCover(isPresented: $showCropper) {
+            if let rawImageForCropping {
+                CircularCropperView(
+                    image: rawImageForCropping,
+                    onCancel: {
+                        showCropper = false
+                        self.rawImageForCropping = nil
+                        selectedPhotoItem = nil
+                    },
+                    onConfirm: { cropped in
+                        croppedAvatarImage = cropped
+                        showCropper = false
+                        self.rawImageForCropping = nil
+                    }
+                )
             }
         }
         .alert(
@@ -93,69 +102,286 @@ struct OnboardingView: View {
         }
     }
 
-    private var avatarPicker: some View {
+    // MARK: - Step 1: Profile Picture
+
+    private var photoStep: some View {
+        VStack(spacing: 32) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Set your profile picture.")
+                    .font(.system(size: 32, weight: .black, design: .rounded))
+                    .foregroundColor(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text("Choose a photo from your camera roll.")
+                    .font(.title3.weight(.medium))
+                    .foregroundColor(.white.opacity(0.6))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Spacer()
+
+            photoCircle
+
+            Spacer()
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    step = .details
+                }
+            } label: {
+                Text("Continue")
+                    .font(.body.weight(.bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(AppColor.brakeOrange)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+            .disabled(croppedAvatarImage == nil)
+            .opacity(croppedAvatarImage == nil ? 0.5 : 1)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 48)
+        .padding(.bottom, 24)
+    }
+
+    private var photoCircle: some View {
         PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
             ZStack {
-                Circle().fill(AppColor.surface)
+                Circle()
+                    .fill(Color.white.opacity(0.06))
 
-                if let selectedImageData, let uiImage = UIImage(data: selectedImageData) {
-                    Image(uiImage: uiImage).resizable().scaledToFill()
+                if isLoadingPhoto {
+                    ProgressView()
+                        .tint(.white)
+                } else if let croppedAvatarImage {
+                    Image(uiImage: croppedAvatarImage)
+                        .resizable()
+                        .scaledToFill()
                 } else if let avatarURLString = profile.avatarURL,
-                          let url = URL(string: avatarURLString)?.supabaseThumbnail(width: 96, height: 96) {
+                          let url = URL(string: avatarURLString)?.supabaseThumbnail(width: 180, height: 180) {
                     LazyImage(url: url) { state in
                         if let image = state.image {
                             image.resizable().scaledToFill()
                         } else {
-                            ProgressView().tint(AppColor.textFaint)
+                            ProgressView().tint(.white.opacity(0.5))
                         }
                     }
-                    .processors([ImageProcessors.Resize(size: CGSize(width: 96, height: 96))])
+                    .processors([ImageProcessors.Resize(size: CGSize(width: 180, height: 180))])
                     .animation(.easeInOut(duration: 0.25))
                 } else {
-                    VStack(spacing: 6) {
-                        Image(systemName: "camera")
-                            .font(.system(size: 20))
-                            .foregroundColor(AppColor.textFaint)
+                    VStack(spacing: 10) {
+                        Image(systemName: "camera.fill")
+                            .font(.system(size: 28))
+                            .foregroundColor(.white.opacity(0.35))
                         Text("Add photo")
-                            .font(.caption2)
-                            .foregroundColor(AppColor.textFaint)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundColor(.white.opacity(0.35))
                     }
                 }
             }
-            .frame(width: 96, height: 96)
+            .frame(width: 180, height: 180)
             .clipShape(Circle())
-            .overlay(Circle().stroke(AppColor.border, lineWidth: 1))
+            .overlay(
+                Circle().stroke(Color.white.opacity(0.15), lineWidth: 1.5)
+            )
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity)
+        .disabled(isLoadingPhoto)
+    }
+
+    private func loadPickedPhoto(_ item: PhotosPickerItem?) {
+        guard let item else { return }
+        isLoadingPhoto = true
+        Task {
+            defer { isLoadingPhoto = false }
+            guard
+                let data = try? await item.loadTransferable(type: Data.self),
+                let uiImage = UIImage(data: data)
+            else { return }
+            rawImageForCropping = uiImage
+            showCropper = true
+        }
+    }
+
+    // MARK: - Step 2: Details
+
+    private var detailsStep: some View {
+        VStack(spacing: 32) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Let's set up your profile.")
+                    .font(.system(size: 32, weight: .black, design: .rounded))
+                    .foregroundColor(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Text("Enter your display name and a unique handle.")
+                    .font(.title3.weight(.medium))
+                    .foregroundColor(.white.opacity(0.6))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(spacing: 24) {
+                displayNameField
+                handleField
+            }
+
+            saveButton
+
+            Spacer()
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 48)
+        .padding(.bottom, 24)
+    }
+
+    private var displayNameField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("DISPLAY NAME")
+                .font(.caption.weight(.bold))
+                .foregroundColor(.white.opacity(0.4))
+                .tracking(0.5)
+
+            VStack(spacing: 8) {
+                TextField(
+                    "",
+                    text: $displayName,
+                    prompt: Text("Your name").foregroundColor(.white.opacity(0.35))
+                )
+                .textContentType(.name)
+                .autocorrectionDisabled()
+                .focused($displayNameFocused)
+                .foregroundColor(.white)
+                .padding(.vertical, 10)
+
+                Rectangle()
+                    .fill(displayNameFocused ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                    .frame(height: 1.5)
+                    .shadow(
+                        color: displayNameFocused ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                        radius: 6
+                    )
+            }
+            .animation(.easeInOut(duration: 0.2), value: displayNameFocused)
+        }
+    }
+
+    private var handleField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("HANDLE")
+                .font(.caption.weight(.bold))
+                .foregroundColor(.white.opacity(0.4))
+                .tracking(0.5)
+
+            VStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    Text("@")
+                        .font(.body.weight(.semibold))
+                        .foregroundColor(.white.opacity(0.35))
+
+                    TextField(
+                        "",
+                        text: $username,
+                        prompt: Text("handle").foregroundColor(.white.opacity(0.35))
+                    )
+                    .keyboardType(.asciiCapable)
+                    .textContentType(.username)
+                    .autocapitalization(.none)
+                    .autocorrectionDisabled()
+                    .focused($handleFocused)
+                    .foregroundColor(.white)
+                    .onChange(of: username) { _, newValue in
+                        scheduleUsernameCheck(newValue)
+                    }
+
+                    handleStatusIcon
+                }
+                .padding(.vertical, 10)
+
+                Rectangle()
+                    .fill(handleBorderColor)
+                    .frame(height: 1.5)
+                    .shadow(color: handleBorderColor.opacity(0.6), radius: handleFocused ? 6 : 0)
+            }
+            .animation(.easeInOut(duration: 0.2), value: handleFocused)
+            .animation(.easeInOut(duration: 0.2), value: usernameStatus)
+
+            handleHelperText
+        }
     }
 
     @ViewBuilder
-    private var statusLabel: some View {
+    private var handleStatusIcon: some View {
+        switch usernameStatus {
+        case .idle, .invalid:
+            EmptyView()
+        case .checking:
+            ProgressView()
+                .scaleEffect(0.75)
+        case .available:
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundColor(AppColor.successGreen)
+        case .taken:
+            Image(systemName: "xmark.circle.fill")
+                .foregroundColor(.red)
+        }
+    }
+
+    @ViewBuilder
+    private var handleHelperText: some View {
         switch usernameStatus {
         case .idle:
             EmptyView()
         case .checking:
-            Text("Checking availability…")
-                .font(.caption)
-                .foregroundColor(AppColor.textFaint)
+            EmptyView()
         case .available:
-            Text("Available")
-                .font(.caption)
+            Text("This handle is available.")
+                .font(.caption.weight(.medium))
                 .foregroundColor(AppColor.successGreen)
         case .taken:
-            Text("Already taken")
-                .font(.caption)
-                .foregroundColor(AppColor.brakeOrange)
+            Text("This handle is already taken.")
+                .font(.caption.weight(.medium))
+                .foregroundColor(.red)
         case .invalid:
             Text("3–20 characters: lowercase letters, numbers, underscore")
                 .font(.caption)
-                .foregroundColor(AppColor.textFaint)
+                .foregroundColor(.white.opacity(0.4))
         }
     }
 
+    private var handleBorderColor: Color {
+        switch usernameStatus {
+        case .available: return AppColor.successGreen
+        case .taken: return .red
+        default: return handleFocused ? AppColor.brakeOrange : Color.white.opacity(0.25)
+        }
+    }
+
+    private var saveButton: some View {
+        Button(action: save) {
+            SwiftUI.Group {
+                if isSaving {
+                    ProgressView().tint(.white)
+                } else {
+                    Text("Continue")
+                        .font(.body.weight(.bold))
+                }
+            }
+            .foregroundColor(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
+            .background(AppColor.brakeOrange)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .disabled(!canSave)
+        .opacity(canSave ? 1 : 0.5)
+    }
+
     private var canSave: Bool {
-        usernameStatus == .available && !isSaving
+        !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && usernameStatus == .available
+            && !isSaving
     }
 
     private func scheduleUsernameCheck(_ rawValue: String) {
@@ -196,14 +422,125 @@ struct OnboardingView: View {
         Task {
             defer { isSaving = false }
             do {
-                if let selectedImageData {
-                    _ = try await userService.uploadAvatar(selectedImageData)
+                if let croppedAvatarImage, let data = croppedAvatarImage.jpegData(compressionQuality: 0.9) {
+                    _ = try await userService.uploadAvatar(data)
                 }
-                let updated = try await userService.updateUsername(normalize(username))
+                let updated = try await userService.updateProfile(
+                    displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines),
+                    username: normalize(username)
+                )
                 onComplete(updated)
             } catch {
                 errorMessage = error.localizedDescription
             }
+        }
+    }
+}
+
+/// A minimal, self-contained circular "move and scale" cropper — no
+/// TOCropViewController/Mantis dependency is in `Package.resolved`, so this
+/// bridges the same UX with plain SwiftUI gestures. Renders the exact
+/// on-screen composition (image + user pan/zoom) via `ImageRenderer` rather
+/// than computing a crop rect, so preview and output can never drift apart.
+private struct CircularCropperView: View {
+    let image: UIImage
+    let onCancel: () -> Void
+    let onConfirm: (UIImage) -> Void
+
+    @State private var scale: CGFloat = 1
+    @State private var lastScale: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var lastOffset: CGSize = .zero
+    @State private var isRendering = false
+
+    private let cropDiameter: CGFloat = 300
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button("Cancel", action: onCancel)
+                    .foregroundColor(.white.opacity(0.8))
+
+                Spacer()
+
+                Text("Move and Scale")
+                    .font(.headline)
+                    .foregroundColor(.white)
+
+                Spacer()
+
+                Button {
+                    confirm()
+                } label: {
+                    if isRendering {
+                        ProgressView().tint(.white)
+                    } else {
+                        Text("Choose").fontWeight(.semibold)
+                    }
+                }
+                .foregroundColor(AppColor.brakeOrange)
+                .disabled(isRendering)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, 12)
+
+            Spacer()
+
+            cropSurface
+                .clipShape(Circle())
+                .overlay(Circle().stroke(Color.white.opacity(0.6), lineWidth: 1))
+                .contentShape(Rectangle())
+                .simultaneousGesture(dragGesture)
+                .simultaneousGesture(magnificationGesture)
+
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.ignoresSafeArea())
+    }
+
+    private var cropSurface: some View {
+        Image(uiImage: image)
+            .resizable()
+            .scaledToFill()
+            .frame(width: cropDiameter, height: cropDiameter)
+            .scaleEffect(scale)
+            .offset(offset)
+            .clipped()
+    }
+
+    private var dragGesture: some Gesture {
+        DragGesture()
+            .onChanged { value in
+                offset = CGSize(
+                    width: lastOffset.width + value.translation.width,
+                    height: lastOffset.height + value.translation.height
+                )
+            }
+            .onEnded { _ in lastOffset = offset }
+    }
+
+    private var magnificationGesture: some Gesture {
+        MagnificationGesture()
+            .onChanged { value in
+                scale = max(1, lastScale * value)
+            }
+            .onEnded { _ in lastScale = scale }
+    }
+
+    private func confirm() {
+        isRendering = true
+        // 2x is comfortably above UserService.uploadAvatar's 200x200 upload
+        // target — that call downscales/recompresses again before anything
+        // reaches Storage, so rendering any higher here would just burn
+        // local CPU/memory without improving the final upload.
+        let renderer = ImageRenderer(content: cropSurface.frame(width: cropDiameter, height: cropDiameter))
+        renderer.scale = 2
+        if let cropped = renderer.uiImage {
+            onConfirm(cropped)
+        } else {
+            onCancel()
         }
     }
 }
