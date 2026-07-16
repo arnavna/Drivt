@@ -1,5 +1,6 @@
 import SwiftUI
 import Auth
+import AuthenticationServices
 import GoogleSignIn
 import GoogleSignInSwift
 
@@ -14,6 +15,7 @@ struct SignUpView: View {
     @State private var email = ""
     @State private var isEmailFocused = false
     @State private var isCheckingEmail = false
+    @State private var isSigningInWithApple = false
     @State private var isSigningInWithGoogle = false
     @State private var showEmailInUseAlert = false
     @State private var errorMessage: String?
@@ -146,20 +148,29 @@ struct SignUpView: View {
                 Rectangle().fill(Color.white.opacity(0.15)).frame(height: 1)
             }
 
-            Button {
-                signUpWithApple()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "apple.logo")
-                        .font(.body.weight(.semibold))
-                    Text("Sign Up with Apple")
-                        .font(.body.weight(.bold))
+            if isSigningInWithApple {
+                ProgressView()
+                    .tint(.black)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            } else {
+                Button {
+                    signUpWithApple()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "apple.logo")
+                            .font(.body.weight(.semibold))
+                        Text("Sign Up with Apple")
+                            .font(.body.weight(.bold))
+                    }
+                    .foregroundColor(.black)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
                 }
-                .foregroundColor(.black)
-                .frame(maxWidth: .infinity)
-                .frame(height: 52)
-                .background(Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
             }
 
             if isSigningInWithGoogle {
@@ -222,7 +233,19 @@ struct SignUpView: View {
     }
 
     private func signUpWithApple() {
-        // TODO: wire up Sign in with Apple.
+        Task {
+            isSigningInWithApple = true
+            defer { isSigningInWithApple = false }
+            do {
+                try await auth.signInWithApple()
+                await ReferralService.consumePendingReferrer()
+                // On success, RootView swaps to onboarding/tabs via the published session.
+            } catch let error as ASAuthorizationError where error.code == .canceled {
+                // User dismissed the Apple sheet — not an error worth surfacing.
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     private func signUpWithGoogle() {
