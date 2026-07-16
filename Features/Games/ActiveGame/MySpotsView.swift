@@ -10,9 +10,15 @@ import Nuke
 /// inline expansion or a bottom sheet doesn't comfortably have.
 struct MySpotsView: View {
     @StateObject private var viewModel: MySpotsViewModel
+    /// "Your Spots" for a Standard-mode game, "Game Spots" for Challenge
+    /// — Challenge mode's whole point is that a car isn't only *yours*
+    /// once claimed, it's off-limits to everyone, so the title shouldn't
+    /// imply personal ownership the way "Your Spots" does.
+    private let title: String
 
-    init(gameID: UUID) {
+    init(gameID: UUID, repeatPolicy: GameRepeatPolicy) {
         _viewModel = StateObject(wrappedValue: MySpotsViewModel(gameID: gameID))
+        title = repeatPolicy == .global ? "Game Spots" : "Your Spots"
     }
 
     var body: some View {
@@ -27,7 +33,7 @@ struct MySpotsView: View {
                 content
             }
         }
-        .navigationTitle("Your Spots")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
         .refreshable { await viewModel.load() }
@@ -178,6 +184,6 @@ struct MySpotsView: View {
 
 #Preview {
     NavigationStack {
-        MySpotsView(gameID: UUID())
+        MySpotsView(gameID: UUID(), repeatPolicy: .perUser)
     }
 }
