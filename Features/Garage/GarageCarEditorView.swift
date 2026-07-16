@@ -75,8 +75,10 @@ private struct AddCarWizardView: View {
 
     // Step 5
     @State private var color = ""
-    @State private var customColor = ""
+    @State private var customColorPickerColor: Color = .white
     @State private var selectedMods: Set<ModificationType> = []
+
+    private let swatchSize: CGFloat = 50
 
     // Step 6
     @State private var nickname = ""
@@ -109,7 +111,15 @@ private struct AddCarWizardView: View {
         _make = State(initialValue: editingCar?.make ?? "")
         _model = State(initialValue: editingCar?.model ?? "")
         _yearText = State(initialValue: editingCar.flatMap { $0.year.map(String.init) } ?? "")
-        _color = State(initialValue: editingCar?.color ?? "")
+        // Hex colors from a previous custom pick are restored into the picker;
+        // standard named colors restore normally.
+        let carColor = editingCar?.color ?? ""
+        if carColor.hasPrefix("#"), let hexColor = Color(hexString: carColor) {
+            _color = State(initialValue: "Other")
+            _customColorPickerColor = State(initialValue: hexColor)
+        } else {
+            _color = State(initialValue: carColor)
+        }
         _nickname = State(initialValue: editingCar?.nickname ?? "")
         _notes = State(initialValue: editingCar?.notes ?? "")
     }
@@ -133,7 +143,8 @@ private struct AddCarWizardView: View {
     }
 
     private var effectiveColor: String {
-        color == "Other" ? customColor.trimmingCharacters(in: .whitespaces) : color
+        guard color == "Other" else { return color }
+        return customColorPickerColor.toHexString() ?? "#FFFFFF"
     }
 
     private var modelOptions: [String] {
@@ -378,18 +389,13 @@ private struct AddCarWizardView: View {
             stepHeader("Customize", subtitle: "Color and mods — both optional")
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("Color")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(GAC.textMuted)
+                colorSectionHeader
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 8)], spacing: 8) {
-                    ForEach(CarCatalog.colors + ["Other"], id: \.self) { option in
-                        colorChip(option)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 54), spacing: 6)], spacing: 12) {
+                    ForEach(CarCatalog.colors, id: \.self) { colorName in
+                        colorSwatch(colorName)
                     }
-                }
-
-                if color == "Other" {
-                    inputField("Enter color", text: $customColor)
+                    otherSwatch
                 }
             }
 
@@ -410,24 +416,100 @@ private struct AddCarWizardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func colorChip(_ option: String) -> some View {
-        let isSelected = color == option
-        return Button {
-            color = color == option ? "" : option
-        } label: {
-            Text(option)
-                .font(.system(size: 13, weight: .medium))
-                .lineLimit(1)
-                .foregroundColor(isSelected ? GAC.bg : GAC.textMain)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .frame(maxWidth: .infinity)
-                .background(isSelected ? GAC.textMain : GAC.surface)
-                .cornerRadius(8)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSelected ? Color.clear : GAC.border, lineWidth: 1))
+    // "Color: ColorName" section header — name is inline and styled in the swatch color.
+    private var colorSectionHeader: some View {
+        HStack(spacing: 0) {
+            Text("Color")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(GAC.textMuted)
+            if !color.isEmpty {
+                Text(": ")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(GAC.textMuted)
+                colorNameLabel
+            }
         }
-        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var colorNameLabel: some View {
+        let content = colorLabelContent
+        Text(content.0)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundColor(content.1)
+            .shadow(color: content.1.needsContrastShadow ? .black.opacity(0.65) : .clear, radius: 2, x: 0, y: 1)
+    }
+
+    private var colorLabelContent: (String, Color) {
+        if color == "Other" {
+            let hex = customColorPickerColor.toHexString() ?? "#FFFFFF"
+            return (Color.colorFamilyName(hex: hex), customColorPickerColor)
+        }
+        if let entry = CarCatalog.colorSwatchMap.first(where: { $0.name == color }) {
+            return (color, entry.color)
+        }
+        return (color, GAC.textMain)
+    }
+
+    private func colorSwatch(_ colorName: String) -> some View {
+        let isSelected = color == colorName
+        let swatchColor = CarCatalog.colorSwatchMap.first { $0.name == colorName }?.color ?? .gray
+        return ZStack {
+            Circle()
+                .strokeBorder(GAC.textMain, lineWidth: 2.5)
+                .frame(width: swatchSize + 10, height: swatchSize + 10)
+                .opacity(isSelected ? 1 : 0)
+            Circle()
+                .fill(swatchColor)
+                .frame(width: swatchSize, height: swatchSize)
+                .overlay(Circle().strokeBorder(GAC.border.opacity(0.4), lineWidth: 0.5))
+        }
+        .frame(width: swatchSize + 10, height: swatchSize + 10)
+        .onTapGesture {
+            withAnimation(.easeInOut(duration: 0.12)) {
+                color = isSelected ? "" : colorName
+            }
+        }
         .animation(.easeInOut(duration: 0.12), value: color)
+    }
+
+    private var otherSwatch: some View {
+        let isSelected = color == "Other"
+        return ZStack {
+            Circle()
+                .strokeBorder(GAC.textMain, lineWidth: 2.5)
+                .frame(width: swatchSize + 10, height: swatchSize + 10)
+                .opacity(isSelected ? 1 : 0)
+            ZStack {
+                if isSelected {
+                    Circle().fill(customColorPickerColor)
+                } else {
+                    Circle().fill(
+                        AngularGradient(
+                            colors: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .pink, .red],
+                            center: .center
+                        )
+                    )
+                }
+                Image(systemName: "paintpalette.fill")
+                    .font(.system(size: 18))
+                    .foregroundColor(.white)
+                    .shadow(color: .black.opacity(0.45), radius: 2)
+                // Invisible ColorPicker — covers the full circle tap area
+                ColorPicker("", selection: $customColorPickerColor, supportsOpacity: false)
+                    .labelsHidden()
+                    .opacity(0.015)
+                    .frame(width: swatchSize, height: swatchSize)
+            }
+            .frame(width: swatchSize, height: swatchSize)
+            .clipShape(Circle())
+            .overlay(Circle().strokeBorder(GAC.border.opacity(0.4), lineWidth: 0.5))
+        }
+        .frame(width: swatchSize + 10, height: swatchSize + 10)
+        .animation(.easeInOut(duration: 0.12), value: color)
+        .onChange(of: customColorPickerColor) { _, _ in
+            withAnimation(.easeInOut(duration: 0.12)) { color = "Other" }
+        }
     }
 
     private func modChip(_ modType: ModificationType) -> some View {
@@ -514,7 +596,16 @@ private struct AddCarWizardView: View {
                 }
                 if !effectiveColor.isEmpty {
                     Divider().background(GAC.border)
-                    summaryRow("Color", value: effectiveColor)
+                    HStack {
+                        Text("Color")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(GAC.textMuted)
+                            .frame(width: 80, alignment: .leading)
+                        CarColorValueView(colorValue: effectiveColor)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
                 }
                 let trimmedNickname = nickname.trimmingCharacters(in: .whitespaces)
                 if !trimmedNickname.isEmpty {
