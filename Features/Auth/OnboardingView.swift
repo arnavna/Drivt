@@ -26,6 +26,12 @@ struct OnboardingView: View {
     @State private var rawImageForCropping: UIImage?
     @State private var croppedAvatarImage: UIImage?
     @State private var showCropper = false
+    /// Regenerated once per photo pick (in `loadPickedPhoto`) so the
+    /// `.id(...)` below tears down and rebuilds `CircularCropperView` from
+    /// scratch each time. Without this, SwiftUI reuses the cached modal
+    /// instance on the 2nd+ crop, and its safe-area layout evaluates against
+    /// a stale (0-inset) pass — pushing the top bar back under the notch.
+    @State private var cropperID = UUID()
 
     // MARK: Step 2 — details
 
@@ -87,6 +93,7 @@ struct OnboardingView: View {
                         self.rawImageForCropping = nil
                     }
                 )
+                .id(cropperID)
             }
         }
         .alert(
@@ -105,7 +112,7 @@ struct OnboardingView: View {
     // MARK: - Step 1: Profile Picture
 
     private var photoStep: some View {
-        VStack(spacing: 32) {
+        VStack(spacing: 40) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Set your profile picture.")
                     .font(.system(size: 32, weight: .black, design: .rounded))
@@ -118,8 +125,6 @@ struct OnboardingView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            Spacer()
 
             photoCircle
 
@@ -154,34 +159,35 @@ struct OnboardingView: View {
 
                 if isLoadingPhoto {
                     ProgressView()
+                        .scaleEffect(1.4)
                         .tint(.white)
                 } else if let croppedAvatarImage {
                     Image(uiImage: croppedAvatarImage)
                         .resizable()
                         .scaledToFill()
                 } else if let avatarURLString = profile.avatarURL,
-                          let url = URL(string: avatarURLString)?.supabaseThumbnail(width: 180, height: 180) {
+                          let url = URL(string: avatarURLString)?.supabaseThumbnail(width: 240, height: 240) {
                     LazyImage(url: url) { state in
                         if let image = state.image {
                             image.resizable().scaledToFill()
                         } else {
-                            ProgressView().tint(.white.opacity(0.5))
+                            ProgressView().scaleEffect(1.4).tint(.white.opacity(0.5))
                         }
                     }
-                    .processors([ImageProcessors.Resize(size: CGSize(width: 180, height: 180))])
+                    .processors([ImageProcessors.Resize(size: CGSize(width: 240, height: 240))])
                     .animation(.easeInOut(duration: 0.25))
                 } else {
-                    VStack(spacing: 10) {
+                    VStack(spacing: 14) {
                         Image(systemName: "camera.fill")
-                            .font(.system(size: 28))
+                            .font(.system(size: 36))
                             .foregroundColor(.white.opacity(0.35))
                         Text("Add photo")
-                            .font(.subheadline.weight(.medium))
+                            .font(.body.weight(.medium))
                             .foregroundColor(.white.opacity(0.35))
                     }
                 }
             }
-            .frame(width: 180, height: 180)
+            .frame(width: 240, height: 240)
             .clipShape(Circle())
             .overlay(
                 Circle().stroke(Color.white.opacity(0.15), lineWidth: 1.5)
@@ -201,6 +207,7 @@ struct OnboardingView: View {
                 let uiImage = UIImage(data: data)
             else { return }
             rawImageForCropping = uiImage
+            cropperID = UUID()
             showCropper = true
         }
     }
@@ -453,51 +460,99 @@ private struct CircularCropperView: View {
     @State private var lastOffset: CGSize = .zero
     @State private var isRendering = false
 
-    private let cropDiameter: CGFloat = 300
+    private let cropDiameter: CGFloat = 280
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button("Cancel", action: onCancel)
-                    .foregroundColor(.white.opacity(0.8))
+        // Safe-area handling is done manually off the *window's* inset, NOT
+        // SwiftUI's. `fullScreenCover` reuses its hosting/presentation layer
+        // on re-present, and on the 2nd+ show the content's first layout pass
+        // runs before the modal's safe-area insets propagate — so SwiftUI
+        // reports a top inset of 0 and the bar snaps under the notch (first
+        // present happens to be correct, every one after is not). `.id()`,
+        // `GeometryReader`, and native `.padding` all read that same confused
+        // SwiftUI inset. The UIWindow's `safeAreaInsets.top` is a physical
+        // device property that's always correct, so we read that and ignore
+        // the SwiftUI safe area entirely — deterministic on every present.
+        ZStack {
+            Color.black.ignoresSafeArea()
 
-                Spacer()
-
-                Text("Move and Scale")
-                    .font(.headline)
-                    .foregroundColor(.white)
-
-                Spacer()
-
-                Button {
-                    confirm()
-                } label: {
-                    if isRendering {
-                        ProgressView().tint(.white)
-                    } else {
-                        Text("Choose").fontWeight(.semibold)
-                    }
+            VStack(spacing: 0) {
+                VStack(spacing: 20) {
+                    topBar
+                    instructions
                 }
-                .foregroundColor(AppColor.brakeOrange)
-                .disabled(isRendering)
+                .padding(.top, windowTopInset + 12)
+                .padding(.horizontal, 20)
+
+                Spacer(minLength: 0)
+
+                cropSurface
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(Color.white.opacity(0.6), lineWidth: 1))
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(dragGesture)
+                    .simultaneousGesture(magnificationGesture)
+
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 20)
-            .padding(.bottom, 12)
-
-            Spacer()
-
-            cropSurface
-                .clipShape(Circle())
-                .overlay(Circle().stroke(Color.white.opacity(0.6), lineWidth: 1))
-                .contentShape(Rectangle())
-                .simultaneousGesture(dragGesture)
-                .simultaneousGesture(magnificationGesture)
-
-            Spacer()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.ignoresSafeArea())
+        .ignoresSafeArea()
+    }
+
+    /// The physical top safe-area inset read straight off the key window —
+    /// see `body` for why SwiftUI's own inset can't be trusted inside a
+    /// re-presented `fullScreenCover`. Falls back to any window's inset, then
+    /// 0, so it degrades gracefully rather than crashing on odd scene states.
+    private var windowTopInset: CGFloat {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let windows = scenes.flatMap(\.windows)
+        let window = windows.first(where: \.isKeyWindow) ?? windows.first
+        return window?.safeAreaInsets.top ?? 0
+    }
+
+    /// Custom top bar (no NavigationStack toolbar). Its containing `VStack`
+    /// respects the safe area (only the ZStack's background ignores it), so
+    /// iOS keeps "Cancel"/"Choose" clear of the status bar/Dynamic Island.
+    private var topBar: some View {
+        HStack {
+            Button("Cancel", action: onCancel)
+                .foregroundColor(.white.opacity(0.8))
+
+            Spacer()
+
+            Text("Move and Scale")
+                .font(.headline)
+                .foregroundColor(.white)
+
+            Spacer()
+
+            Button {
+                confirm()
+            } label: {
+                if isRendering {
+                    ProgressView().tint(.white)
+                } else {
+                    Text("Choose").fontWeight(.semibold)
+                }
+            }
+            .foregroundColor(AppColor.brakeOrange)
+            .disabled(isRendering)
+        }
+    }
+
+    private var instructions: some View {
+        VStack(spacing: 6) {
+            Text("Crop your photo")
+                .font(.system(size: 21, weight: .bold))
+                .foregroundColor(.white)
+
+            Text("Drag to pan, pinch to zoom to find the perfect crop.")
+                .font(.system(size: 14))
+                .foregroundColor(.white.opacity(0.5))
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
     }
 
     private var cropSurface: some View {
@@ -513,10 +568,11 @@ private struct CircularCropperView: View {
     private var dragGesture: some Gesture {
         DragGesture()
             .onChanged { value in
-                offset = CGSize(
+                let proposed = CGSize(
                     width: lastOffset.width + value.translation.width,
                     height: lastOffset.height + value.translation.height
                 )
+                offset = clampedOffset(proposed, scale: scale)
             }
             .onEnded { _ in lastOffset = offset }
     }
@@ -524,9 +580,37 @@ private struct CircularCropperView: View {
     private var magnificationGesture: some Gesture {
         MagnificationGesture()
             .onChanged { value in
-                scale = max(1, lastScale * value)
+                let newScale = max(1, lastScale * value)
+                scale = newScale
+                // Zooming out shrinks the image, so any existing offset may
+                // no longer leave the crop circle fully covered — re-clamp
+                // it against the new scale on every change, not just on drag.
+                offset = clampedOffset(offset, scale: newScale)
             }
-            .onEnded { _ in lastScale = scale }
+            .onEnded { _ in
+                lastScale = scale
+                lastOffset = offset
+            }
+    }
+
+    /// Keeps the crop circle fully covered by the image at all times: the
+    /// image (after `.scaledToFill()`) already exactly covers the crop
+    /// square at `scale == 1` with zero slack in its shorter axis, so the
+    /// only way a gap can appear is if the offset drags the image further
+    /// than the extra width/height its longer axis has beyond the crop
+    /// square. This computes that overflow per axis and clamps to it.
+    private func clampedOffset(_ proposed: CGSize, scale: CGFloat) -> CGSize {
+        let imageAspect = image.size.width / max(image.size.height, 1)
+        let renderedWidth = imageAspect >= 1 ? cropDiameter * imageAspect : cropDiameter
+        let renderedHeight = imageAspect >= 1 ? cropDiameter : cropDiameter / imageAspect
+
+        let maxX = max(0, (renderedWidth * scale - cropDiameter) / 2)
+        let maxY = max(0, (renderedHeight * scale - cropDiameter) / 2)
+
+        return CGSize(
+            width: min(max(proposed.width, -maxX), maxX),
+            height: min(max(proposed.height, -maxY), maxY)
+        )
     }
 
     private func confirm() {
