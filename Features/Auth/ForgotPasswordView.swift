@@ -153,22 +153,25 @@ struct ForgotPasswordView: View {
 
     private var sendButton: some View {
         Button(action: sendLink) {
-            if isSubmitting {
-                ProgressView().tint(.white)
-            } else if !canResend {
-                Text("Resend Link (\(cooldownRemaining)s)")
-                    .font(.body.weight(.bold))
-                    .foregroundColor(.white)
-            } else {
-                Text("Send Link")
-                    .font(.body.weight(.bold))
-                    .foregroundColor(.white)
+            SwiftUI.Group {
+                if isSubmitting {
+                    ProgressView().tint(.white)
+                } else if !canResend {
+                    Text("Resend Link (\(cooldownRemaining)s)")
+                        .font(.body.weight(.bold))
+                        .foregroundColor(.white)
+                } else {
+                    Text("Send Link")
+                        .font(.body.weight(.bold))
+                        .foregroundColor(.white)
+                }
             }
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 52)
+            .background(AppColor.brakeOrange)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 52)
-        .background(AppColor.brakeOrange)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
         .disabled(!canSubmit || isSubmitting)
         .opacity(canSubmit ? 1 : 0.5)
     }

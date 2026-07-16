@@ -320,6 +320,51 @@ final class AuthService: ObservableObject {
         isRecoveringPassword = false
     }
 
+    /// Lets `ResetPasswordView` back out of the recovery flow manually (chevron
+    /// tap) without completing `updatePassword`. Signs out rather than just
+    /// clearing the flag: the recovery link's session is still fully live at
+    /// this point, and leaving it active would let a manual exit double as a
+    /// backdoor sign-in with the *old* (allegedly forgotten) password left
+    /// unchanged. `signOut` already clears `isRecoveringPassword` itself, so
+    /// `RootView` both drops back to `WelcomeView` and is ready to present this
+    /// screen again if the user taps another recovery link this session.
+    func cancelPasswordRecovery() async {
+        try? await signOut()
+    }
+
+    /// Checked from `ResetPasswordView.onAppear`: does the recovery session
+    /// still resolve server-side? Reuses the same `GET /user` +
+    /// `isSessionInvalidatedError` check `updatePassword` relies on, so a stale
+    /// or already-expired link is caught before the user fills out the form
+    /// rather than only on submit.
+    ///
+    /// `handlePasswordRecoveryLink` flips `isRecoveringPassword` on *before*
+    /// awaiting `session(from:)` (see that method), and `RootView` presents
+    /// this screen off that flag — so it's possible for `ResetPasswordView` to
+    /// appear and run this check before the code-for-session exchange has
+    /// actually finished populating `session`. A bare `session == nil` read
+    /// here would misreport that in-flight exchange as an expired link, so
+    /// this retries briefly (up to 3 times, 0.5s apart) to give the exchange
+    /// a moment to land before concluding the session is genuinely absent.
+    func verifyRecoverySessionValid() async -> Bool {
+        for attempt in 0..<3 {
+            if session != nil { break }
+            if attempt == 2 { return false }
+            try? await Task.sleep(for: .seconds(0.5))
+        }
+        guard session != nil else { return false }
+        do {
+            _ = try await supabase.auth.user()
+            return true
+        } catch {
+            if Self.isSessionInvalidatedError(error) {
+                isRecoveringPassword = false
+                try? await signOut()
+            }
+            return false
+        }
+    }
+
     /// True for errors indicating the session's underlying user/session no
     /// longer exists server-side (deleted account, expired/reused refresh
     /// token, etc.) — as opposed to a transient network failure. Used to

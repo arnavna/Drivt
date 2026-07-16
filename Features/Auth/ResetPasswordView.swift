@@ -4,11 +4,14 @@ import SwiftUI
 /// link has been detected (AuthService.isRecoveringPassword, set by
 /// handlePasswordRecoveryLink — see RootView for why presentation is decoupled
 /// from that flag rather than a direct branch on it). All that's left here is
-/// to actually save a new password. Dismissal stays tied to the success alert
-/// only (see RootView) — no standalone close button, since backing out mid-flow
-/// would leave the recovery session's password unchanged without ever
-/// resurfacing this screen. Pure black, high-contrast restyle to match the
-/// rest of the auth flow.
+/// to actually save a new password. Pure black, high-contrast restyle to match
+/// the rest of the auth flow.
+///
+/// Presented outside any NavigationStack (same situation as OnboardingView),
+/// so it gets no native back-swipe/toolbar — the chevron overlay below is
+/// copied from OnboardingView's identical fix. Unlike OnboardingView, there's
+/// deliberately no edge-swipe gesture here: an accidental swipe mid-recovery
+/// would kill the active session, so exiting requires the explicit chevron tap.
 struct ResetPasswordView: View {
     @EnvironmentObject private var auth: AuthService
     @Environment(\.dismiss) private var dismiss
@@ -21,6 +24,9 @@ struct ResetPasswordView: View {
     @State private var errorMessage: String?
     @State private var didSucceed = false
 
+    @State private var isVerifyingSession = true
+    @State private var showExpiredAlert = false
+
     @FocusState private var focusedField: Field?
 
     private enum Field {
@@ -28,7 +34,7 @@ struct ResetPasswordView: View {
     }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
                 .onTapGesture { focusedField = nil }
 
@@ -55,6 +61,17 @@ struct ResetPasswordView: View {
             .padding(.horizontal, 24)
             .padding(.top, 48)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .disabled(isVerifyingSession || showExpiredAlert)
+            .opacity(isVerifyingSession ? 0.5 : 1)
+
+            backButton
+                .padding(.top, 8)
+                .padding(.leading, 18)
+        }
+        .task {
+            let isValid = await auth.verifyRecoverySessionValid()
+            isVerifyingSession = false
+            if !isValid { showExpiredAlert = true }
         }
         .alert(
             "Couldn't update password",
@@ -71,6 +88,36 @@ struct ResetPasswordView: View {
             Button("Continue") { dismiss() }
         } message: {
             Text("Your password has been updated. You're signed in.")
+        }
+        .alert("Link Expired", isPresented: $showExpiredAlert) {
+            Button("OK") { handleBack() }
+        } message: {
+            Text("This password reset link has expired. Please request a new one.")
+        }
+    }
+
+    /// Backs out of the recovery flow without completing a password update.
+    /// Signs out first (see AuthService.cancelPasswordRecovery) so the still-live
+    /// recovery session can't be used as a signed-in backdoor with the old
+    /// password left unchanged, then dismisses back to WelcomeView.
+    private func handleBack() {
+        Task {
+            await auth.cancelPasswordRecovery()
+            withAnimation {
+                dismiss()
+            }
+        }
+    }
+
+    private var backButton: some View {
+        Button(action: handleBack) {
+            Image(systemName: "chevron.left")
+                .font(.body.weight(.semibold))
+                .foregroundColor(.white)
+                .padding(.leading, 6)
+                .contentShape(Rectangle())
+                .padding(.vertical, 8)
+                .padding(.trailing, 12)
         }
     }
 
@@ -189,18 +236,21 @@ struct ResetPasswordView: View {
 
     private var updateButton: some View {
         Button(action: updatePassword) {
-            if isSubmitting {
-                ProgressView().tint(.white)
-            } else {
-                Text("Update Password")
-                    .font(.body.weight(.bold))
-                    .foregroundColor(.white)
+            SwiftUI.Group {
+                if isSubmitting {
+                    ProgressView().tint(.white)
+                } else {
+                    Text("Update Password")
+                        .font(.body.weight(.bold))
+                        .foregroundColor(.white)
+                }
             }
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 52)
+            .background(AppColor.brakeOrange)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 52)
-        .background(AppColor.brakeOrange)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
         .disabled(!canSubmit || isSubmitting)
         .opacity(canSubmit ? 1 : 0.5)
     }
@@ -223,6 +273,8 @@ struct ResetPasswordView: View {
                 // dismissing this cover reveals onboarding/tabs underneath
                 // rather than forcing a fresh sign-in.
                 didSucceed = true
+            } catch AppAuthError.sessionExpired {
+                showExpiredAlert = true
             } catch {
                 errorMessage = error.localizedDescription
             }
