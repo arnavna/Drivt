@@ -889,7 +889,10 @@ private struct ColorPickerPresenter: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
-        if isPresented, uiViewController.presentedViewController == nil {
+        if isPresented,
+           uiViewController.presentedViewController == nil,
+           !context.coordinator.hasPresentedPicker {
+            context.coordinator.hasPresentedPicker = true
             DispatchQueue.main.async {
                 guard uiViewController.view.window != nil else { return }
                 let picker = UIColorPickerViewController()
@@ -898,13 +901,23 @@ private struct ColorPickerPresenter: UIViewControllerRepresentable {
                 picker.delegate = context.coordinator
                 uiViewController.present(picker, animated: true)
             }
-        } else if !isPresented, uiViewController.presentedViewController != nil {
-            uiViewController.dismiss(animated: true)
+        } else if !isPresented {
+            context.coordinator.hasPresentedPicker = false
+            if uiViewController.presentedViewController != nil {
+                uiViewController.dismiss(animated: true)
+            }
         }
     }
 
     class Coordinator: NSObject, UIColorPickerViewControllerDelegate {
         let parent: ColorPickerPresenter
+        // Prevents re-presenting the picker when the eyedropper temporarily
+        // dismisses UIColorPickerViewController internally — without this,
+        // updateUIViewController sees presentedViewController == nil while
+        // isPresented is still true and tries to present a second picker,
+        // crashing the app.
+        var hasPresentedPicker = false
+
         init(_ parent: ColorPickerPresenter) { self.parent = parent }
 
         func colorPickerViewController(
@@ -916,6 +929,7 @@ private struct ColorPickerPresenter: UIViewControllerRepresentable {
         }
 
         func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
+            hasPresentedPicker = false
             parent.isPresented = false
         }
     }
