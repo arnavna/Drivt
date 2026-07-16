@@ -76,6 +76,7 @@ private struct AddCarWizardView: View {
     // Step 5
     @State private var color = ""
     @State private var customColorPickerColor: Color = .white
+    @State private var showColorPicker = false
     @State private var selectedMods: Set<ModificationType> = []
 
     private let swatchSize: CGFloat = 50
@@ -480,35 +481,36 @@ private struct AddCarWizardView: View {
                 .strokeBorder(GAC.textMain, lineWidth: 2.5)
                 .frame(width: swatchSize + 10, height: swatchSize + 10)
                 .opacity(isSelected ? 1 : 0)
-            ZStack {
-                if isSelected {
-                    Circle().fill(customColorPickerColor)
-                } else {
-                    Circle().fill(
-                        AngularGradient(
-                            colors: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .pink, .red],
-                            center: .center
+            Button {
+                withAnimation(.easeInOut(duration: 0.12)) { color = "Other" }
+                showColorPicker = true
+            } label: {
+                ZStack {
+                    if isSelected {
+                        Circle().fill(customColorPickerColor)
+                    } else {
+                        Circle().fill(
+                            AngularGradient(
+                                colors: [.red, .orange, .yellow, .green, .cyan, .blue, .purple, .pink, .red],
+                                center: .center
+                            )
                         )
-                    )
+                    }
+                    Image(systemName: "paintpalette.fill")
+                        .font(.system(size: 18))
+                        .foregroundColor(.white)
+                        .shadow(color: .black.opacity(0.45), radius: 2)
                 }
-                Image(systemName: "paintpalette.fill")
-                    .font(.system(size: 18))
-                    .foregroundColor(.white)
-                    .shadow(color: .black.opacity(0.45), radius: 2)
-                // Invisible ColorPicker — covers the full circle tap area
-                ColorPicker("", selection: $customColorPickerColor, supportsOpacity: false)
-                    .labelsHidden()
-                    .opacity(0.015)
-                    .frame(width: swatchSize, height: swatchSize)
+                .frame(width: swatchSize, height: swatchSize)
+                .clipShape(Circle())
+                .overlay(Circle().strokeBorder(GAC.border.opacity(0.4), lineWidth: 0.5))
             }
-            .frame(width: swatchSize, height: swatchSize)
-            .clipShape(Circle())
-            .overlay(Circle().strokeBorder(GAC.border.opacity(0.4), lineWidth: 0.5))
+            .buttonStyle(.plain)
         }
         .frame(width: swatchSize + 10, height: swatchSize + 10)
         .animation(.easeInOut(duration: 0.12), value: color)
-        .onChange(of: customColorPickerColor) { _, _ in
-            withAnimation(.easeInOut(duration: 0.12)) { color = "Other" }
+        .sheet(isPresented: $showColorPicker) {
+            NativeColorPickerPanel(color: $customColorPickerColor)
         }
     }
 
@@ -867,6 +869,35 @@ private struct AddCarWizardView: View {
             onCancel()
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private struct NativeColorPickerPanel: UIViewControllerRepresentable {
+    @Binding var color: Color
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> UIColorPickerViewController {
+        let picker = UIColorPickerViewController()
+        picker.selectedColor = UIColor(color)
+        picker.supportsAlpha = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIColorPickerViewController, context: Context) {}
+
+    class Coordinator: NSObject, UIColorPickerViewControllerDelegate {
+        let parent: NativeColorPickerPanel
+        init(_ parent: NativeColorPickerPanel) { self.parent = parent }
+
+        func colorPickerViewController(
+            _ viewController: UIColorPickerViewController,
+            didSelect color: UIColor,
+            continuously: Bool
+        ) {
+            parent.color = Color(color)
         }
     }
 }

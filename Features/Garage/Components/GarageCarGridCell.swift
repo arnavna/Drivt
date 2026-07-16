@@ -35,11 +35,12 @@ struct GarageCarGridCell: View {
                     .foregroundColor(GAC.textMain)
                     .lineLimit(1)
                 HStack(spacing: 4) {
-                    Text(subtitle.isEmpty ? " " : subtitle)
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundColor(GAC.textFaint)
-                        .lineLimit(1)
-                        .opacity(subtitle.isEmpty ? 0 : 1)
+                    if subtitle.isEmpty {
+                        Text(" ").font(.system(size: 12)).opacity(0)
+                    } else {
+                        CarColorValueView(colorValue: subtitle, showSwatch: false, fontSize: 12)
+                            .lineLimit(1)
+                    }
                     if !modifications.isEmpty {
                         Spacer(minLength: 0)
                         ModificationBadgeRow(modifications: modifications, compact: true)
