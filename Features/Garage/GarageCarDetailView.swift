@@ -179,7 +179,7 @@ struct GarageCarDetailView: View {
             }
             if let color = displayCar.color {
                 Divider().background(GAC.border)
-                summaryRow("Color", value: color)
+                colorDetailRow(color)
             }
             if isDailyDriver {
                 Divider().background(GAC.border)
@@ -236,6 +236,19 @@ struct GarageCarDetailView: View {
         }
     }
 
+    private func colorDetailRow(_ colorValue: String) -> some View {
+        HStack {
+            Text("Color")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(GAC.textMuted)
+                .frame(width: 80, alignment: .leading)
+            CarColorValueView(colorValue: colorValue)
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+    }
+
     // MARK: - Notes
 
     private func notesBlock(_ notes: String) -> some View {
@@ -269,6 +282,58 @@ struct GarageCarDetailView: View {
                 .cornerRadius(10)
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.red.opacity(0.4), lineWidth: 1))
         }
+    }
+}
+
+// MARK: - Shared color value renderer
+
+/// Renders a car color string with smart styling:
+/// - Hex strings ("#RRGGBB") → 12pt filled circle + approximate color family
+///   name, both rendered in the exact custom color.
+/// - Named colors ("Red", "Midnight Blue") → name text styled in the
+///   matching swatch color from CarCatalog.colorSwatchMap.
+/// A drop shadow is applied whenever the color is too light to read
+/// against the app's dark background.
+/// Used in GarageCarDetailView and the Step 7 wizard summary.
+struct CarColorValueView: View {
+    let colorValue: String
+
+    var body: some View {
+        if colorValue.hasPrefix("#") {
+            hexColorView
+        } else {
+            namedColorView
+        }
+    }
+
+    @ViewBuilder
+    private var hexColorView: some View {
+        if let resolved = Color(hexString: colorValue) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(resolved)
+                    .frame(width: 12, height: 12)
+                    .overlay(Circle().strokeBorder(GAC.border.opacity(0.5), lineWidth: 0.5))
+                Text(Color.colorFamilyName(hex: colorValue))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(resolved)
+                    .shadow(color: resolved.needsContrastShadow ? .black.opacity(0.6) : .clear,
+                            radius: 1, x: 0, y: 1)
+            }
+        } else {
+            Text(colorValue)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(GAC.textMain)
+        }
+    }
+
+    private var namedColorView: some View {
+        let namedColor = CarCatalog.colorSwatchMap.first { $0.name == colorValue }?.color
+        return Text(colorValue)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundColor(namedColor ?? GAC.textMain)
+            .shadow(color: (namedColor?.needsContrastShadow ?? false) ? .black.opacity(0.6) : .clear,
+                    radius: 1, x: 0, y: 1)
     }
 }
 
