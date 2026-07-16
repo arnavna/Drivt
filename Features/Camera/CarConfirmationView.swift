@@ -101,16 +101,6 @@ struct CarConfirmationView: View {
             .joined(separator: " ")
     }
 
-    /// Dark gradient behind the car-name overlay so white text stays
-    /// legible against any photo.
-    private var bottomScrim: some View {
-        LinearGradient(
-            colors: [.clear, .black.opacity(0.55)],
-            startPoint: .center,
-            endPoint: .bottom
-        )
-    }
-
     /// A very subtle rarity-tinted wash behind the whole screen, persistent
     /// for as long as this screen instance is shown (resets whenever a
     /// fresh confirmation screen appears, e.g. after a retake) — see
@@ -119,7 +109,7 @@ struct CarConfirmationView: View {
         ZStack {
             AppColor.background
             if let tier = viewModel.matchedDefinition?.definition.rarityTier {
-                tier.badgeColor.opacity(0.06)
+                tier.badgeColor.opacity(0.12)
             }
         }
     }
@@ -162,7 +152,7 @@ struct CarConfirmationView: View {
                 .cornerRadius(photoCornerRadius)
 
             if let tier = viewModel.matchedDefinition?.definition.rarityTier {
-                PhotoBezelGlow(color: tier.badgeColor, cornerRadius: photoCornerRadius)
+                PhotoBezelGlow(tier: tier, cornerRadius: photoCornerRadius)
                     .frame(height: photoHeight)
                     .frame(maxWidth: .infinity)
             } else {
@@ -171,11 +161,6 @@ struct CarConfirmationView: View {
                     .frame(height: photoHeight)
                     .frame(maxWidth: .infinity)
             }
-
-            bottomScrim
-                .frame(height: photoHeight)
-                .frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: photoCornerRadius))
 
             VStack {
                 HStack {
@@ -188,35 +173,60 @@ struct CarConfirmationView: View {
                     }
                 }
                 Spacer()
-                if !carName.isEmpty {
-                    Text(carName)
-                        .font(.system(size: 24, weight: .bold))
-                        .foregroundColor(.white)
-                        .shadow(color: .black.opacity(0.5), radius: 4, y: 1)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
             }
             .padding(14)
             .frame(height: photoHeight)
             .frame(maxWidth: .infinity)
+
+            if !carName.isEmpty {
+                carNameBox
+                    .frame(height: photoHeight)
+                    .frame(maxWidth: .infinity, alignment: .bottomLeading)
+            }
         }
+    }
+
+    /// Flush against the photo's own left+bottom edges, rounded only at
+    /// the bottom-left corner (matching `photoCornerRadius` exactly so it
+    /// blends into the photo edge with no visible seam) — an "L-shaped
+    /// tag," not a floating pill. Tinted by rarity so it reads as an
+    /// extension of the bezel glow pooling in the corner, not a separate
+    /// dark scrim. Sized to the text via `.background`, not a fixed frame.
+    private var carNameBox: some View {
+        Text(carName)
+            .font(.system(size: 22, weight: .bold))
+            .foregroundColor(.white)
+            .shadow(color: .black.opacity(0.5), radius: 4, y: 1)
+            .lineLimit(2)
+            .frame(maxWidth: 190, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(
+                ZStack {
+                    BottomLeftRoundedRect(radius: photoCornerRadius)
+                        .fill(nameBoxTint)
+                    ShineOverlay()
+                        .clipShape(BottomLeftRoundedRect(radius: photoCornerRadius))
+                }
+            )
+    }
+
+    private var nameBoxTint: Color {
+        guard let tier = viewModel.matchedDefinition?.definition.rarityTier else {
+            return .black.opacity(0.55)
+        }
+        return tier.badgeColor.opacity(0.4)
     }
 
     // MARK: - AI Match card
 
     @ViewBuilder
     private var aiMatchCard: some View {
-        if viewModel.aiResult != nil {
+        if let ai = viewModel.aiResult {
             HStack(spacing: 8) {
-                Image(systemName: "sparkles")
-                    .font(.caption2)
-                    .foregroundColor(AppColor.garageBlue)
-                Text("AI Match")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundColor(AppColor.textFaint)
-                    .textCase(.uppercase)
-                    .kerning(0.4)
+                Text("\(Int((ai.confidence * 100).rounded()))% Match")
+                    .font(.caption.weight(.bold))
+                    .foregroundColor(matchTextColor)
                 if !viewModel.locationLabel.isEmpty {
                     Text("· \(viewModel.locationLabel)")
                         .font(.caption2.weight(.medium))
@@ -234,6 +244,14 @@ struct CarConfirmationView: View {
             .cornerRadius(10)
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(AppColor.border, lineWidth: 1))
         }
+    }
+
+    /// Plain (no pill/background) so it doesn't visually duplicate
+    /// `rarityBadge`'s capsule treatment on the same row — tinted by
+    /// rarity when there's a real match to tie it to, otherwise a neutral
+    /// fallback.
+    private var matchTextColor: Color {
+        viewModel.matchedDefinition?.definition.rarityTier.badgeColor ?? AppColor.textMuted
     }
 
     private func rarityBadge(_ tier: RarityTier) -> some View {
@@ -464,26 +482,120 @@ private struct RoundedRectHalfOutline: Shape {
     }
 }
 
+/// A rectangle rounded only at its bottom-left corner — everywhere else is
+/// a sharp 90° join. Used for the car-name tag so it reads as an "L-shaped"
+/// extension of the photo's own bottom-left corner rather than a floating
+/// pill (see `carNameBox`).
+private struct BottomLeftRoundedRect: Shape {
+    let radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let r = min(radius, rect.width, rect.height)
+        let topLeft = CGPoint(x: rect.minX, y: rect.minY)
+        let topRight = CGPoint(x: rect.maxX, y: rect.minY)
+        let bottomRight = CGPoint(x: rect.maxX, y: rect.maxY)
+        let bottomLeft = CGPoint(x: rect.minX, y: rect.maxY)
+
+        path.move(to: topLeft)
+        path.addLine(to: topRight)
+        path.addLine(to: bottomRight)
+        path.addArc(tangent1End: bottomLeft, tangent2End: topLeft, radius: r)
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// A single diagonal light band that sweeps once across whatever it's
+/// clipped to (~1.5s, starting shortly after appear) — the "shine" on the
+/// car-name tag. Purely decorative, never blocks anything.
+private struct ShineOverlay: View {
+    @State private var progress: CGFloat = -0.6
+
+    var body: some View {
+        GeometryReader { geo in
+            LinearGradient(
+                colors: [.clear, .white.opacity(0.55), .clear],
+                startPoint: .top, endPoint: .bottom
+            )
+            .frame(width: max(geo.size.width, geo.size.height) * 0.35)
+            .rotationEffect(.degrees(20))
+            .offset(x: geo.size.width * progress)
+        }
+        .allowsHitTesting(false)
+        .task {
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 1.5)) {
+                progress = 1.6
+            }
+        }
+    }
+}
+
 /// The rarity-colored trace-in animation around the photo — plays once on
-/// appear (~1s), then settles into a slow, low-amplitude glow pulse for as
-/// long as the confirmation screen is shown (see the "glow after
-/// animation" design decision: not fully static).
+/// appear (~1s), then settles into a continuously rotating highlight
+/// (medium speed, forever) traveling around the perimeter, plus an ambient
+/// shadow pulse. Uncommon-tier-and-above cars get a bigger, faster pulse
+/// "burst" — common stays calmer. Only the gradient's shading rotates, not
+/// the shape itself, so the rounded rect never visually distorts.
 private struct PhotoBezelGlow: View {
-    let color: Color
+    let tier: RarityTier
     let cornerRadius: CGFloat
 
     @State private var traceProgress: CGFloat = 0
-    @State private var shadowRadius: CGFloat = 3
-    @State private var shadowOpacity: Double = 0.45
+    @State private var shadowRadius: CGFloat
+    @State private var shadowOpacity: Double
+    @State private var rotation: Double = 0
+    @State private var highlightOpacity: Double = 0
+
+    private var color: Color { tier.badgeColor }
+    private var isHighTier: Bool { tier >= .uncommon }
+
+    init(tier: RarityTier, cornerRadius: CGFloat) {
+        self.tier = tier
+        self.cornerRadius = cornerRadius
+        let baseRadius: CGFloat = tier >= .uncommon ? 4 : 3
+        let baseOpacity: Double = tier >= .uncommon ? 0.5 : 0.45
+        _shadowRadius = State(initialValue: baseRadius)
+        _shadowOpacity = State(initialValue: baseOpacity)
+    }
+
+    /// A conic gradient with one bright "hot spot" (rest stays dim, near
+    /// the base tier color) — rotating `startAngle`/`endAngle` together
+    /// over time sweeps that hot spot around the border continuously.
+    private var travelingGradient: AngularGradient {
+        AngularGradient(
+            gradient: Gradient(stops: [
+                .init(color: color.opacity(0.35), location: 0.0),
+                .init(color: color.opacity(0.35), location: 0.80),
+                .init(color: color, location: 0.90),
+                .init(color: color.opacity(0.35), location: 1.0),
+            ]),
+            center: .center,
+            startAngle: .degrees(rotation),
+            endAngle: .degrees(rotation + 360)
+        )
+    }
 
     var body: some View {
         ZStack {
             RoundedRectHalfOutline(cornerRadius: cornerRadius, leading: true)
                 .trim(from: 0, to: traceProgress)
-                .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
             RoundedRectHalfOutline(cornerRadius: cornerRadius, leading: false)
                 .trim(from: 0, to: traceProgress)
-                .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+
+            // The continuously traveling highlight — faded in only once the
+            // entrance trace has fully drawn the outline underneath.
+            ZStack {
+                RoundedRectHalfOutline(cornerRadius: cornerRadius, leading: true)
+                    .stroke(travelingGradient, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                RoundedRectHalfOutline(cornerRadius: cornerRadius, leading: false)
+                    .stroke(travelingGradient, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            }
+            .opacity(highlightOpacity)
         }
         .shadow(color: color.opacity(shadowOpacity), radius: shadowRadius)
         .onAppear {
@@ -494,9 +606,17 @@ private struct PhotoBezelGlow: View {
         .task {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
-                shadowRadius = 9
-                shadowOpacity = 0.85
+            withAnimation(.easeOut(duration: 0.3)) {
+                highlightOpacity = 1
+            }
+            withAnimation(.linear(duration: 4.5).repeatForever(autoreverses: false)) {
+                rotation = 360
+            }
+            withAnimation(
+                .easeInOut(duration: isHighTier ? 1.3 : 1.8).repeatForever(autoreverses: true)
+            ) {
+                shadowRadius = isHighTier ? 16 : 9
+                shadowOpacity = isHighTier ? 0.95 : 0.85
             }
         }
     }
@@ -605,23 +725,25 @@ private struct SpotPointBuildupView: View {
         .task { await animateBuildup() }
     }
 
+    // Timings are the original pass's values × 1.2 (~20% slower), per
+    // design feedback that the original pace felt slightly too quick.
     private func animateBuildup() async {
         displayedTotal = 0
-        withAnimation(.easeOut(duration: 0.5)) {
+        withAnimation(.easeOut(duration: 0.6)) {
             displayedTotal = preview.basePoints
         }
         guard !preview.bonusLines.isEmpty else { return }
         for line in preview.bonusLines {
-            try? await Task.sleep(nanoseconds: 550_000_000)
+            try? await Task.sleep(nanoseconds: 660_000_000)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.3)) {
+            withAnimation(.easeOut(duration: 0.36)) {
                 visibleLine = line
                 displayedTotal += line.points
             }
         }
-        try? await Task.sleep(nanoseconds: 1_400_000_000)
+        try? await Task.sleep(nanoseconds: 1_680_000_000)
         guard !Task.isCancelled else { return }
-        withAnimation(.easeOut(duration: 0.3)) {
+        withAnimation(.easeOut(duration: 0.36)) {
             visibleLine = nil
         }
     }
