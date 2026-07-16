@@ -14,43 +14,50 @@ struct EmailVerificationView: View {
     @State private var code = ""
     @State private var isSubmitting = false
     @State private var errorMessage: String?
+    @State private var showInvalidCodeAlert = false
 
     @State private var resendState: ResendState = .idle
     @State private var canResend = true
+    @State private var secondsRemaining = 0
     @State private var cooldownTask: Task<Void, Never>?
+    @State private var showResendConfirmation = false
 
     @FocusState private var codeFieldFocused: Bool
 
     private enum ResendState: Equatable {
-        case idle, sending, sent
+        case idle, sending
     }
 
-    private static let resendCooldown: Duration = .seconds(30)
+    private static let resendCooldownSeconds = 60
 
     var body: some View {
-        VStack(spacing: 32) {
-            header
+        ZStack {
+            Color.black.ignoresSafeArea()
+                .onTapGesture { codeFieldFocused = false }
 
-            heroIcon
+            VStack(spacing: 32) {
+                header
 
-            codeField
+                heroIcon
 
-            if let errorMessage {
-                Text(errorMessage)
-                    .font(.footnote)
-                    .foregroundColor(AppColor.brakeOrange)
+                codeField
+
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundColor(AppColor.brakeOrange)
+                }
+
+                continueButton
+
+                resendLink
+
+                Spacer()
             }
-
-            continueButton
-
-            resendLink
-
-            Spacer()
+            .padding(.horizontal, 24)
+            .padding(.top, 48)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 48)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.ignoresSafeArea())
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
@@ -63,6 +70,25 @@ struct EmailVerificationView: View {
                         .padding(.leading, 6)
                 }
             }
+        }
+        .alert(
+            "Invalid Verification Code",
+            isPresented: $showInvalidCodeAlert
+        ) {
+            Button("OK", role: .cancel) {
+                code = ""
+                codeFieldFocused = true
+            }
+        } message: {
+            Text("The code you entered is incorrect. Please try again.")
+        }
+        .alert(
+            "Code sent",
+            isPresented: $showResendConfirmation
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("We have sent a new 6-digit verification code.")
         }
         .onDisappear { cooldownTask?.cancel() }
     }
@@ -144,6 +170,10 @@ struct EmailVerificationView: View {
         Button(action: resend) {
             if resendState == .sending {
                 ProgressView().tint(.white.opacity(0.6))
+            } else if !canResend {
+                Text("Resend code in \(secondsRemaining)s")
+                    .font(.footnote.weight(.medium))
+                    .foregroundColor(.white.opacity(0.4))
             } else {
                 Text("Didn't get it? Resend code")
                     .font(.footnote.weight(.medium))
@@ -168,7 +198,8 @@ struct EmailVerificationView: View {
                 await ReferralService.consumePendingReferrer()
                 // Success: RootView swaps to onboarding/tabs via the published session.
             } catch {
-                errorMessage = "That code didn't check out. Request a new one and try again."
+                debugPrint("EmailVerificationView.verify failed:", error)
+                showInvalidCodeAlert = true
             }
         }
     }
@@ -180,9 +211,11 @@ struct EmailVerificationView: View {
         Task {
             do {
                 try await auth.resendSignupCode(email: email)
-                resendState = .sent
+                resendState = .idle
+                showResendConfirmation = true
                 startResendCooldown()
             } catch {
+                debugPrint("EmailVerificationView.resend failed:", error)
                 errorMessage = error.localizedDescription
                 resendState = .idle
                 canResend = true
@@ -192,9 +225,13 @@ struct EmailVerificationView: View {
 
     private func startResendCooldown() {
         cooldownTask?.cancel()
+        secondsRemaining = Self.resendCooldownSeconds
         cooldownTask = Task {
-            try? await Task.sleep(for: Self.resendCooldown)
-            guard !Task.isCancelled else { return }
+            while secondsRemaining > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+                secondsRemaining -= 1
+            }
             canResend = true
         }
     }

@@ -13,7 +13,9 @@ struct SignUpView: View {
 
     @State private var email = ""
     @State private var isEmailFocused = false
+    @State private var isCheckingEmail = false
     @State private var isSigningInWithGoogle = false
+    @State private var showEmailInUseAlert = false
     @State private var errorMessage: String?
 
     @FocusState private var emailFieldFocused: Bool
@@ -57,6 +59,15 @@ struct SignUpView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(errorMessage ?? "")
+        }
+        .alert(
+            "Email already registered",
+            isPresented: $showEmailInUseAlert
+        ) {
+            Button("Sign In") { path = [.signIn] }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This email is already registered. Would you like to sign in instead?")
         }
     }
 
@@ -105,16 +116,24 @@ struct SignUpView: View {
     }
 
     private var continueButton: some View {
-        Button(action: continueTapped) {
-            Text("Continue")
-                .font(.body.weight(.bold))
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .frame(height: 52)
-                .background(AppColor.brakeOrange)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
+        Button {
+            continueTapped()
+        } label: {
+            SwiftUI.Group {
+                if isCheckingEmail {
+                    ProgressView().tint(.white)
+                } else {
+                    Text("Continue")
+                        .font(.body.weight(.bold))
+                }
+            }
+            .foregroundColor(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
+            .background(AppColor.brakeOrange)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
         }
-        .disabled(!canContinue)
+        .disabled(!canContinue || isCheckingEmail)
         .opacity(canContinue ? 1 : 0.5)
     }
 
@@ -128,7 +147,9 @@ struct SignUpView: View {
                 Rectangle().fill(Color.white.opacity(0.15)).frame(height: 1)
             }
 
-            Button(action: signUpWithApple) {
+            Button {
+                signUpWithApple()
+            } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "apple.logo")
                         .font(.body.weight(.semibold))
@@ -148,7 +169,9 @@ struct SignUpView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
             } else {
-                Button(action: signUpWithGoogle) {
+                Button {
+                    signUpWithGoogle()
+                } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "g.circle.fill")
                             .font(.body.weight(.semibold))
@@ -178,7 +201,20 @@ struct SignUpView: View {
             errorMessage = "Enter a valid email address."
             return
         }
-        path.append(.createPassword(email: normalizedEmail))
+        Task {
+            isCheckingEmail = true
+            defer { isCheckingEmail = false }
+            do {
+                let providers = try await auth.authProviders(for: normalizedEmail)
+                if providers.isEmpty {
+                    path.append(.createPassword(email: normalizedEmail))
+                } else {
+                    showEmailInUseAlert = true
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     private func isValidEmail(_ email: String) -> Bool {
