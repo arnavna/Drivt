@@ -227,7 +227,7 @@ private struct LiveGameBanner: View {
                 .font(.system(size: 14, weight: isFirst ? .heavy : .semibold))
                 .foregroundColor(AppColor.textMain)
             Spacer()
-            Text("\(entry.spots)")
+            Text("\(entry.points)")
                 .font(.system(size: 14, weight: .heavy))
                 .foregroundColor(AppColor.textMain)
         }

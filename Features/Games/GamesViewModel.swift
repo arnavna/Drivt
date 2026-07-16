@@ -134,18 +134,16 @@ final class GamesViewModel: ObservableObject {
     }
 
     /// Maps the featured game's real leaderboard into the plain
-    /// `LeaderboardEntry` shape `LeaderboardCard` already renders — no
-    /// changes needed to that component to show real data. Rank follows
-    /// the real point ordering (`featuredLeaderboard` is already sorted
-    /// by `total_points` desc); the count shown is qualifying *spots*,
-    /// not points, since `LeaderboardRow`'s copy is hardcoded to "X
-    /// spots" — full point totals are on the Active Game screen instead.
+    /// `LeaderboardEntry` shape `SpotRaceActiveGameCard` renders. Rank and
+    /// the count shown both follow the real point ordering
+    /// (`featuredLeaderboard` is already sorted by `total_points` desc),
+    /// matching the point totals shown on the Active Game screen.
     func asLeaderboardEntries(currentUserID: UUID?) -> [LeaderboardEntry] {
         featuredLeaderboard.enumerated().map { index, entry in
             LeaderboardEntry(
                 rank: index + 1,
                 name: entry.userID == currentUserID ? "You" : entry.displayLabel,
-                spots: entry.qualifyingSpotCount,
+                points: entry.totalPoints,
                 isCurrentUser: entry.userID == currentUserID,
                 userID: entry.userID
             )

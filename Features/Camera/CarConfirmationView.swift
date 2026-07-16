@@ -180,18 +180,16 @@ struct CarConfirmationView: View {
 
             if !carName.isEmpty {
                 carNameBox
-                    .frame(height: photoHeight)
-                    .frame(maxWidth: .infinity, alignment: .bottomLeading)
+                    .frame(maxWidth: .infinity, maxHeight: photoHeight, alignment: .bottomLeading)
             }
         }
     }
 
-    /// Flush against the photo's own left+bottom edges, rounded only at
-    /// the bottom-left corner (matching `photoCornerRadius` exactly so it
-    /// blends into the photo edge with no visible seam) — an "L-shaped
-    /// tag," not a floating pill. Tinted by rarity so it reads as an
-    /// extension of the bezel glow pooling in the corner, not a separate
-    /// dark scrim. Sized to the text via `.background`, not a fixed frame.
+    /// Flush against the photo's own left+bottom edges — an "L-shaped tag,"
+    /// not a floating pill. Rounded only at the top-right corner, sharp
+    /// everywhere else. Tinted by rarity so it reads as an extension of the
+    /// bezel glow pooling in the corner, not a separate dark scrim. Sized
+    /// to the text via `.background`, not a fixed frame.
     private var carNameBox: some View {
         Text(carName)
             .font(.system(size: 22, weight: .bold))
@@ -203,19 +201,21 @@ struct CarConfirmationView: View {
             .padding(.vertical, 10)
             .background(
                 ZStack {
-                    BottomLeftRoundedRect(radius: photoCornerRadius)
+                    TopRightRoundedRect(radius: photoCornerRadius)
                         .fill(nameBoxTint)
                     ShineOverlay()
-                        .clipShape(BottomLeftRoundedRect(radius: photoCornerRadius))
+                        .clipShape(TopRightRoundedRect(radius: photoCornerRadius))
                 }
             )
     }
 
+    /// Solid fill — same color driving `PhotoBezelGlow` for this car's
+    /// rarity tier (grey for Common, up through blue/violet/gold for rarer
+    /// tiers), so the tag reads as solid version of the glow, not a
+    /// translucent scrim. Falls back to the Common grey when there's no
+    /// match yet.
     private var nameBoxTint: Color {
-        guard let tier = viewModel.matchedDefinition?.definition.rarityTier else {
-            return .black.opacity(0.55)
-        }
-        return tier.badgeColor.opacity(0.4)
+        (viewModel.matchedDefinition?.definition.rarityTier ?? .common).badgeColor
     }
 
     // MARK: - AI Match card
@@ -293,8 +293,8 @@ struct CarConfirmationView: View {
     // now (the real color picker is coming in a later pass).
 
     private var detailRowsCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 0) {
                 dominantRow(label: "Make", value: viewModel.make, placeholder: "Select make") {
                     showMakePicker = true
                 }
@@ -322,7 +322,8 @@ struct CarConfirmationView: View {
                 secondaryColorSwatch
             }
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .background(AppColor.raised)
         .cornerRadius(14)
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppColor.border, lineWidth: 1))
@@ -343,7 +344,7 @@ struct CarConfirmationView: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center) {
                 Text(label)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(AppColor.textFaint)
@@ -351,7 +352,7 @@ struct CarConfirmationView: View {
                     .kerning(0.3)
                     .frame(width: 56, alignment: .leading)
                 Text(value.isEmpty ? placeholder : value)
-                    .font(.system(size: 22, weight: .bold))
+                    .font(.system(size: 17, weight: .bold))
                     .foregroundColor(value.isEmpty ? AppColor.textFaint : AppColor.textMain)
                     .lineLimit(1)
                 Spacer()
@@ -359,7 +360,7 @@ struct CarConfirmationView: View {
                     .font(.caption)
                     .foregroundColor(AppColor.textFaint)
             }
-            .padding(.vertical, 6)
+            .padding(.vertical, 3)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -482,11 +483,11 @@ private struct RoundedRectHalfOutline: Shape {
     }
 }
 
-/// A rectangle rounded only at its bottom-left corner — everywhere else is
-/// a sharp 90° join. Used for the car-name tag so it reads as an "L-shaped"
-/// extension of the photo's own bottom-left corner rather than a floating
-/// pill (see `carNameBox`).
-private struct BottomLeftRoundedRect: Shape {
+/// A rectangle rounded only at its top-right corner — everywhere else is a
+/// sharp 90° join. Used for the car-name tag so it reads as a distinct
+/// "L-shaped" tag pinned to the photo's bottom-left corner (see
+/// `carNameBox`).
+private struct TopRightRoundedRect: Shape {
     let radius: CGFloat
 
     func path(in rect: CGRect) -> Path {
@@ -498,9 +499,9 @@ private struct BottomLeftRoundedRect: Shape {
         let bottomLeft = CGPoint(x: rect.minX, y: rect.maxY)
 
         path.move(to: topLeft)
-        path.addLine(to: topRight)
+        path.addLine(to: bottomLeft)
         path.addLine(to: bottomRight)
-        path.addArc(tangent1End: bottomLeft, tangent2End: topLeft, radius: r)
+        path.addArc(tangent1End: topRight, tangent2End: topLeft, radius: r)
         path.closeSubpath()
         return path
     }
@@ -556,20 +557,24 @@ private struct PhotoBezelGlow: View {
         self.tier = tier
         self.cornerRadius = cornerRadius
         let baseRadius: CGFloat = tier >= .uncommon ? 4 : 3
-        let baseOpacity: Double = tier >= .uncommon ? 0.5 : 0.45
+        let baseOpacity: Double = tier >= .uncommon ? 0.45 : 0.4
         _shadowRadius = State(initialValue: baseRadius)
         _shadowOpacity = State(initialValue: baseOpacity)
     }
 
-    /// A conic gradient with one bright "hot spot" (rest stays dim, near
-    /// the base tier color) — rotating `startAngle`/`endAngle` together
-    /// over time sweeps that hot spot around the border continuously.
+    /// A conic gradient with one bright white "shine" spot (rest stays dim,
+    /// near the base tier color) — rotating `startAngle`/`endAngle` together
+    /// over time sweeps that shine around the border continuously, like a
+    /// glint of light traveling over metal rather than just a brighter
+    /// patch of the same tint.
     private var travelingGradient: AngularGradient {
         AngularGradient(
             gradient: Gradient(stops: [
                 .init(color: color.opacity(0.35), location: 0.0),
-                .init(color: color.opacity(0.35), location: 0.80),
-                .init(color: color, location: 0.90),
+                .init(color: color.opacity(0.35), location: 0.78),
+                .init(color: color, location: 0.85),
+                .init(color: .white, location: 0.90),
+                .init(color: color, location: 0.95),
                 .init(color: color.opacity(0.35), location: 1.0),
             ]),
             center: .center,
@@ -615,8 +620,8 @@ private struct PhotoBezelGlow: View {
             withAnimation(
                 .easeInOut(duration: isHighTier ? 1.3 : 1.8).repeatForever(autoreverses: true)
             ) {
-                shadowRadius = isHighTier ? 16 : 9
-                shadowOpacity = isHighTier ? 0.95 : 0.85
+                shadowRadius = isHighTier ? 9 : 6
+                shadowOpacity = isHighTier ? 0.7 : 0.6
             }
         }
     }

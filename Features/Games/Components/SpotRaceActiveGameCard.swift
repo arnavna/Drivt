@@ -18,8 +18,8 @@ struct SpotRaceActiveGameCard: View {
 
     @State private var pulseExpanded = false
 
-    private var totalSpots: Int {
-        leaderboardEntries.reduce(0) { $0 + $1.spots }
+    private var totalPoints: Int {
+        leaderboardEntries.reduce(0) { $0 + $1.points }
     }
 
     private var topEntries: [LeaderboardEntry] {
@@ -58,10 +58,10 @@ struct SpotRaceActiveGameCard: View {
                     .foregroundColor(GC.textMain)
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(totalSpots)")
+                    Text("\(totalPoints)")
                         .font(.system(size: 26, weight: .heavy))
                         .foregroundColor(GC.orangeText)
-                    Text("total spots")
+                    Text("total points")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(GC.textOnDark(0.45))
                 }
@@ -148,7 +148,7 @@ struct SpotRaceActiveGameCard: View {
                 .font(.system(size: 15, weight: isFirst ? .heavy : .semibold))
                 .foregroundColor(GC.textMain)
             Spacer()
-            Text("\(entry.spots)")
+            Text("\(entry.points)")
                 .font(.system(size: 15, weight: .heavy))
                 .foregroundColor(GC.textMain)
         }
@@ -169,9 +169,9 @@ struct SpotRaceActiveGameCard: View {
             winnerUserID: nil, completedAt: nil, createdAt: .now, updatedAt: .now
         ),
         leaderboardEntries: [
-            LeaderboardEntry(rank: 1, name: "You", spots: 4, isCurrentUser: true),
-            LeaderboardEntry(rank: 2, name: "rownald", spots: 2, isCurrentUser: false),
-            LeaderboardEntry(rank: 3, name: "sam", spots: 1, isCurrentUser: false),
+            LeaderboardEntry(rank: 1, name: "You", points: 40, isCurrentUser: true),
+            LeaderboardEntry(rank: 2, name: "rownald", points: 20, isCurrentUser: false),
+            LeaderboardEntry(rank: 3, name: "sam", points: 10, isCurrentUser: false),
         ],
         onSeeFullLeaderboard: {}
     )

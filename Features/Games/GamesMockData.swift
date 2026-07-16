@@ -81,17 +81,17 @@ struct SpottedCar {
 struct LeaderboardEntry {
     let rank: Int
     let name: String
-    let spots: Int
+    let points: Int
     let isCurrentUser: Bool
     /// `nil` for static mock rows (no real person to preview); real
     /// leaderboards (Games, Challenge) always set this, and it's what a
     /// tapped avatar opens a profile preview for.
     let userID: UUID?
 
-    init(rank: Int, name: String, spots: Int, isCurrentUser: Bool, userID: UUID? = nil) {
+    init(rank: Int, name: String, points: Int, isCurrentUser: Bool, userID: UUID? = nil) {
         self.rank = rank
         self.name = name
-        self.spots = spots
+        self.points = points
         self.isCurrentUser = isCurrentUser
         self.userID = userID
     }
@@ -127,10 +127,10 @@ enum GamesMockData {
     )
 
     static let leaderboard: [LeaderboardEntry] = [
-        .init(rank: 1, name: "Declan",  spots: 24, isCurrentUser: false),
-        .init(rank: 2, name: "Heacy",   spots: 19, isCurrentUser: false),
-        .init(rank: 3, name: "Dhrusha", spots: 16, isCurrentUser: false),
-        .init(rank: 4, name: "You",     spots: 14, isCurrentUser: true),
+        .init(rank: 1, name: "Declan",  points: 24, isCurrentUser: false),
+        .init(rank: 2, name: "Heacy",   points: 19, isCurrentUser: false),
+        .init(rank: 3, name: "Dhrusha", points: 16, isCurrentUser: false),
+        .init(rank: 4, name: "You",     points: 14, isCurrentUser: true),
     ]
 
     static let gameOptions: [GameOption] = [

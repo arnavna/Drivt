@@ -185,7 +185,7 @@ final class HomeViewModel: ObservableObject {
                     LeaderboardEntry(
                         rank: index + 1,
                         name: entry.userID == profile.id ? "You" : entry.displayLabel,
-                        spots: entry.qualifyingSpotCount,
+                        points: entry.totalPoints,
                         isCurrentUser: entry.userID == profile.id,
                         userID: entry.userID
                     )

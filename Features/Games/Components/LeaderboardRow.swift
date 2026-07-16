@@ -25,7 +25,7 @@ struct LeaderboardRow: View {
 
             Spacer()
 
-            Text("\(entry.spots) spots")
+            Text("\(entry.points) pts")
                 .font(.subheadline.weight(.medium))
                 .foregroundColor(entry.isCurrentUser ? GC.orange : GC.textMuted)
         }
@@ -35,9 +35,9 @@ struct LeaderboardRow: View {
 
 #Preview {
     VStack(spacing: 0) {
-        LeaderboardRow(entry: .init(rank: 1, name: "Declan",  spots: 24, isCurrentUser: false))
+        LeaderboardRow(entry: .init(rank: 1, name: "Declan",  points: 24, isCurrentUser: false))
         Divider().background(GC.border)
-        LeaderboardRow(entry: .init(rank: 4, name: "You",     spots: 14, isCurrentUser: true))
+        LeaderboardRow(entry: .init(rank: 4, name: "You",     points: 14, isCurrentUser: true))
     }
     .padding(.horizontal, 16)
     .background(GC.raised)
