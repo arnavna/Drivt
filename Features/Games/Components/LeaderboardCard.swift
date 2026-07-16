@@ -7,6 +7,12 @@ struct LeaderboardCard: View {
     /// When provided, "See full leaderboard" navigates via this closure
     /// (e.g. to the full per-game screen) instead of expanding inline.
     var onSeeFullLeaderboard: (() -> Void)? = nil
+    /// "spots" (default) for real Games leaderboards; forwarded to each row.
+    var unitLabel: String = "spots"
+    /// Shows a "Points"-style column label in the header's top-right,
+    /// matching the "Spot Race" header text style — used by onboarding's
+    /// mock card only. `nil` (default) hides it, matching today's header.
+    var columnLabel: String? = nil
 
     @State private var expanded = false
 
@@ -34,13 +40,21 @@ struct LeaderboardCard: View {
         VStack(alignment: .leading, spacing: 0) {
 
             // Header
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Leaderboard")
-                    .font(.subheadline.bold())
-                    .foregroundColor(GC.textMain)
-                Text("\(group) · This week")
-                    .font(.caption)
-                    .foregroundColor(GC.textFaint)
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Leaderboard")
+                        .font(.subheadline.bold())
+                        .foregroundColor(GC.textMain)
+                    Text("\(group) · This week")
+                        .font(.caption)
+                        .foregroundColor(GC.textFaint)
+                }
+                Spacer()
+                if let columnLabel {
+                    Text(columnLabel)
+                        .font(.subheadline.bold())
+                        .foregroundColor(GC.textMain)
+                }
             }
             .padding(.bottom, 12)
 
@@ -48,7 +62,7 @@ struct LeaderboardCard: View {
 
             // Top rows
             ForEach(topEntries.indices, id: \.self) { i in
-                LeaderboardRow(entry: topEntries[i], onTapAvatar: onTapAvatar)
+                LeaderboardRow(entry: topEntries[i], onTapAvatar: onTapAvatar, unitLabel: unitLabel)
                 if i < topEntries.count - 1 {
                     Divider().background(GC.border)
                 }
@@ -57,7 +71,7 @@ struct LeaderboardCard: View {
             // Always show "You" below a separator when collapsed and not in top 3
             if !expanded, let you = youEntry, !youVisibleInTop {
                 Divider().background(GC.border)
-                LeaderboardRow(entry: you, onTapAvatar: onTapAvatar)
+                LeaderboardRow(entry: you, onTapAvatar: onTapAvatar, unitLabel: unitLabel)
             }
 
             Divider().background(GC.border).padding(.top, 2)

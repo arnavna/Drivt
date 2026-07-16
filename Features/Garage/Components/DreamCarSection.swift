@@ -29,6 +29,12 @@ struct DreamCarSection: View {
     /// copy from the owner-facing "Add your dream car" prompt to a static
     /// viewer-facing message.
     var isCurrentUser: Bool = true
+    /// Forces the hero card's gradient/badge accent instead of deriving it
+    /// from the car's `color` text via `GarageCar.mappedColor` — used by
+    /// onboarding's static preview card, which wants the exact brand orange
+    /// rather than the nearest keyword-matched system color. `nil`
+    /// (default) preserves today's per-car derived accent everywhere else.
+    var heroAccentColorOverride: Color? = nil
 
     static let maxCars = 3
 
@@ -55,7 +61,8 @@ struct DreamCarSection: View {
                     onDelete: (allowEdit && !isReordering ? heroCar : nil).map { car in { onDelete(car) } },
                     onAdd: allowAdd ? onAdd : {},
                     emptyTitle: isCurrentUser ? "Add your dream car" : "This user has no dream cars yet",
-                    emptySubtitle: isCurrentUser ? "Save the car you're chasing someday" : "Check back later"
+                    emptySubtitle: isCurrentUser ? "Save the car you're chasing someday" : "Check back later",
+                    accentColorOverride: heroAccentColorOverride
                 )
                 .frame(height: 234)
                 .padding(.horizontal, 16)
@@ -180,6 +187,8 @@ private struct DreamCarCard: View {
     /// prompt.
     var emptyTitle: String = "Add your dream car"
     var emptySubtitle: String = "Save the car you're chasing someday"
+    /// See `DreamCarSection.heroAccentColorOverride`.
+    var accentColorOverride: Color? = nil
 
     var body: some View {
         // Same proportions as GarageCarCard's hero (silhouette height/
@@ -321,7 +330,7 @@ private struct DreamCarCard: View {
     /// back to `GAC.amber` — this hero's existing default accent — when
     /// there's no car or no recognizable color keyword.
     private var accentColor: Color {
-        car?.mappedColor ?? GAC.amber
+        accentColorOverride ?? car?.mappedColor ?? GAC.amber
     }
 }
 
