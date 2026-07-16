@@ -84,9 +84,19 @@ struct GameProgressService {
             ) else { continue }
 
             do {
+                // `spot.carDefinitionID` directly, not `matchedDefinition?.id`
+                // — matchedDefinition depends on a separate `fetchDefinition`
+                // network call succeeding (wrapped in `try?` above), and a
+                // real spot with a perfectly valid car_definition_id was
+                // recorded with a null one here because that secondary fetch
+                // had a transient hiccup. The spot's own id is already known
+                // and authoritative; nothing about storing it should depend
+                // on a second lookup succeeding, even though that lookup is
+                // still needed for matchedDefinition's other fields
+                // (rarityTier, used by qualifies() above).
                 try await recordEntry(
                     game: game, spot: spot, userID: userID,
-                    carDefinitionID: matchedDefinition?.id, points: awardedPoints
+                    carDefinitionID: spot.carDefinitionID, points: awardedPoints
                 )
             } catch {
                 // Most likely the unique (game_id, spot_id) constraint —
@@ -182,7 +192,15 @@ struct GameProgressService {
             // Standard mode, by anyone in Challenge mode. A spot with no
             // catalog match at all has nothing to dedupe against, so it's
             // exempt — always qualifies, regardless of mode.
-            guard let definitionID = matchedDefinition?.id else { return true }
+            //
+            // spot.carDefinitionID directly, not matchedDefinition?.id —
+            // matchedDefinition depends on a separate network fetch that's
+            // best-effort (see recordSpotAgainstActiveGames), and a spot
+            // could otherwise silently skip repeat-checking entirely (and
+            // double-count points for the same car) purely because that
+            // fetch had a transient hiccup, even though the spot's own id
+            // was known and valid the whole time.
+            guard let definitionID = spot.carDefinitionID else { return true }
             let alreadyClaimed = game.repeatPolicy == .global ? claimedByAnyone : claimedByMe
             return !alreadyClaimed.contains(definitionID)
         case .firstToSpecificRarity:

@@ -163,6 +163,20 @@ enum GameProgressExamples {
                 claimedByMe: [repeatCivic.id, otherClaimedCar.id], for: mostPointsGame
             )
         )
+        // Real bug this covers: matchedDefinition comes from a separate,
+        // best-effort network fetch (see recordSpotAgainstActiveGames) —
+        // when that fetch has a transient hiccup, matchedDefinition ends
+        // up nil even though the spot's own car_definition_id was valid
+        // the whole time. The repeat check must still use spot's own id,
+        // not silently exempt (and double-count) a car that was in fact
+        // already claimed.
+        check(
+            "a spot still repeat-checks correctly even when matchedDefinition itself is nil (fetch failure), as long as the spot's own carDefinitionID is set",
+            !GameProgressService.qualifies(
+                spot: repeatCivicSpot, matchedDefinition: nil,
+                claimedByMe: [repeatCivic.id], for: mostPointsGame
+            )
+        )
         check(
             "the repeat check only applies to most-points-by-end-time, not specific-rarity",
             GameProgressService.qualifies(
