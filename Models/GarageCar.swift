@@ -45,7 +45,9 @@ struct GarageCar: Identifiable, Sendable, Equatable {
     /// what the owner typed. `nil` when there's no color or no recognizable
     /// keyword, so callers can fall back to their own default accent.
     var mappedColor: Color? {
-        guard let name = color?.lowercased() else { return nil }
+        guard let raw = color else { return nil }
+        if raw.hasPrefix("#") { return Color(hexString: raw) }
+        let name = raw.lowercased()
         let keywordMap: [(keyword: String, color: Color)] = [
             ("red", .red), ("crimson", .red), ("maroon", .red),
             ("blue", .blue), ("navy", .blue),
@@ -59,6 +61,7 @@ struct GarageCar: Identifiable, Sendable, Equatable {
             ("gold", GAC.amber), ("bronze", GAC.amber), ("amber", GAC.amber),
         ]
         return keywordMap.first { name.contains($0.keyword) }?.color
+            ?? CarCatalog.colorSwatchMap.first { $0.name.lowercased() == name }?.color
     }
 }
 

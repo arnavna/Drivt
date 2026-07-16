@@ -510,9 +510,7 @@ private struct AddCarWizardView: View {
         .frame(width: swatchSize + 10, height: swatchSize + 10)
         .animation(.easeInOut(duration: 0.12), value: color)
         .sheet(isPresented: $showColorPicker) {
-            ColorPicker("Custom Color", selection: $customColorPickerColor, supportsOpacity: false)
-                .padding(32)
-                .presentationDetents([.medium])
+            NativeColorPickerPanel(color: $customColorPickerColor)
         }
     }
 
@@ -871,6 +869,35 @@ private struct AddCarWizardView: View {
             onCancel()
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+}
+
+private struct NativeColorPickerPanel: UIViewControllerRepresentable {
+    @Binding var color: Color
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> UIColorPickerViewController {
+        let picker = UIColorPickerViewController()
+        picker.selectedColor = UIColor(color)
+        picker.supportsAlpha = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIColorPickerViewController, context: Context) {}
+
+    class Coordinator: NSObject, UIColorPickerViewControllerDelegate {
+        let parent: NativeColorPickerPanel
+        init(_ parent: NativeColorPickerPanel) { self.parent = parent }
+
+        func colorPickerViewController(
+            _ viewController: UIColorPickerViewController,
+            didSelect color: UIColor,
+            continuously: Bool
+        ) {
+            parent.color = Color(color)
         }
     }
 }
