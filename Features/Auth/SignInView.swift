@@ -24,6 +24,7 @@ struct SignInView: View {
     @State private var isSigningInWithApple = false
     @State private var isSigningInWithGoogle = false
     @State private var errorMessage: String?
+    @State private var showForgotPassword = false
 
     @FocusState private var focusedField: Field?
 
@@ -39,11 +40,12 @@ struct SignInView: View {
                 emailField
                 passwordField
 
-                NavigationLink("Forgot password?", value: AuthRoute.forgotPassword(normalizedEmail))
-                    .font(.footnote.weight(.medium))
-                    .foregroundColor(AppColor.brakeOrange)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .disabled(normalizedEmail.isEmpty)
+                Button("Forgot password?") {
+                    showForgotPassword = true
+                }
+                .font(.footnote.weight(.medium))
+                .foregroundColor(AppColor.brakeOrange)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
 
             continueButton
@@ -79,6 +81,9 @@ struct SignInView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(errorMessage ?? "")
+        }
+        .sheet(isPresented: $showForgotPassword) {
+            ForgotPasswordView(email: $email)
         }
     }
 

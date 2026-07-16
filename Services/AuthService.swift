@@ -33,6 +33,13 @@ final class AuthService: ObservableObject {
     /// `WelcomeView` for a still-logged-in user during that gap.
     @Published private(set) var hasResolvedSession = false
 
+    /// Set by `requestPasswordReset` to 60 seconds out; `ForgotPasswordView`
+    /// derives its resend cooldown from this rather than its own local timer
+    /// state, since living here (on the `EnvironmentObject` shared across the
+    /// view's presentations) means dismissing and reopening the forgot-password
+    /// sheet can't reset — and bypass — the cooldown.
+    @Published private(set) var passwordResetCooldownUntil: Date?
+
     /// The signed-in user's id, convenient for building storage paths / queries.
     var currentUserID: UUID? { session?.user.id }
 
@@ -232,6 +239,8 @@ final class AuthService: ObservableObject {
     /// Info.plist / ReferralService) — no separate URL scheme needed.
     private static let passwordRecoveryRedirectURL = URL(string: "apex://reset-password")!
 
+    private static let passwordResetCooldownSeconds: TimeInterval = 60
+
     /// Emails a reset link to the given address. Supabase's "Reset Password"
     /// template is a clickable link (`{{ .ConfirmationURL }}`), unlike the
     /// signup/link-account flows elsewhere in this file — there's no numeric
@@ -239,6 +248,7 @@ final class AuthService: ObservableObject {
     /// other half of this.
     func requestPasswordReset(email: String) async throws {
         try await supabase.auth.resetPasswordForEmail(email, redirectTo: Self.passwordRecoveryRedirectURL)
+        passwordResetCooldownUntil = Date().addingTimeInterval(Self.passwordResetCooldownSeconds)
     }
 
     /// Called from the app's `.onOpenURL` for every incoming URL — ignores

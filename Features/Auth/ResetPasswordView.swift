@@ -4,69 +4,62 @@ import SwiftUI
 /// link has been detected (AuthService.isRecoveringPassword, set by
 /// handlePasswordRecoveryLink — see RootView for why presentation is decoupled
 /// from that flag rather than a direct branch on it). All that's left here is
-/// to actually save a new password. Night Drive themed.
+/// to actually save a new password. Dismissal stays tied to the success alert
+/// only (see RootView) — no standalone close button, since backing out mid-flow
+/// would leave the recovery session's password unchanged without ever
+/// resurfacing this screen. Pure black, high-contrast restyle to match the
+/// rest of the auth flow.
 struct ResetPasswordView: View {
     @EnvironmentObject private var auth: AuthService
     @Environment(\.dismiss) private var dismiss
 
     @State private var password = ""
     @State private var confirmPassword = ""
+    @State private var isPasswordVisible = false
+    @State private var isConfirmPasswordVisible = false
     @State private var isSubmitting = false
     @State private var errorMessage: String?
     @State private var didSucceed = false
 
+    @FocusState private var focusedField: Field?
+
+    private enum Field {
+        case password, confirmPassword
+    }
+
     var body: some View {
-        VStack(spacing: 24) {
-            VStack(spacing: 8) {
-                Text("Reset your password")
-                    .font(.system(size: 28, weight: .semibold, design: .rounded))
-                    .foregroundColor(AppColor.textMain)
+        ZStack {
+            Color.black.ignoresSafeArea()
+                .onTapGesture { focusedField = nil }
 
-                Text("Choose a new password for your account.")
-                    .font(.subheadline)
-                    .foregroundColor(AppColor.textMuted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 32) {
+                header
 
-            VStack(spacing: 12) {
-                AuthTextField(
-                    placeholder: "New password",
-                    text: $password,
-                    isSecure: true,
-                    textContentType: .newPassword
-                )
-                AuthTextField(
-                    placeholder: "Confirm password",
-                    text: $confirmPassword,
-                    isSecure: true,
-                    textContentType: .newPassword
-                )
-            }
-
-            Button(action: updatePassword) {
-                if isSubmitting {
-                    ProgressView().tint(AppColor.textMain)
-                } else {
-                    Text("Update Password")
-                        .fontWeight(.semibold)
+                VStack(spacing: 24) {
+                    passwordField
+                    confirmPasswordField
                 }
-            }
-            .frame(height: 48)
-            .background(AppColor.brakeOrange)
-            .foregroundColor(AppColor.textMain)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .disabled(!canSubmit || isSubmitting)
-            .opacity(canSubmit ? 1 : 0.5)
 
-            Spacer()
+                requirementsChecklist
+
+                if let errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundColor(AppColor.brakeOrange)
+                }
+
+                updateButton
+
+                Spacer()
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 48)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 48)
-        .background(AppColor.background.ignoresSafeArea())
         .alert(
             "Couldn't update password",
             isPresented: Binding(
-                get: { errorMessage != nil },
+                get: { errorMessage != nil && !isSubmitting },
                 set: { if !$0 { errorMessage = nil } }
             )
         ) {
@@ -81,8 +74,139 @@ struct ResetPasswordView: View {
         }
     }
 
+    private var header: some View {
+        VStack(spacing: 8) {
+            Text("Let's reset your password")
+                .font(.system(size: 28, weight: .bold, design: .rounded))
+                .foregroundColor(.white)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("Choose a new password for your account")
+                .font(.subheadline)
+                .foregroundColor(.white.opacity(0.6))
+                .multilineTextAlignment(.center)
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var passwordField: some View {
+        VStack(spacing: 8) {
+            HStack {
+                if isPasswordVisible {
+                    TextField("", text: $password, prompt: Text("New password").foregroundColor(.white.opacity(0.35)))
+                        .textContentType(.newPassword)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .focused($focusedField, equals: .password)
+                        .foregroundColor(.white)
+                } else {
+                    SecureField("", text: $password, prompt: Text("New password").foregroundColor(.white.opacity(0.35)))
+                        .textContentType(.newPassword)
+                        .focused($focusedField, equals: .password)
+                        .foregroundColor(.white)
+                }
+
+                Button {
+                    isPasswordVisible.toggle()
+                } label: {
+                    Image(systemName: isPasswordVisible ? "eye.slash" : "eye")
+                        .foregroundColor(.white.opacity(0.5))
+                }
+            }
+            .padding(.vertical, 10)
+            .background(Color.clear)
+
+            Rectangle()
+                .fill(focusedField == .password ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .frame(height: 1.5)
+                .shadow(
+                    color: focusedField == .password ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    radius: 6
+                )
+        }
+        .animation(.easeInOut(duration: 0.2), value: focusedField)
+    }
+
+    private var confirmPasswordField: some View {
+        VStack(spacing: 8) {
+            HStack {
+                if isConfirmPasswordVisible {
+                    TextField("", text: $confirmPassword, prompt: Text("Confirm password").foregroundColor(.white.opacity(0.35)))
+                        .textContentType(.newPassword)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .focused($focusedField, equals: .confirmPassword)
+                        .foregroundColor(.white)
+                } else {
+                    SecureField("", text: $confirmPassword, prompt: Text("Confirm password").foregroundColor(.white.opacity(0.35)))
+                        .textContentType(.newPassword)
+                        .focused($focusedField, equals: .confirmPassword)
+                        .foregroundColor(.white)
+                }
+
+                Button {
+                    isConfirmPasswordVisible.toggle()
+                } label: {
+                    Image(systemName: isConfirmPasswordVisible ? "eye.slash" : "eye")
+                        .foregroundColor(.white.opacity(0.5))
+                }
+            }
+            .padding(.vertical, 10)
+            .background(Color.clear)
+
+            Rectangle()
+                .fill(focusedField == .confirmPassword ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .frame(height: 1.5)
+                .shadow(
+                    color: focusedField == .confirmPassword ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    radius: 6
+                )
+        }
+        .animation(.easeInOut(duration: 0.2), value: focusedField)
+    }
+
+    private var requirementsChecklist: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            requirementRow("At least 8 characters", isMet: password.count >= 8)
+            requirementRow("Passwords match", isMet: !password.isEmpty && password == confirmPassword)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func requirementRow(_ text: String, isMet: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: isMet ? "checkmark.circle.fill" : "circle")
+                .foregroundColor(isMet ? AppColor.brakeOrange : .white.opacity(0.3))
+            Text(text)
+                .font(.footnote)
+                .foregroundColor(isMet ? .white.opacity(0.8) : .white.opacity(0.4))
+        }
+        .animation(.easeInOut(duration: 0.15), value: isMet)
+    }
+
+    private var updateButton: some View {
+        Button(action: updatePassword) {
+            if isSubmitting {
+                ProgressView().tint(.white)
+            } else {
+                Text("Update Password")
+                    .font(.body.weight(.bold))
+                    .foregroundColor(.white)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 52)
+        .background(AppColor.brakeOrange)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .disabled(!canSubmit || isSubmitting)
+        .opacity(canSubmit ? 1 : 0.5)
+    }
+
     private var canSubmit: Bool {
-        !password.isEmpty && password == confirmPassword
+        password.count >= 8 && password == confirmPassword
     }
 
     private func updatePassword() {
