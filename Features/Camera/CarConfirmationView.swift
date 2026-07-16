@@ -9,51 +9,58 @@ struct CarConfirmationView: View {
     @State private var initialMake = ""
     @State private var initialModel = ""
     @State private var initialColor = ""
+    @State private var initialYear = ""
 
     @State private var showMakePicker = false
     @State private var showModelPicker = false
-    @State private var showColorPicker = false
     @State private var showYearPicker = false
     // Wheel picker needs a concrete Int binding — synced to viewModel.year on confirm.
     @State private var pendingYear = Calendar.current.component(.year, from: Date())
 
+    private let photoHeight: CGFloat = 320
+    private let photoCornerRadius: CGFloat = 20
+
     var body: some View {
-        VStack(spacing: 0) {
-            header
+        ZStack {
+            backgroundTint.ignoresSafeArea()
 
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 12) {
-                    photo
-                        .padding(.horizontal, 16)
+            VStack(spacing: 0) {
+                header
 
-                    if viewModel.aiResult != nil {
-                        aiMatchCard
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        photo
+                            .padding(.horizontal, 16)
+
+                        if viewModel.aiResult != nil {
+                            aiMatchCard
+                                .padding(.horizontal, 16)
+                        }
+
+                        if isEdited {
+                            revertButton
+                                .padding(.horizontal, 16)
+                        }
+
+                        detailRowsCard
+                            .padding(.horizontal, 16)
+
+                        captionField
                             .padding(.horizontal, 16)
                     }
-
-                    if isEdited {
-                        revertButton
-                            .padding(.horizontal, 16)
-                    }
-
-                    detailRowsCard
-                        .padding(.horizontal, 16)
-
-                    captionField
-                        .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 8)
                 }
-                .padding(.top, 12)
-                .padding(.bottom, 8)
-            }
 
-            bottomBar
+                bottomBar
+            }
         }
         .onAppear {
             initialMake = viewModel.make
             initialModel = viewModel.model
             initialColor = viewModel.color
-            pendingYear = viewModel.aiResult?.estimatedYearStart
-                ?? Calendar.current.component(.year, from: Date())
+            initialYear = viewModel.year
+            pendingYear = Int(viewModel.year) ?? Calendar.current.component(.year, from: Date())
             if viewModel.requiresRetake { viewModel.isShowingRetakeAlert = true }
         }
         .onChange(of: viewModel.requiresRetake) { _, newValue in
@@ -77,18 +84,44 @@ struct CarConfirmationView: View {
         return viewModel.make != initialMake
             || viewModel.model != initialModel
             || viewModel.color != initialColor
-            || !viewModel.year.isEmpty
-    }
-
-    private var yearPlaceholder: String {
-        guard let s = viewModel.aiResult?.estimatedYearStart,
-              let e = viewModel.aiResult?.estimatedYearEnd else { return "Select year" }
-        return s == e ? "Est. \(s)" : "Est. \(s)–\(e)"
+            || viewModel.year != initialYear
     }
 
     private var yearPickerRange: ClosedRange<Int> {
         let current = Calendar.current.component(.year, from: Date())
         return 1970...(current + 1)
+    }
+
+    /// Plain "Make Model" readout overlaid on the photo — separate from the
+    /// editable Make/Model rows below, which stay the actual way to change
+    /// either value. Empty until there's something real to show.
+    private var carName: String {
+        [viewModel.make, viewModel.model]
+            .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            .joined(separator: " ")
+    }
+
+    /// Dark gradient behind the car-name overlay so white text stays
+    /// legible against any photo.
+    private var bottomScrim: some View {
+        LinearGradient(
+            colors: [.clear, .black.opacity(0.55)],
+            startPoint: .center,
+            endPoint: .bottom
+        )
+    }
+
+    /// A very subtle rarity-tinted wash behind the whole screen, persistent
+    /// for as long as this screen instance is shown (resets whenever a
+    /// fresh confirmation screen appears, e.g. after a retake) — see
+    /// `RarityTier.badgeColor`.
+    private var backgroundTint: some View {
+        ZStack {
+            AppColor.background
+            if let tier = viewModel.matchedDefinition?.definition.rarityTier {
+                tier.badgeColor.opacity(0.06)
+            }
+        }
     }
 
     // MARK: - Header
@@ -119,71 +152,88 @@ struct CarConfirmationView: View {
     // MARK: - Photo
 
     private var photo: some View {
-        Image(uiImage: image)
-            .resizable()
-            .aspectRatio(contentMode: .fill)
-            .frame(height: 200)
+        ZStack {
+            Image(uiImage: image)
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+                .frame(height: photoHeight)
+                .frame(maxWidth: .infinity)
+                .clipped()
+                .cornerRadius(photoCornerRadius)
+
+            if let tier = viewModel.matchedDefinition?.definition.rarityTier {
+                PhotoBezelGlow(color: tier.badgeColor, cornerRadius: photoCornerRadius)
+                    .frame(height: photoHeight)
+                    .frame(maxWidth: .infinity)
+            } else {
+                RoundedRectangle(cornerRadius: photoCornerRadius)
+                    .stroke(AppColor.border, lineWidth: 1)
+                    .frame(height: photoHeight)
+                    .frame(maxWidth: .infinity)
+            }
+
+            bottomScrim
+                .frame(height: photoHeight)
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: photoCornerRadius))
+
+            VStack {
+                HStack {
+                    if viewModel.currentStreak >= 2 {
+                        StreakSticker(days: viewModel.currentStreak)
+                    }
+                    Spacer()
+                    if viewModel.isFirstTimeSpot {
+                        NewCarSticker()
+                    }
+                }
+                Spacer()
+                if !carName.isEmpty {
+                    Text(carName)
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundColor(.white)
+                        .shadow(color: .black.opacity(0.5), radius: 4, y: 1)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(14)
+            .frame(height: photoHeight)
             .frame(maxWidth: .infinity)
-            .clipped()
-            .cornerRadius(16)
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(AppColor.border, lineWidth: 1))
+        }
     }
 
     // MARK: - AI Match card
 
     @ViewBuilder
     private var aiMatchCard: some View {
-        if let ai = viewModel.aiResult {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .top) {
-                    Image(systemName: "sparkles")
-                        .font(.caption)
-                        .foregroundColor(AppColor.garageBlue)
-                    Text("AI Match")
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(AppColor.textFaint)
-                        .textCase(.uppercase)
-                        .kerning(0.4)
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 4) {
-                        confidenceBadge(ai.confidence)
-                        if let tier = viewModel.matchedDefinition?.definition.rarityTier {
-                            rarityBadge(tier)
-                        }
-                    }
-                }
-
+        if viewModel.aiResult != nil {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles")
+                    .font(.caption2)
+                    .foregroundColor(AppColor.garageBlue)
+                Text("AI Match")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundColor(AppColor.textFaint)
+                    .textCase(.uppercase)
+                    .kerning(0.4)
                 if !viewModel.locationLabel.isEmpty {
-                    HStack(spacing: 5) {
-                        Image(systemName: "mappin.and.ellipse")
-                            .font(.caption)
-                            .foregroundColor(AppColor.brakeOrange)
-                        Text(viewModel.locationLabel)
-                            .font(.caption.weight(.medium))
-                            .foregroundColor(AppColor.textMuted)
-                            .lineLimit(1)
-                    }
+                    Text("· \(viewModel.locationLabel)")
+                        .font(.caption2.weight(.medium))
+                        .foregroundColor(AppColor.textMuted)
+                        .lineLimit(1)
+                }
+                Spacer()
+                if let tier = viewModel.matchedDefinition?.definition.rarityTier {
+                    rarityBadge(tier)
                 }
             }
-            .padding(14)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
             .background(AppColor.raised)
-            .cornerRadius(12)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
+            .cornerRadius(10)
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(AppColor.border, lineWidth: 1))
         }
-    }
-
-    private func confidenceBadge(_ confidence: Double) -> some View {
-        let pct = Int((confidence * 100).rounded())
-        let color: Color = confidence >= CarRecognitionResult.highConfidenceThreshold
-            ? AppColor.successGreen
-            : confidence >= 0.5 ? AppColor.amber : AppColor.textFaint
-        return Text("\(pct)% match")
-            .font(.caption2.weight(.semibold))
-            .foregroundColor(color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(color.opacity(0.12))
-            .cornerRadius(4)
     }
 
     private func rarityBadge(_ tier: RarityTier) -> some View {
@@ -204,7 +254,7 @@ struct CarConfirmationView: View {
             viewModel.make = initialMake
             viewModel.model = initialModel
             viewModel.color = initialColor
-            viewModel.year = ""
+            viewModel.year = initialYear
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "sparkles")
@@ -218,80 +268,72 @@ struct CarConfirmationView: View {
     }
 
     // MARK: - Detail rows card
+    //
+    // Make/Model are the dominant, large-type fields; Year and Color are a
+    // smaller secondary row beneath — both still editable (Year via the
+    // wheel picker), except Color, which is a non-interactive swatch for
+    // now (the real color picker is coming in a later pass).
 
     private var detailRowsCard: some View {
-        VStack(spacing: 0) {
-            detailRow(label: "Make", value: viewModel.make, placeholder: "Select make") {
-                showMakePicker = true
-            }
-            .sheet(isPresented: $showMakePicker) {
-                SpotSearchablePickerSheet(
-                    title: "Choose make",
-                    options: viewModel.makeOptions,
-                    selection: $viewModel.make
-                )
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                dominantRow(label: "Make", value: viewModel.make, placeholder: "Select make") {
+                    showMakePicker = true
+                }
+                .sheet(isPresented: $showMakePicker) {
+                    SpotSearchablePickerSheet(
+                        title: "Choose make",
+                        options: viewModel.makeOptions,
+                        selection: $viewModel.make
+                    )
+                }
+
+                dominantRow(label: "Model", value: viewModel.model, placeholder: "Select model") {
+                    showModelPicker = true
+                }
+                .sheet(isPresented: $showModelPicker) {
+                    SpotModelPickerSheet(options: viewModel.modelOptions, selection: $viewModel.model)
+                }
             }
 
             Divider().background(AppColor.border)
 
-            detailRow(label: "Model", value: viewModel.model, placeholder: "Enter model") {
-                showModelPicker = true
-            }
-            .sheet(isPresented: $showModelPicker) {
-                SpotTextEditSheet(
-                    title: "Model",
-                    value: $viewModel.model,
-                    placeholder: "e.g. Civic"
-                )
-            }
-
-            Divider().background(AppColor.border)
-
-            detailRow(label: "Color", value: viewModel.color, placeholder: "Select color") {
-                showColorPicker = true
-            }
-            .sheet(isPresented: $showColorPicker) {
-                SpotSearchablePickerSheet(
-                    title: "Choose color",
-                    options: viewModel.colorOptions,
-                    selection: $viewModel.color
-                )
-            }
-
-            Divider().background(AppColor.border)
-
-            detailRow(label: "Year", value: viewModel.year, placeholder: yearPlaceholder) {
-                if let y = Int(viewModel.year) { pendingYear = y }
-                showYearPicker = true
-            }
-            .sheet(isPresented: $showYearPicker) {
-                SpotYearPickerSheet(
-                    range: yearPickerRange,
-                    selected: $pendingYear,
-                    onConfirm: { viewModel.year = "\(pendingYear)" },
-                    onClear: { viewModel.year = "" }
-                )
+            HStack(spacing: 20) {
+                secondaryYearRow
+                Spacer()
+                secondaryColorSwatch
             }
         }
+        .padding(16)
         .background(AppColor.raised)
-        .cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
+        .cornerRadius(14)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppColor.border, lineWidth: 1))
+        .sheet(isPresented: $showYearPicker) {
+            SpotYearPickerSheet(
+                range: yearPickerRange,
+                selected: $pendingYear,
+                onConfirm: { viewModel.year = "\(pendingYear)" },
+                onClear: { viewModel.year = "" }
+            )
+        }
     }
 
-    private func detailRow(
+    private func dominantRow(
         label: String,
         value: String,
         placeholder: String,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 Text(label)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(AppColor.textMuted)
-                    .frame(width: 80, alignment: .leading)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(AppColor.textFaint)
+                    .textCase(.uppercase)
+                    .kerning(0.3)
+                    .frame(width: 56, alignment: .leading)
                 Text(value.isEmpty ? placeholder : value)
-                    .font(.system(size: 14, weight: value.isEmpty ? .regular : .semibold))
+                    .font(.system(size: 22, weight: .bold))
                     .foregroundColor(value.isEmpty ? AppColor.textFaint : AppColor.textMain)
                     .lineLimit(1)
                 Spacer()
@@ -299,11 +341,52 @@ struct CarConfirmationView: View {
                     .font(.caption)
                     .foregroundColor(AppColor.textFaint)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
+            .padding(.vertical, 6)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    private var secondaryYearRow: some View {
+        Button {
+            if let y = Int(viewModel.year) { pendingYear = y }
+            showYearPicker = true
+        } label: {
+            HStack(spacing: 4) {
+                Text("Year")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(AppColor.textFaint)
+                Text(viewModel.year.isEmpty ? "—" : viewModel.year)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(viewModel.year.isEmpty ? AppColor.textFaint : AppColor.textMuted)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9))
+                    .foregroundColor(AppColor.textFaint)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Non-interactive for now — a small preview of the current color only.
+    /// The real tap-to-open swatch picker is a follow-up pass.
+    private var secondaryColorSwatch: some View {
+        HStack(spacing: 6) {
+            Text("Color")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(AppColor.textFaint)
+            Circle()
+                .fill(colorSwatchFill)
+                .frame(width: 18, height: 18)
+                .overlay(Circle().strokeBorder(AppColor.border, lineWidth: 1))
+        }
+    }
+
+    private var colorSwatchFill: Color {
+        guard !viewModel.color.isEmpty,
+              let entry = CarCatalog.colorSwatchMap.first(where: { $0.name == viewModel.color })
+        else { return AppColor.raised }
+        return entry.color
     }
 
     // MARK: - Caption
@@ -332,6 +415,8 @@ struct CarConfirmationView: View {
                     SpotScreenPhotoWarningBanner(onRetake: viewModel.retake)
                 } else if viewModel.claimStatus != .notClaimed {
                     SpotAlreadyClaimedBanner(claimStatus: viewModel.claimStatus)
+                } else if let preview = viewModel.pointPreview {
+                    SpotPointBuildupView(preview: preview)
                 } else {
                     SpotPointsBanner(
                         status: viewModel.effectiveVerificationStatus,
@@ -353,7 +438,196 @@ struct CarConfirmationView: View {
     }
 }
 
-// MARK: - Searchable picker sheet (Make / Color)
+// MARK: - Bezel glow
+
+/// Half of a rounded-rect outline traced from the top-center point down to
+/// the bottom-center point — paired with its mirror (`leading: false`) so
+/// the two halves can animate independently outward from the top and meet
+/// at the bottom, tracing the glow "down both sides" around the photo.
+private struct RoundedRectHalfOutline: Shape {
+    let cornerRadius: CGFloat
+    let leading: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let r = min(cornerRadius, rect.width / 2, rect.height / 2)
+        let topCenter = CGPoint(x: rect.midX, y: rect.minY)
+        let bottomCenter = CGPoint(x: rect.midX, y: rect.maxY)
+        let nearCorner = CGPoint(x: leading ? rect.minX : rect.maxX, y: rect.minY)
+        let farCorner = CGPoint(x: leading ? rect.minX : rect.maxX, y: rect.maxY)
+
+        path.move(to: topCenter)
+        path.addArc(tangent1End: nearCorner, tangent2End: farCorner, radius: r)
+        path.addArc(tangent1End: farCorner, tangent2End: bottomCenter, radius: r)
+        path.addLine(to: bottomCenter)
+        return path
+    }
+}
+
+/// The rarity-colored trace-in animation around the photo — plays once on
+/// appear (~1s), then settles into a slow, low-amplitude glow pulse for as
+/// long as the confirmation screen is shown (see the "glow after
+/// animation" design decision: not fully static).
+private struct PhotoBezelGlow: View {
+    let color: Color
+    let cornerRadius: CGFloat
+
+    @State private var traceProgress: CGFloat = 0
+    @State private var shadowRadius: CGFloat = 3
+    @State private var shadowOpacity: Double = 0.45
+
+    var body: some View {
+        ZStack {
+            RoundedRectHalfOutline(cornerRadius: cornerRadius, leading: true)
+                .trim(from: 0, to: traceProgress)
+                .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            RoundedRectHalfOutline(cornerRadius: cornerRadius, leading: false)
+                .trim(from: 0, to: traceProgress)
+                .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        }
+        .shadow(color: color.opacity(shadowOpacity), radius: shadowRadius)
+        .onAppear {
+            withAnimation(.easeOut(duration: 1.0)) {
+                traceProgress = 1
+            }
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
+                shadowRadius = 9
+                shadowOpacity = 0.85
+            }
+        }
+    }
+}
+
+// MARK: - Stickers
+
+/// "First time spotting this model" sticker — real signal from
+/// `CameraSpottingViewModel.isFirstTimeSpot`, never shown speculatively.
+private struct NewCarSticker: View {
+    @State private var isVisible = false
+
+    var body: some View {
+        Text("NEW CAR")
+            .font(.system(size: 11, weight: .heavy))
+            .kerning(0.4)
+            .foregroundColor(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(AppColor.teal)
+            .clipShape(Capsule())
+            .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+            .scaleEffect(isVisible ? 1 : 0.3)
+            .rotationEffect(.degrees(isVisible ? -5 : -28))
+            .opacity(isVisible ? 1 : 0)
+            .task {
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                guard !Task.isCancelled else { return }
+                withAnimation(.spring(response: 0.4, dampingFraction: 0.55)) {
+                    isVisible = true
+                }
+            }
+    }
+}
+
+/// Streak sticker — real signal from `CameraSpottingViewModel.currentStreak`
+/// (maintained server-side, see the `20260723000000_spot_streaks`
+/// migration). Only shown at 2+ so a first-ever spot doesn't read as "a
+/// streak."
+private struct StreakSticker: View {
+    let days: Int
+    @State private var isVisible = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "flame.fill")
+                .font(.system(size: 11))
+            Text("\(days) day streak")
+                .font(.system(size: 12, weight: .bold))
+        }
+        .foregroundColor(.white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(AppColor.brakeOrange)
+        .clipShape(Capsule())
+        .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+        .scaleEffect(isVisible ? 1 : 0.3)
+        .rotationEffect(.degrees(isVisible ? 5 : 28))
+        .opacity(isVisible ? 1 : 0)
+        .task {
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.55)) {
+                isVisible = true
+            }
+        }
+    }
+}
+
+// MARK: - Point build-up preview
+
+/// Animated base → bonus point reveal, shown only when
+/// `CameraSpottingViewModel.pointPreview` is non-nil (in an active game and
+/// the spot earns points). Purely decorative — `SpotSubmitButton` above is
+/// never disabled by this, and the animation plays independently of
+/// whether the user has already tapped Post.
+private struct SpotPointBuildupView: View {
+    let preview: SpotPointPreview
+
+    @State private var displayedTotal = 0
+    @State private var visibleLine: SpotPointPreviewLine?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let visibleLine {
+                Text("\(visibleLine.label) +\(visibleLine.points)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(AppColor.successGreen)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .id(visibleLine.id)
+            }
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.seal.fill")
+                    .foregroundColor(AppColor.successGreen)
+                Text("\(displayedTotal) points")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundColor(AppColor.successGreen)
+                    .contentTransition(.numericText())
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppColor.successGreen.opacity(0.12))
+        .cornerRadius(10)
+        .task { await animateBuildup() }
+    }
+
+    private func animateBuildup() async {
+        displayedTotal = 0
+        withAnimation(.easeOut(duration: 0.5)) {
+            displayedTotal = preview.basePoints
+        }
+        guard !preview.bonusLines.isEmpty else { return }
+        for line in preview.bonusLines {
+            try? await Task.sleep(nanoseconds: 550_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.3)) {
+                visibleLine = line
+                displayedTotal += line.points
+            }
+        }
+        try? await Task.sleep(nanoseconds: 1_400_000_000)
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeOut(duration: 0.3)) {
+            visibleLine = nil
+        }
+    }
+}
+
+// MARK: - Searchable picker sheet (Make)
 
 private struct SpotSearchablePickerSheet: View {
     let title: String
@@ -411,50 +685,88 @@ private struct SpotSearchablePickerSheet: View {
     }
 }
 
-// MARK: - Text edit sheet (Model)
+// MARK: - Model picker sheet (searchable, but you can also type a new one)
 
-private struct SpotTextEditSheet: View {
-    let title: String
-    @Binding var value: String
-    let placeholder: String
+/// A dropdown you can still type a brand-new value into: searches
+/// `options` as you type, and whenever the typed text doesn't exactly
+/// match an existing option, offers a "Use '<text>'" row to confirm it as
+/// a new model. Works even when `options` is empty (make not yet matched
+/// in the catalog) — the list is just always empty and typing is the only
+/// way in.
+private struct SpotModelPickerSheet: View {
+    let options: [String]
+    @Binding var selection: String
     @Environment(\.dismiss) private var dismiss
-    @State private var draft = ""
+    @State private var query = ""
+
+    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespaces) }
+
+    private var filtered: [String] {
+        let q = trimmedQuery.lowercased()
+        guard !q.isEmpty else { return options }
+        let prefix = options.filter { $0.lowercased().hasPrefix(q) }.sorted()
+        let rest = options
+            .filter { !$0.lowercased().hasPrefix(q) && $0.lowercased().contains(q) }
+            .sorted()
+        return prefix + rest
+    }
+
+    private var exactMatchExists: Bool {
+        options.contains { $0.caseInsensitiveCompare(trimmedQuery) == .orderedSame }
+    }
 
     var body: some View {
         NavigationStack {
             ZStack {
                 AppColor.background.ignoresSafeArea()
-                VStack(alignment: .leading, spacing: 16) {
-                    TextField(placeholder, text: $draft)
-                        .font(.body)
-                        .foregroundColor(AppColor.textMain)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.words)
-                        .padding(14)
-                        .background(AppColor.raised)
-                        .cornerRadius(12)
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
-                    Spacer()
+                List {
+                    if !trimmedQuery.isEmpty && !exactMatchExists {
+                        Button {
+                            selection = trimmedQuery
+                            dismiss()
+                        } label: {
+                            HStack {
+                                Image(systemName: "plus.circle.fill")
+                                    .foregroundColor(AppColor.brakeOrange)
+                                Text("Use “\(trimmedQuery)”")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundColor(AppColor.textMain)
+                                Spacer()
+                            }
+                        }
+                        .listRowBackground(AppColor.raised)
+                    }
+                    ForEach(filtered, id: \.self) { option in
+                        Button {
+                            selection = option
+                            dismiss()
+                        } label: {
+                            HStack {
+                                Text(option)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundColor(AppColor.textMain)
+                                Spacer()
+                                if option == selection {
+                                    Image(systemName: "checkmark")
+                                        .foregroundColor(AppColor.brakeOrange)
+                                }
+                            }
+                        }
+                        .listRowBackground(AppColor.raised)
+                    }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 16)
+                .scrollContentBackground(.hidden)
+                .searchable(text: $query, prompt: "Search or type a new model")
             }
-            .navigationTitle(title)
+            .navigationTitle("Choose model")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        value = draft.trimmingCharacters(in: .whitespaces)
-                        dismiss()
-                    }
-                }
             }
         }
         .preferredColorScheme(.dark)
-        .onAppear { draft = value }
     }
 }
 

@@ -42,6 +42,9 @@ struct CameraSpottingView: View {
         }
         .task { await viewModel.fetchActiveChallenge() }
         .task { await viewModel.loadMakeOptions() }
+        .task { await viewModel.loadMakeModelPairs() }
+        .task { await viewModel.loadCurrentStreak() }
+        .task { await viewModel.checkActiveGameMembership() }
         // This view is always the root of the Camera tab's own NavigationStack
         // (see RootTabView) and never pushes anything onto it, so the system
         // nav bar here is permanently empty — no title, no back button — yet

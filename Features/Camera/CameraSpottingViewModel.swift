@@ -2,6 +2,31 @@ import Foundation
 import UIKit
 import Combine
 
+/// One bonus line in the confirmation screen's point build-up preview
+/// (e.g. "Image quality +15") — see `CameraSpottingViewModel.pointPreview`.
+struct SpotPointPreviewLine: Identifiable, Equatable {
+    let label: String
+    let points: Int
+    // Each bonus type appears at most once per breakdown, so the label
+    // itself is a stable, sufficient identity — no need for a random UUID
+    // that would churn every time `pointPreview` recomputes.
+    var id: String { label }
+}
+
+/// Itemized preview of what this spot would award, for the confirmation
+/// screen's point build-up animation only — never the value actually
+/// submitted (see `pointPreview`'s doc comment). Each line is rounded
+/// independently for a stable running total as the animation reveals
+/// them one at a time; `submit()`'s real award is computed separately by
+/// `SpotScoringService.calculateSpotPoints`, which rounds once at the end,
+/// so the two totals can differ by a point or two — expected, since this
+/// is decorative.
+struct SpotPointPreview: Equatable {
+    let basePoints: Int
+    let bonusLines: [SpotPointPreviewLine]
+    var totalPoints: Int { basePoints + bonusLines.reduce(0) { $0 + $1.points } }
+}
+
 @MainActor
 final class CameraSpottingViewModel: ObservableObject {
     enum Stage: Equatable {
@@ -48,6 +73,14 @@ final class CameraSpottingViewModel: ObservableObject {
     /// `SpotAlreadyClaimedBanner` for the UI this drives — `.claimedByMe`
     /// vs. `.claimedByOther` picks different copy there.
     @Published private(set) var claimStatus: GameProgressService.ClaimStatus = .notClaimed
+    /// Whether the signed-in user has never logged a spot matched to this
+    /// car before — resolved as soon as `matchedDefinition` is final (see
+    /// `SpotScoringService.isFirstTimeSpot`), so the confirmation screen
+    /// can show a "new car" sticker before the user ever taps Post.
+    /// Best-effort and purely informational here: `submit()` still runs
+    /// its own authoritative check against the *final* re-matched
+    /// definition for the actual points award, exactly as before.
+    @Published private(set) var isFirstTimeSpot = false
 
     @Published var year = ""
     @Published var make = ""
@@ -64,6 +97,23 @@ final class CameraSpottingViewModel: ObservableObject {
     @Published private(set) var makeOptions: [String] = CarCatalog.mergedMakes(catalogMakes: [])
     /// No DB source for color — always this static list.
     let colorOptions: [String] = CarCatalog.colors
+
+    /// All known make/model pairs from the live catalog, loaded once (see
+    /// `loadMakeModelPairs()`/`CameraSpottingView`'s `.task`). Backs
+    /// `modelOptions` — same source `GarageCarEditorView` uses for its
+    /// model picker.
+    private var makeModelPairs: [(make: String, model: String)] = []
+
+    /// Model options for the currently entered make, for the Model
+    /// searchable picker. Empty (falls back to free-typed entry in the UI)
+    /// if the make hasn't matched anything in the catalog yet.
+    var modelOptions: [String] {
+        guard !make.isEmpty else { return [] }
+        let models = makeModelPairs
+            .filter { $0.make.lowercased() == make.lowercased() }
+            .map(\.model)
+        return Array(Set(models)).sorted()
+    }
 
     @Published var errorMessage: String?
     /// One-shot trigger for the blocking "That entry doesn't match…" alert —
@@ -86,9 +136,23 @@ final class CameraSpottingViewModel: ObservableObject {
     private let notificationService = NotificationService()
     private let challengeService   = ChallengeService()
     private let gameProgressService = GameProgressService()
+    private let gameService        = GameService()
+    private let userService        = UserService()
 
     // Populated at init so the camera submit can tag the spot to the active challenge.
     private var activeChallengeID: UUID?
+
+    /// The user's current spotting streak going into this spot (i.e. not
+    /// counting this one — it hasn't been posted yet). Drives the streak
+    /// sticker and the "Streak" line in the point build-up preview. See
+    /// `loadCurrentStreak()`.
+    @Published private(set) var currentStreak = 0
+
+    /// Whether the signed-in user is currently a participant in any active
+    /// Spot Race game — gates the point build-up animation, which per
+    /// product direction should only appear when points actually matter
+    /// (see `SpotScoringService`'s doc comment). See `checkActiveGameMembership()`.
+    @Published private(set) var isInActiveGame = false
 
     var canSubmit: Bool {
         !make.trimmingCharacters(in: .whitespaces).isEmpty
@@ -132,10 +196,67 @@ final class CameraSpottingViewModel: ObservableObject {
     /// the AI itself came back verified — see `ScreenPhotoDetector`.
     var earnsPoints: Bool { effectiveVerificationStatus == .verified && !isLikelyScreenPhoto }
 
+    /// Preview point breakdown for the confirmation screen's point
+    /// build-up animation — `nil` when there's nothing to show (no points,
+    /// no catalog match, or the user isn't in an active game; per product
+    /// direction points only surface within a game — see
+    /// `SpotScoringService`'s doc comment).
+    ///
+    /// Deliberately frozen from whatever `matchedDefinition`/`aiResult`
+    /// already resolved to: editing Make/Model/Color/Year on this screen
+    /// never changes `earnsPoints` (that's driven by the AI's own
+    /// confidence, not the user-typed fields), so there is nothing here
+    /// that needs recomputing as the user edits. `submit()` still performs
+    /// its own independent, authoritative calculation against the final
+    /// re-matched definition — this is a preview only.
+    var pointPreview: SpotPointPreview? {
+        guard isInActiveGame, earnsPoints, let match = matchedDefinition else { return nil }
+
+        let basePoints = match.definition.basePoints
+        let base = Double(basePoints)
+
+        let isHighConfidenceExactModel = aiResult?.verificationStatus == .verified
+            && (aiResult?.confidence ?? 0) >= CarRecognitionResult.highConfidenceThreshold
+            && (match.quality == .exactWithTrim || match.quality == .makeModelYear)
+
+        var lines: [SpotPointPreviewLine] = []
+        if let localQualityScore {
+            let points = Int((base * SpotScoringService.Bonus.maxPhotoQuality * min(1, max(0, localQualityScore))).rounded())
+            if points > 0 { lines.append(SpotPointPreviewLine(label: "Image quality", points: points)) }
+        }
+        if isFirstTimeSpot {
+            let points = Int((base * SpotScoringService.Bonus.firstTimeSpot).rounded())
+            if points > 0 { lines.append(SpotPointPreviewLine(label: "First-time spot", points: points)) }
+        }
+        if isHighConfidenceExactModel {
+            let points = Int((base * SpotScoringService.Bonus.highConfidenceExactModel).rounded())
+            if points > 0 { lines.append(SpotPointPreviewLine(label: "Exact match", points: points)) }
+        }
+        let streakFraction = SpotScoringService.streakBonus(currentStreakLength: currentStreak)
+        if streakFraction > 0 {
+            let points = Int((base * streakFraction).rounded())
+            if points > 0 { lines.append(SpotPointPreviewLine(label: "Streak bonus", points: points)) }
+        }
+
+        return SpotPointPreview(basePoints: basePoints, bonusLines: lines)
+    }
+
     /// Call once when the camera screen appears so the active challenge ID is
     /// ready by the time the user hits Submit.
     func fetchActiveChallenge() async {
         activeChallengeID = (try? await challengeService.fetchActiveChallenge())?.id
+    }
+
+    /// Call once when the camera screen appears — best-effort, defaults to
+    /// 0 (no streak sticker/line) on failure.
+    func loadCurrentStreak() async {
+        currentStreak = (try? await userService.fetchCurrentStreak()) ?? 0
+    }
+
+    /// Call once when the camera screen appears — best-effort, defaults to
+    /// false (no point animation) on failure.
+    func checkActiveGameMembership() async {
+        isInActiveGame = ((try? await gameService.fetchActiveGamesForCurrentUser()) ?? []).isEmpty == false
     }
 
     /// Merges the live catalog's makes into `makeOptions`. Best-effort —
@@ -143,6 +264,13 @@ final class CameraSpottingViewModel: ObservableObject {
     func loadMakeOptions() async {
         guard let catalogMakes = try? await carDefinitionService.fetchDistinctMakes() else { return }
         makeOptions = CarCatalog.mergedMakes(catalogMakes: catalogMakes)
+    }
+
+    /// Loads the make/model pairs `modelOptions` filters against.
+    /// Best-effort — on failure Model just falls back to free-typed entry.
+    func loadMakeModelPairs() async {
+        guard let pairs = try? await carDefinitionService.fetchDistinctMakeModels() else { return }
+        makeModelPairs = pairs
     }
 
     /// Kicks off blur → crop → upload → recognize → confirm once the user takes a photo.
@@ -232,8 +360,10 @@ final class CameraSpottingViewModel: ObservableObject {
         // above) — best-effort, never blocks the confirmation screen.
         if let matchedDefinition {
             claimStatus = await gameProgressService.claimStatus(forCarDefinitionID: matchedDefinition.definition.id)
+            isFirstTimeSpot = (try? await scoringService.isFirstTimeSpot(carDefinitionID: matchedDefinition.definition.id)) ?? false
         } else {
             claimStatus = .notClaimed
+            isFirstTimeSpot = false
         }
 
         // Location isn't needed until submit — resolve it in the background
@@ -289,11 +419,11 @@ final class CameraSpottingViewModel: ObservableObject {
     }
 
     /// Prefills the form from the AI guess. Make/model/color always
-    /// prefill. Year is deliberately left blank — the AI only ever returns
-    /// a broad estimated range (shown separately in `AIRecognitionCard`),
-    /// never a specific year to prefill, so the user types the exact year
-    /// themselves. Trim is always left to the user — the AI no longer
-    /// identifies it (see `CarRecognitionResult`).
+    /// prefill. Year prefills to the median of the AI's estimated range
+    /// (rounded up), still freely editable via the year picker — the AI
+    /// never returns a single year, only a broad range. Trim is always
+    /// left to the user — the AI no longer identifies it (see
+    /// `CarRecognitionResult`).
     private func applyRecognition(_ result: CarRecognitionResult) {
         aiResult = result
         // The server sanitizes a missing guess to the literal string
@@ -303,6 +433,15 @@ final class CameraSpottingViewModel: ObservableObject {
         make = Self.isRealGuess(result.make) ? result.make : ""
         model = Self.isRealGuess(result.model) ? result.model : ""
         color = Self.isRealGuess(result.color) ? result.color : ""
+        // The AI only ever returns a broad estimated range, never a single
+        // year — prefill with the range's median (rounded up on a tie) as
+        // a concrete, still-editable starting guess rather than leaving
+        // the field blank.
+        if let start = result.estimatedYearStart, let end = result.estimatedYearEnd {
+            year = "\((start + end + 1) / 2)"
+        } else {
+            year = ""
+        }
     }
 
     /// Whether an AI-returned make/color string is an actual guess, as
@@ -345,6 +484,7 @@ final class CameraSpottingViewModel: ObservableObject {
         localQualityScore = nil
         isLikelyScreenPhoto = false
         claimStatus = .notClaimed
+        isFirstTimeSpot = false
         uploadedImageURL = nil
         year = ""; make = ""; model = ""; color = ""; trim = ""; caption = ""; locationLabel = ""
         latitude = nil; longitude = nil

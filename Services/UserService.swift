@@ -187,6 +187,31 @@ final class UserService {
             .execute()
     }
 
+    // MARK: - Spot streak
+    //
+    // `current_streak` is a maintained counter on `user_settings`, updated
+    // by the `trg_update_spot_streak` DB trigger whenever a spot is
+    // inserted (see the `20260723000000_spot_streaks` migration) — never
+    // written from the client. A missing row means no spot posted yet, so
+    // reads as 0.
+
+    func fetchCurrentStreak() async throws -> Int {
+        let userID = try await requireUserID()
+        struct Row: Decodable {
+            let currentStreak: Int
+            enum CodingKeys: String, CodingKey {
+                case currentStreak = "current_streak"
+            }
+        }
+        let rows: [Row] = try await supabase
+            .from("user_settings")
+            .select("current_streak")
+            .eq("user_id", value: userID)
+            .execute()
+            .value
+        return rows.first?.currentStreak ?? 0
+    }
+
     // MARK: - Stats privacy
 
     /// Whether `id`'s Spotted/Cars/Friends stats and garage are visible to
