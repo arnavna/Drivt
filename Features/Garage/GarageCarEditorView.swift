@@ -509,11 +509,10 @@ private struct AddCarWizardView: View {
         }
         .frame(width: swatchSize + 10, height: swatchSize + 10)
         .animation(.easeInOut(duration: 0.12), value: color)
-        .overlay(
-            ColorPickerPresenter(color: $customColorPickerColor, isPresented: $showColorPicker)
-                .frame(width: 0, height: 0)
-                .allowsHitTesting(false)
-        )
+        .sheet(isPresented: $showColorPicker) {
+            ColorPickerBridge(color: $customColorPickerColor)
+                .ignoresSafeArea()
+        }
     }
 
     private func modChip(_ modType: ModificationType) -> some View {
@@ -875,50 +874,31 @@ private struct AddCarWizardView: View {
     }
 }
 
-// Presents UIColorPickerViewController through UIKit's own present() so it
-// gets the correct modal backdrop — embedding it directly in a SwiftUI .sheet
-// causes the picker's background to bleed through the underlying screen.
-private struct ColorPickerPresenter: UIViewControllerRepresentable {
+// Thin bridge that owns UIColorPickerViewController and pipes color
+// selections back via a binding. All presentation is handled by SwiftUI's
+// .sheet modifier — no present/dismiss logic lives here, which eliminates
+// the hasPresentedPicker flag and the side-effects it caused (stuck state
+// on double-tap, phantom re-presentation after step navigation).
+private struct ColorPickerBridge: UIViewControllerRepresentable {
     @Binding var color: Color
-    @Binding var isPresented: Bool
+    @Environment(\.dismiss) private var dismiss
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIViewController(context: Context) -> UIViewController {
-        UIViewController()
+    func makeUIViewController(context: Context) -> UIColorPickerViewController {
+        let picker = UIColorPickerViewController()
+        picker.selectedColor = UIColor(color)
+        picker.supportsAlpha = false
+        picker.view.backgroundColor = .systemBackground
+        picker.delegate = context.coordinator
+        return picker
     }
 
-    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
-        if isPresented,
-           uiViewController.presentedViewController == nil,
-           !context.coordinator.hasPresentedPicker {
-            context.coordinator.hasPresentedPicker = true
-            DispatchQueue.main.async {
-                guard uiViewController.view.window != nil else { return }
-                let picker = UIColorPickerViewController()
-                picker.selectedColor = UIColor(self.color)
-                picker.supportsAlpha = false
-                picker.delegate = context.coordinator
-                uiViewController.present(picker, animated: true)
-            }
-        } else if !isPresented {
-            context.coordinator.hasPresentedPicker = false
-            if uiViewController.presentedViewController != nil {
-                uiViewController.dismiss(animated: true)
-            }
-        }
-    }
+    func updateUIViewController(_ uiViewController: UIColorPickerViewController, context: Context) {}
 
     class Coordinator: NSObject, UIColorPickerViewControllerDelegate {
-        let parent: ColorPickerPresenter
-        // Prevents re-presenting the picker when the eyedropper temporarily
-        // dismisses UIColorPickerViewController internally — without this,
-        // updateUIViewController sees presentedViewController == nil while
-        // isPresented is still true and tries to present a second picker,
-        // crashing the app.
-        var hasPresentedPicker = false
-
-        init(_ parent: ColorPickerPresenter) { self.parent = parent }
+        let parent: ColorPickerBridge
+        init(_ parent: ColorPickerBridge) { self.parent = parent }
 
         func colorPickerViewController(
             _ viewController: UIColorPickerViewController,
@@ -929,8 +909,7 @@ private struct ColorPickerPresenter: UIViewControllerRepresentable {
         }
 
         func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
-            hasPresentedPicker = false
-            parent.isPresented = false
+            parent.dismiss()
         }
     }
 }
