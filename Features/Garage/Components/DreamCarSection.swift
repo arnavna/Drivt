@@ -188,7 +188,7 @@ private struct DreamCarCard: View {
         // identically bounded.
         VStack(alignment: .leading, spacing: 0) {
             ZStack {
-                if let car {
+                if car != nil {
                     // maxHeight: .infinity, same reasoning as GarageCarCard's
                     // hero — a fixed height under-claimed space and let the
                     // ZStack's .bottomTrailing alignment drift it off-center.
@@ -227,14 +227,25 @@ private struct DreamCarCard: View {
                         Text(car?.displayTitle ?? emptyTitle)
                             .font(.system(size: 19, weight: .bold))
                             .foregroundColor(GAC.textMain)
-                        Text(subtitle)
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(GAC.textMuted)
-                            .lineLimit(2)
-                            // Locks the title's position regardless of
-                            // whether this line has content — see
-                            // GarageCarCard's hero for the same fix.
-                            .frame(minHeight: 18, alignment: .top)
+                        SwiftUI.Group {
+                            if let car {
+                                HStack(spacing: 0) {
+                                    if let nickname = car.nickname {
+                                        Text(nickname + " · ")
+                                            .font(.system(size: 14, weight: .medium))
+                                            .foregroundColor(GAC.textMuted)
+                                    }
+                                    if let color = car.color {
+                                        CarColorValueView(colorValue: color, showSwatch: false, fontSize: 14)
+                                    }
+                                }
+                            } else {
+                                Text(emptySubtitle)
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundColor(GAC.textMuted)
+                            }
+                        }
+                        .frame(minHeight: 18, alignment: .top)
                     }
                     Spacer()
 
@@ -292,13 +303,6 @@ private struct DreamCarCard: View {
         }
     }
 
-    /// Same nickname/color join as `GarageCarCard`'s hero subtitle, instead
-    /// of the old notes-or-"Someday car" fallback — shows this specific
-    /// car's actual color rather than generic placeholder copy.
-    private var subtitle: String {
-        guard let car else { return emptySubtitle }
-        return [car.nickname, car.color].compactMap { $0 }.joined(separator: " · ")
-    }
 
     /// Same sharp accent-fade treatment as `GarageCarCard`'s hero. Tinted by
     /// the car's own paint color when recognized, falling back to amber (the

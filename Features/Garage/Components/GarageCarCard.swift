@@ -68,15 +68,29 @@ struct GarageCarCard: View {
                         Text(car?.displayTitle ?? emptyTitle)
                             .font(.system(size: 19, weight: .bold))
                             .foregroundColor(GAC.textMain)
-                        Text(car != nil ? subtitle : emptySubtitle)
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(GAC.textMuted)
-                            // Locks the title's position regardless of
-                            // whether this line has content — a car with no
-                            // nickname/color joins to an empty string, which
-                            // otherwise collapses to near-zero height and
-                            // pulls the title down to fill the gap.
-                            .frame(minHeight: 18, alignment: .top)
+                        SwiftUI.Group {
+                            if let car {
+                                HStack(spacing: 0) {
+                                    if let nickname = car.nickname {
+                                        Text(nickname + " · ")
+                                            .font(.system(size: 14, weight: .medium))
+                                            .foregroundColor(GAC.textMuted)
+                                    }
+                                    if let color = car.color {
+                                        CarColorValueView(colorValue: color, showSwatch: false, fontSize: 14)
+                                    }
+                                }
+                            } else {
+                                Text(emptySubtitle)
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundColor(GAC.textMuted)
+                            }
+                        }
+                        // Locks the title's position regardless of
+                        // whether this line has content — a car with no
+                        // nickname/color otherwise collapses to near-zero
+                        // height and pulls the title down to fill the gap.
+                        .frame(minHeight: 18, alignment: .top)
                     }
                     Spacer()
 
@@ -165,10 +179,6 @@ struct GarageCarCard: View {
         car?.mappedColor ?? GAC.blue
     }
 
-    private var subtitle: String {
-        guard let car else { return "" }
-        return [car.nickname, car.color].compactMap { $0 }.joined(separator: " · ")
-    }
 }
 
 #Preview {

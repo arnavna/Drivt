@@ -297,6 +297,8 @@ struct GarageCarDetailView: View {
 /// Used in GarageCarDetailView and the Step 7 wizard summary.
 struct CarColorValueView: View {
     let colorValue: String
+    var showSwatch: Bool = true
+    var fontSize: CGFloat = 14
 
     var body: some View {
         if colorValue.hasPrefix("#") {
@@ -309,20 +311,28 @@ struct CarColorValueView: View {
     @ViewBuilder
     private var hexColorView: some View {
         if let resolved = Color(hexString: colorValue) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(resolved)
-                    .frame(width: 12, height: 12)
-                    .overlay(Circle().strokeBorder(GAC.border.opacity(0.5), lineWidth: 0.5))
+            if showSwatch {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(resolved)
+                        .frame(width: 12, height: 12)
+                        .overlay(Circle().strokeBorder(GAC.border.opacity(0.5), lineWidth: 0.5))
+                    Text(Color.colorFamilyName(hex: colorValue))
+                        .font(.system(size: fontSize, weight: .semibold))
+                        .foregroundColor(resolved)
+                        .shadow(color: resolved.needsContrastShadow ? .black.opacity(0.6) : .clear,
+                                radius: 1, x: 0, y: 1)
+                }
+            } else {
                 Text(Color.colorFamilyName(hex: colorValue))
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: fontSize, weight: .semibold))
                     .foregroundColor(resolved)
                     .shadow(color: resolved.needsContrastShadow ? .black.opacity(0.6) : .clear,
                             radius: 1, x: 0, y: 1)
             }
         } else {
             Text(colorValue)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: fontSize, weight: .semibold))
                 .foregroundColor(GAC.textMain)
         }
     }
@@ -330,7 +340,7 @@ struct CarColorValueView: View {
     private var namedColorView: some View {
         let namedColor = CarCatalog.colorSwatchMap.first { $0.name == colorValue }?.color
         return Text(colorValue)
-            .font(.system(size: 14, weight: .semibold))
+            .font(.system(size: fontSize, weight: .semibold))
             .foregroundColor(namedColor ?? GAC.textMain)
             .shadow(color: (namedColor?.needsContrastShadow ?? false) ? .black.opacity(0.6) : .clear,
                     radius: 1, x: 0, y: 1)
