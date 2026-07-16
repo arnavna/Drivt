@@ -34,6 +34,7 @@ struct ActiveGameView: View {
 
                         if let myEntry = viewModel.myLeaderboardEntry {
                             yourProgressCard(myEntry, game: details.game)
+                            mySpotsEntryCard(myEntry, game: details.game)
                         }
 
                         leaderboardSection(details.leaderboard)
@@ -216,38 +217,57 @@ struct ActiveGameView: View {
                     .font(.caption)
                     .foregroundColor(GC.textFaint)
             }
-
-            // Nested inside the progress card, not a separate section on
-            // the page — keeps the active game screen from growing
-            // cluttered no matter how many cars someone's spotted, while
-            // still reading as a natural extension of "here's your
-            // progress" rather than an unrelated tap target. The full,
-            // sortable list lives on its own screen (MySpotsView) instead
-            // of expanding inline, since that scales cleanly to a large
-            // collection where an inline expansion or a bottom sheet
-            // wouldn't.
-            Divider().background(GC.border)
-            NavigationLink {
-                MySpotsView(gameID: game.id, repeatPolicy: game.repeatPolicy)
-            } label: {
-                HStack(spacing: 6) {
-                    Text("Your Spots")
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(GC.textMuted)
-                    Spacer()
-                    Text("\(entry.qualifyingSpotCount)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(GC.textMain)
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.bold))
-                        .foregroundColor(GC.textFaint)
-                }
-            }
         }
         .padding(16)
         .background(GC.raised)
         .cornerRadius(14)
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(GC.border, lineWidth: 1))
+    }
+
+    /// Its own fully separate card, not nested inside `yourProgressCard` —
+    /// an earlier pass made this a tiny caption-sized row buried in that
+    /// card specifically to stay minimal, which ended up reading as too
+    /// easy to miss entirely. Orange-tinted (this app's own primary-
+    /// action color, already used for buttons/live badges elsewhere in
+    /// Games) so it reads as a real, tappable destination rather than
+    /// another stat line. The full, sortable list still lives on its own
+    /// screen (`MySpotsView`), not expanded inline — that part's unchanged,
+    /// it's just the entry point into it that needed to be louder.
+    private func mySpotsEntryCard(_ entry: GameLeaderboardEntry, game: Game) -> some View {
+        NavigationLink {
+            MySpotsView(gameID: game.id, repeatPolicy: game.repeatPolicy)
+        } label: {
+            HStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 11)
+                        .fill(GC.orange.opacity(0.16))
+                        .frame(width: 44, height: 44)
+                    Image(systemName: "car.2.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(GC.orangeText)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Your Spots")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(GC.textMain)
+                    Text("\(entry.qualifyingSpotCount) car\(entry.qualifyingSpotCount == 1 ? "" : "s") claimed")
+                        .font(.caption)
+                        .foregroundColor(GC.textMuted)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundColor(GC.orangeText)
+            }
+            .padding(16)
+            .background(GC.orange.opacity(0.10))
+            .cornerRadius(14)
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(GC.orange.opacity(0.35), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Leaderboard
