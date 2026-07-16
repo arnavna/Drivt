@@ -2,23 +2,24 @@ import SwiftUI
 import NukeUI
 import Nuke
 
-/// "Your Spots" — every car claimed in a Spot Race game, grouped by
+/// "Game Spots" — every car claimed in a Spot Race game, grouped by
 /// rarity, with a Mine / Everyone toggle. Deliberately its own screen,
 /// not an inline accordion on `ActiveGameView`: the whole point is
 /// keeping the active game page uncluttered no matter how many cars
 /// someone has spotted, and a long list needs its own room that an
 /// inline expansion or a bottom sheet doesn't comfortably have.
+///
+/// Title is always "Game Spots", not split by `repeatPolicy` — a prior
+/// version showed "Your Spots" for Standard-mode games, but both your own
+/// and everyone's spots are always visible here (via the Mine/Everyone
+/// toggle) regardless of mode, so a single title is both simpler and more
+/// accurate.
 struct MySpotsView: View {
     @StateObject private var viewModel: MySpotsViewModel
-    /// "Your Spots" for a Standard-mode game, "Game Spots" for Challenge
-    /// — Challenge mode's whole point is that a car isn't only *yours*
-    /// once claimed, it's off-limits to everyone, so the title shouldn't
-    /// imply personal ownership the way "Your Spots" does.
-    private let title: String
+    private let title = "Game Spots"
 
-    init(gameID: UUID, repeatPolicy: GameRepeatPolicy) {
+    init(gameID: UUID) {
         _viewModel = StateObject(wrappedValue: MySpotsViewModel(gameID: gameID))
-        title = repeatPolicy == .global ? "Game Spots" : "Your Spots"
     }
 
     var body: some View {
@@ -189,6 +190,6 @@ struct MySpotsView: View {
 
 #Preview {
     NavigationStack {
-        MySpotsView(gameID: UUID(), repeatPolicy: .perUser)
+        MySpotsView(gameID: UUID())
     }
 }

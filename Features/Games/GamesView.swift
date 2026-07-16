@@ -10,6 +10,7 @@ struct GamesView: View {
     @State private var navigationPath = NavigationPath()
     @State private var currentUserID: UUID?
     @State private var previewedUserID: UUID?
+    @State private var previewedSpot: SpotActivity?
     @State private var selectedGroup: GroupDisplayItem?
     @State private var showCreateGroup = false
     @State private var showSettings = false
@@ -125,6 +126,9 @@ struct GamesView: View {
         .sheet(item: $previewedUserID) { userID in
             ProfilePreviewView(userID: userID)
         }
+        .sheet(item: $previewedSpot) { spotActivity in
+            GameSpotDetailSheet(spotActivity: spotActivity)
+        }
         .sheet(isPresented: $showCreateGroup) {
             CreateGroupView(
                 friends:  groupsViewModel.acceptedFriends,
@@ -188,7 +192,12 @@ struct GamesView: View {
                     onSeeFullLeaderboard: { navigationPath.append(featured.id) }
                 )
                 if let latestSpot = gamesViewModel.featuredRecentSpots.first {
-                    MostRecentSpotCard(spot: latestSpot)
+                    Button {
+                        previewedSpot = spotActivity(for: latestSpot)
+                    } label: {
+                        MostRecentSpotCard(spot: latestSpot)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
 
@@ -206,6 +215,37 @@ struct GamesView: View {
                 }
             }
         }
+    }
+
+    /// Builds a `SpotActivity` from `GameQualifyingSpot`'s own fields, for
+    /// `MostRecentSpotCard`'s detail sheet — same conversion and same
+    /// reasoning as `ActiveGameView.spotActivity(for:)`: `id` must be the
+    /// spot's real `activities.id` (from `gamesViewModel.activityIDsBySpot`),
+    /// not `spot.spotID`, or comments silently break.
+    private func spotActivity(for spot: GameQualifyingSpot) -> SpotActivity {
+        SpotActivity(
+            id: gamesViewModel.activityIDsBySpot[spot.spotID] ?? spot.spotID,
+            spot: Spot(
+                id: spot.spotID, spotterID: spot.userID, make: spot.make, model: spot.model,
+                year: spot.year, imageURL: spot.imageURL, locationLabel: spot.locationLabel,
+                spottedAt: spot.createdAt
+            ),
+            actorID: spot.userID,
+            personName: spot.spotterLabel,
+            avatarURL: nil,
+            timeAgo: timeAgoLabel(spot.createdAt)
+        )
+    }
+
+    private func timeAgoLabel(_ date: Date) -> String {
+        let seconds = max(0, Date().timeIntervalSince(date))
+        let minutes = Int(seconds / 60)
+        let hours = minutes / 60
+        let days = hours / 24
+        if days > 0 { return "\(days)d ago" }
+        if hours > 0 { return "\(hours)h ago" }
+        if minutes > 0 { return "\(minutes)m ago" }
+        return "just now"
     }
 }
 

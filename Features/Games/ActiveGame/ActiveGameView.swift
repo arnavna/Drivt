@@ -34,10 +34,14 @@ struct ActiveGameView: View {
 
                         if let myEntry = viewModel.myLeaderboardEntry {
                             yourProgressCard(myEntry, game: details.game)
-                            mySpotsEntryCard(myEntry, game: details.game)
                         }
 
                         leaderboardSection(details.leaderboard)
+
+                        if let myEntry = viewModel.myLeaderboardEntry {
+                            mySpotsEntryCard(myEntry, game: details.game)
+                        }
+
                         recentSpotsSection(details.recentSpots)
                         participantsSection(details.participants)
 
@@ -235,7 +239,7 @@ struct ActiveGameView: View {
     /// it's just the entry point into it that needed to be louder.
     private func mySpotsEntryCard(_ entry: GameLeaderboardEntry, game: Game) -> some View {
         NavigationLink {
-            MySpotsView(gameID: game.id, repeatPolicy: game.repeatPolicy)
+            MySpotsView(gameID: game.id)
         } label: {
             HStack(spacing: 14) {
                 ZStack {
@@ -248,7 +252,7 @@ struct ActiveGameView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Your Spots")
+                    Text("Game Spots")
                         .font(.subheadline.weight(.bold))
                         .foregroundColor(GC.textMain)
                     Text("\(entry.qualifyingSpotCount) car\(entry.qualifyingSpotCount == 1 ? "" : "s") claimed")

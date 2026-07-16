@@ -12,6 +12,13 @@ final class GamesViewModel: ObservableObject {
     /// Real recent qualifying spots for the featured game, newest first —
     /// what the Now Playing card's "latest spot" section shows.
     @Published private(set) var featuredRecentSpots: [GameQualifyingSpot] = []
+    /// Keyed by `car_spots.id` → its `car_spotted` activity row id, for the
+    /// one spot `MostRecentSpotCard` shows — same purpose and
+    /// fallback-to-spot-id-on-miss reasoning as
+    /// `ActiveGameViewModel.activityIDsBySpot`. Only resolved for
+    /// `featuredRecentSpots.first`, since that's the only spot this page
+    /// ever renders a detail sheet for.
+    @Published private(set) var activityIDsBySpot: [UUID: UUID] = [:]
     /// The signed-in user's pending game invites — rendered as inline
     /// cards at the top of `GamesView`, always visible (no bell/sheet).
     @Published private(set) var pendingInvites: [GameInvite] = []
@@ -25,6 +32,7 @@ final class GamesViewModel: ObservableObject {
 
     private let gameService = GameService()
     private let userService = UserService()
+    private let activityService = ActivityService()
 
     /// In-flight `load()` call, if any — cancelled before a new one starts so
     /// the initial `.task` and the post-game-creation `Task { load() }` call
@@ -69,9 +77,23 @@ final class GamesViewModel: ObservableObject {
                 let details = try await gameService.fetchGameDetails(gameID: featured.id)
                 featuredLeaderboard = details.leaderboard
                 featuredRecentSpots = details.recentSpots
+
+                // Best-effort, same reasoning as ActiveGameViewModel's own
+                // version of this fetch — a hiccup here just leaves
+                // activityIDsBySpot empty, and the detail sheet falls back
+                // to the spot's own id (comments show 0 / can't post)
+                // rather than blocking the rest of the page.
+                if let latestSpotID = featuredRecentSpots.first?.spotID {
+                    activityIDsBySpot = (try? await activityService.fetchActivityIDs(
+                        forSpotIDs: [latestSpotID]
+                    )) ?? [:]
+                } else {
+                    activityIDsBySpot = [:]
+                }
             } else {
                 featuredLeaderboard = []
                 featuredRecentSpots = []
+                activityIDsBySpot = [:]
             }
             errorMessage = nil
         } onError: { message in
