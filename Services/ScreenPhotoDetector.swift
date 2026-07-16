@@ -27,52 +27,51 @@ import Vision
 /// `score` — see its own doc comment for why.
 enum ScreenPhotoDetector {
     /// `VNDetectRectanglesRequest.minimumSize` is a fraction of *image
-    /// area*, not of a linear dimension — a 0.5 here (the original value)
-    /// demanded the candidate rectangle cover half the frame's pixels,
-    /// which a handheld photo of a laptop/phone screen at a natural
-    /// distance essentially never does (Vision's own SDK default is
-    /// 0.2). That mismatch is why this detector never fired on real
-    /// test photos despite "blatantly obvious" glare/bezels/UI chrome.
-    /// 0.15 still requires the screen to be a genuinely prominent subject
-    /// of the frame, not an incidental rectangle in the background.
-    private static let minRectangleCoverage: Float = 0.15
-    /// Vision's own default is 0.5 — 0.85 (the original value) demanded a
-    /// near-ideal candidate, which glare/moiré/off-axis screen photos
-    /// routinely fall short of. 0.6 stays above the default (still
-    /// deliberately conservative) without requiring a studio-clean shot.
-    private static let minRectangleConfidence: Float = 0.6
+    /// area*, not of a linear dimension. Real-world testing since the
+    /// 0.5 → 0.15 retune confirmed real screen photos are being caught
+    /// with room to spare and no observed false fires on real cars —
+    /// 0.10 pushes further in the same direction: a rectangle only needs
+    /// to cover a tenth of the frame, catching a screen photographed
+    /// further back or only partially filling the shot.
+    private static let minRectangleCoverage: Float = 0.10
+    /// Vision's own default is 0.5. Dropped to match it exactly (down
+    /// from 0.6) now that testing shows this isn't where false positives
+    /// come from — the two-signals-must-agree combining rule below is
+    /// still what actually guards against a real car's window or a
+    /// storefront tripping this alone.
+    private static let minRectangleConfidence: Float = 0.5
     /// Band around common screen aspect ratios, expressed as short:long
-    /// side (orientation-independent) — 16:9 ≈ 0.56, 16:10 = 0.625,
-    /// 3:2 ≈ 0.67, 4:3 = 0.75. Widened from the original 0.5...0.8 to
-    /// also cover a modern tall phone screen held in portrait (≈9:19.5 ≈
-    /// 0.46, previously just outside the band — a very common real case:
-    /// a phone showing a car listing, not just a laptop/monitor) up
-    /// through a near-square tablet.
-    private static let screenAspectRatioRange: ClosedRange<Float> = 0.35...0.85
+    /// side (orientation-independent). Widened again from 0.35...0.85 —
+    /// catches a more off-axis/foreshortened shot of a screen (common
+    /// when someone's not holding the camera square-on to a laptop) at
+    /// the cost of also matching a slightly wider range of ordinary
+    /// rectangular objects, which is fine precisely because this signal
+    /// alone still can't trigger a positive.
+    private static let screenAspectRatioRange: ClosedRange<Float> = 0.3...0.9
     /// Screen photos legitimately vary a lot in how much legible text
-    /// Vision can pull out — a single clean listing photo has far less
-    /// on-screen chrome than a busy search-results page, and glare/moiré
-    /// from photographing a screen actively hurts OCR confidence, working
-    /// against this signal in exactly the cases it's meant to catch. 6
-    /// (the original value) demanded a text-dense page; 4 still requires
-    /// multiple distinct legible clusters — a real car photo's plate/badge
-    /// alone won't clear it — without requiring a whole webpage's worth.
-    private static let minTextRegionsForScreen = 4
+    /// Vision can pull out, and glare/moiré from photographing a screen
+    /// actively hurts OCR confidence — working against this signal in
+    /// exactly the cases it's meant to catch. Dropped from 4 to 3: still
+    /// requires multiple distinct legible clusters (a real car photo's
+    /// plate/badge alone won't clear it), just not as many.
+    private static let minTextRegionsForScreen = 3
 
     /// Case-insensitive substrings that, if OCR reads them anywhere in
     /// frame, strongly suggest the camera is pointed at a browser/app UI
-    /// rather than a real car — URLs and common web-listing/marketplace
-    /// chrome someone photographing a "spot" off a screen would plausibly
-    /// have open. Deliberately generic web/marketplace terms only, not
-    /// car-specific words (a real dealer lot sign legitimately says
-    /// "search inventory" or similar without being a screen photo on its
-    /// own — this is one weighted signal among three, not a standalone
-    /// rejection).
+    /// rather than a real car — URLs, common web-listing/marketplace
+    /// chrome, and social apps someone photographing a "spot" off a
+    /// screen would plausibly have open. Deliberately generic web/app
+    /// terms only, not car-specific words (a real dealer lot sign
+    /// legitimately says "search inventory" or similar without being a
+    /// screen photo on its own — this is one weighted signal among
+    /// three, not a standalone rejection).
     private static let browserUIKeywords: [String] = [
         "http://", "https://", "www.", ".com", ".net", ".org",
         "google images", "search results", "sign in", "log in",
         "add to cart", "add to favorites", "cargurus", "autotrader",
-        "cars.com", "craigslist", "marketplace", "ebay motors", "carfax"
+        "cars.com", "craigslist", "marketplace", "ebay motors", "carfax",
+        "buy now", "make an offer", "for sale", "asking price", "vin:",
+        "mileage:", "instagram", "facebook", "pinterest", "screenshot"
     ]
 
     /// Combined weighted score at/above this reports positive. Calibrated
