@@ -48,8 +48,6 @@ struct WelcomeView: View {
                     SignInView(path: $path)
                 case .verifyEmail(let email):
                     EmailVerificationView(email: email, path: $path)
-                case .forgotPassword(let email):
-                    ForgotPasswordView(email: email)
                 case .createPassword(let email):
                     CreatePasswordView(email: email, path: $path)
                 }
