@@ -412,7 +412,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Apex needs your camera to spot cars.";
 				INFOPLIST_KEY_NSContactsUsageDescription = "Find friends from your contacts";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Apex uses your location to tag spots with a general area (like “Philadelphia, PA”) and, if you opt in, to show your spots on friends' nearby activity map as neighborhood-level pins — never your exact address.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Drivt uses your location to tag spots with a general area (like “Philadelphia, PA”) and, if you opt in, to show your spots on friends' nearby activity map as neighborhood-level pins — never your exact address. We also use your speed while the camera is open to lock it while you're moving, for safety — speed is never stored or sent anywhere.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -457,7 +457,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Apex needs your camera to spot cars.";
 				INFOPLIST_KEY_NSContactsUsageDescription = "Find friends from your contacts";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Apex uses your location to tag spots with a general area (like “Philadelphia, PA”) and, if you opt in, to show your spots on friends' nearby activity map as neighborhood-level pins — never your exact address.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Drivt uses your location to tag spots with a general area (like “Philadelphia, PA”) and, if you opt in, to show your spots on friends' nearby activity map as neighborhood-level pins — never your exact address. We also use your speed while the camera is open to lock it while you're moving, for safety — speed is never stored or sent anywhere.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

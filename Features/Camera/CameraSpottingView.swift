@@ -7,6 +7,14 @@ struct CameraSpottingView: View {
     // retakes instead of being torn down and rebuilt every time. See
     // CustomCameraView's doc comment on its sessionManager property.
     @StateObject private var sessionManager = CameraSessionManager()
+    // Also owned here rather than by CustomCameraView specifically: this
+    // view's onAppear/onDisappear covers every stage of the camera flow
+    // (idle/processing/cropping/confirming/success), not just the live
+    // preview — so speed monitoring stays accurate even if the user backs
+    // out to crop/confirm and then Retakes back into the live preview,
+    // instead of starting blind each time.
+    @StateObject private var speedLock = SpeedLockService()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
@@ -14,7 +22,7 @@ struct CameraSpottingView: View {
 
             switch viewModel.stage {
             case .idle:
-                CustomCameraView(onCapture: viewModel.didCapture, sessionManager: sessionManager)
+                CustomCameraView(onCapture: viewModel.didCapture, sessionManager: sessionManager, speedLock: speedLock)
             case .processing(let message):
                 ProcessingOverlay(message: message)
             case .cropping:
@@ -59,6 +67,19 @@ struct CameraSpottingView: View {
         // mismatch alert. Hiding it removes both the dead space and the
         // touch conflict.
         .toolbar(.hidden, for: .navigationBar)
+        // Speed monitoring runs for as long as this view (the Camera
+        // tab's whole flow) is on screen, and stops the instant it isn't
+        // — no location updates while no camera/capture screen is active.
+        .onAppear { speedLock.startMonitoring() }
+        .onDisappear { speedLock.stopMonitoring() }
+        // This app has no background location capability at all (only
+        // when-in-use), so a location held from before the app resigns
+        // active is definitionally stale the moment it resumes — force a
+        // re-lock rather than trust whatever state we happened to end on.
+        // Closes the "background the app to bypass an active lock" gap.
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { speedLock.forceRelock() }
+        }
     }
 
     private var successState: some View {
