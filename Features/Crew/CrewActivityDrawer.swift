@@ -31,6 +31,16 @@ struct ActivityDrawerView: View {
     let hasMorePages: Bool
     let isLoadingMore: Bool
     let onLoadMore: () -> Void
+    /// True while the unfiltered base feed's first page is still in
+    /// flight (`MapActivityViewModel.isLoading`) — gates the "No friends
+    /// yet" empty state so it can't flash before the fetch has actually
+    /// had a chance to return anything.
+    let isLoading: Bool
+    /// True while a tapped pin/cluster's on-demand detail fetch is still
+    /// in flight (`MapActivityViewModel.isLoadingClusterDetails`) — same
+    /// gating as `isLoading`, but for the filtered single-pin/cluster
+    /// view, where `pins` is empty until `loadClusterDetails(ids:)` lands.
+    let isLoadingDetails: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -41,7 +51,11 @@ struct ActivityDrawerView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 0) {
-                        if pins.isEmpty {
+                        if pins.isEmpty && (isLoading || isLoadingDetails) {
+                            AppSpinner(size: isLoadingDetails ? 32 : 48)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 40)
+                        } else if pins.isEmpty {
                             VStack(spacing: 8) {
                                 Image(systemName: "person.2.fill")
                                     .font(.system(size: 60, weight: .light))
@@ -79,7 +93,7 @@ struct ActivityDrawerView: View {
                                     HStack {
                                         Spacer()
                                         if isLoadingMore {
-                                            ProgressView().tint(.white)
+                                            AppSpinner(size: 24)
                                         } else {
                                             Image(systemName: "chevron.compact.down")
                                                 .font(.system(size: 20, weight: .semibold))

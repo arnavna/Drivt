@@ -120,7 +120,21 @@ final class MapActivityViewModel: ObservableObject {
     /// `loadClusterDetails(ids:)`.
     @Published var clusterDetailPins: [UUID: MapActivityPin] = [:]
     @Published var isLoadingClusterDetails = false
-    @Published var isLoading = false
+    /// Starts `true` (not `false`) — `load()` itself doesn't flip this on
+    /// until `loadFeedActivities` runs, several awaits (current user,
+    /// profile, actor ids) into `load()`. If this started `false`, the
+    /// drawer would render with `isLoading == false` and `feedActivities`
+    /// still empty for that whole stretch, which is exactly the window
+    /// that let the "No friends yet" empty state flash before the fetch
+    /// had a chance to register. See also `hasFetchedOnce`.
+    @Published var isLoading = true
+    /// True once `loadFeedActivities` has completed at least one full
+    /// pass (success or failure), regardless of `isLoading`'s current
+    /// value. Belt-and-suspenders alongside `isLoading` starting `true`:
+    /// even if some future code path read `feedActivities` before
+    /// `isLoading` got set, gating the empty state on this too means it
+    /// can never show before a fetch has genuinely run once.
+    @Published private(set) var hasFetchedOnce = false
     @Published var errorMessage: String?
     @Published var locationSharingEnabled = false
     @Published var locationPermissionDenied = false
@@ -388,7 +402,10 @@ final class MapActivityViewModel: ObservableObject {
     /// unrelated to what the map itself plots (see `loadMapPins`).
     private func loadFeedActivities(actorIDs: [UUID]) async {
         isLoading = true
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            hasFetchedOnce = true
+        }
         await runCatchingCancellation {
             let page = try await activityService.fetchMapActivities(actorIDs: actorIDs, page: 0)
             let built = buildPinComponents(from: page.entries)
