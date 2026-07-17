@@ -229,7 +229,16 @@ struct GarageView: View {
         HStack(alignment: .center, spacing: 16) {
             // Left column — avatar, handle, join date stacked underneath it.
             VStack(alignment: .center, spacing: 4) {
-                AvatarView(profile: profile, size: 72)
+                if viewModel.isCurrentUser {
+                    Button {
+                        showEditProfileSheet = true
+                    } label: {
+                        AvatarView(profile: profile, size: 72)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    AvatarView(profile: profile, size: 72)
+                }
 
                 if let username = profile.username {
                     Text("@\(username)")
