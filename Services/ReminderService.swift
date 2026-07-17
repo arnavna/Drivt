@@ -12,7 +12,7 @@ enum ReminderService {
 
     // Single source of truth for the reminder copy.
     static let title = "Spot a car today"
-    static let body = "Spot a car today — the challenge ends soon."
+    static let body = "Spot a car today, the challenge ends soon."
 
     private static let identifier = "dailyCarSpotReminder"
     private static let enabledKey = "dailyReminderEnabled"

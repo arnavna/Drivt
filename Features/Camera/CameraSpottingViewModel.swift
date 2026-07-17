@@ -470,7 +470,7 @@ final class CameraSpottingViewModel: ObservableObject {
         locationLabel = vague.label
 
         guard let userID = try? await supabase.auth.session.user.id else {
-            errorMessage = "Couldn't save this spot — try again."
+            errorMessage = "Couldn't save this spot. Try again."
             stage = .idle
             return
         }

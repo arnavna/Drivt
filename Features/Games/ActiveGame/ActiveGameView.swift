@@ -221,7 +221,7 @@ struct ActiveGameView: View {
             Text("You're invited")
                 .font(.subheadline.weight(.semibold))
                 .foregroundColor(GC.textMain)
-            Text("Join to start scoring — spots you've already logged won't count, only ones from the moment you join.")
+            Text("Join to start scoring!")
                 .font(.caption)
                 .foregroundColor(GC.textMuted)
 

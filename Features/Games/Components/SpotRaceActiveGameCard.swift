@@ -79,7 +79,7 @@ struct SpotRaceActiveGameCard: View {
             .padding(.top, 10)
 
             if leaderboardEntries.isEmpty {
-                Text("No one's scored yet — go spot something!")
+                Text("No one's scored yet, so go spot something!")
                     .font(.caption)
                     .foregroundColor(GC.textOnDark(0.45))
                     .padding(.top, 18)
