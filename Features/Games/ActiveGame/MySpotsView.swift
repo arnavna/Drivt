@@ -81,8 +81,14 @@ struct MySpotsView: View {
 
     // MARK: - Content
 
+    /// `.id(viewModel.scope)` forces SwiftUI to treat a Mine↔Everyone
+    /// switch as a brand-new view tree instead of trying to diff/reuse
+    /// already-laid-out `LazyVStack` rows — without it, flipping the
+    /// picker updated `viewModel.entries` correctly but the list itself
+    /// stayed visually stuck on the old scope's rows until a scroll forced
+    /// lazy content to re-materialize.
     private var content: some View {
-        ScrollView {
+        ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 scopePicker
                     .padding(.horizontal, 16)
@@ -111,39 +117,10 @@ struct MySpotsView: View {
                     }
                 }
 
-                // Bottom loader row — the ONLY paging trigger for the
-                // "Everyone" scope, same pattern as `HomeView.feed`'s. Its
-                // `.onAppear` fires solely because it's the last lazy child
-                // of the LazyVStack, so it materializes on scroll, not on
-                // load. `viewModel.hasMorePages` is always `false` for
-                // `.mine` (fetched in full up front), so this never shows there.
-                if viewModel.hasMorePages {
-                    Button {
-                        Task { await viewModel.loadMore() }
-                    } label: {
-                        HStack {
-                            Spacer()
-                            if viewModel.isLoadingMore {
-                                AppSpinner(size: 24)
-                            } else {
-                                Image(systemName: "chevron.compact.down")
-                                    .font(.system(size: 20, weight: .semibold))
-                                    .foregroundColor(GC.textFaint)
-                            }
-                            Spacer()
-                        }
-                        .padding(.vertical, 12)
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(viewModel.isLoadingMore)
-                    .onAppear { Task { await viewModel.loadMore() } }
-                }
-
                 Spacer(minLength: 24)
             }
         }
+        .id(viewModel.scope)
     }
 
     private var scopePicker: some View {
@@ -232,10 +209,10 @@ struct MySpotsView: View {
             }
             .padding(10)
             .padding(.leading, 4)
-            .background(GC.raised)
+            .background(GC.bg)
             .overlay(alignment: .leading) { RarityStripe(tier: entry.rarityTier) }
             .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.orange.opacity(0.3), lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
@@ -285,7 +262,7 @@ struct MySpotsView: View {
         let size: CGFloat = 48
         return ZStack {
             RoundedRectangle(cornerRadius: 9)
-                .fill(GC.surface)
+                .fill(GC.bg)
 
             if let urlString = entry.spot.imageURL,
                let url = URL(string: urlString)?.supabaseThumbnail(width: Int(size), height: Int(size)) {
@@ -308,7 +285,7 @@ struct MySpotsView: View {
         .clipShape(RoundedRectangle(cornerRadius: 9))
         .overlay(
             RoundedRectangle(cornerRadius: 9)
-                .stroke(entry.rarityTier?.badgeColor ?? GC.border, lineWidth: entry.rarityTier != nil ? 1.5 : 1)
+                .stroke(entry.rarityTier?.badgeColor ?? GC.orange.opacity(0.3), lineWidth: entry.rarityTier != nil ? 1.5 : 1)
         )
     }
 }

@@ -342,6 +342,23 @@ struct GameService {
         return stillActive
     }
 
+    /// Just the `games` row itself — used by `GameLeaderboardViewModel`,
+    /// which needs `startsAt`/`endsAt` for the chart's time axis and the
+    /// "Point Animation" replay's duration, but not the heavier
+    /// participants/recent-spots bundle `fetchGameDetails` returns. Doesn't
+    /// run `GameProgressService.completeIfTimeExpired` — this page is
+    /// reached from `ActiveGameView`, which already resolved that moments
+    /// earlier.
+    func fetchGame(gameID: UUID) async throws -> Game {
+        try await supabase
+            .from("games")
+            .select()
+            .eq("id", value: gameID)
+            .single()
+            .execute()
+            .value
+    }
+
     func fetchGameDetails(gameID: UUID) async throws -> GameDetails {
         var game: Game = try await supabase
             .from("games")
@@ -418,24 +435,17 @@ struct GameService {
         case everyone
     }
 
-    /// Rows per page for the "Everyone" scope of `fetchClaimedSpots` — same
-    /// reasoning as `ActivityService.homeFeedPageSize`. `.mine` is still
-    /// fetched in full (unchanged): it's just the signed-in user's own
-    /// claimed cars for one game, never large enough to need paging.
-    static let claimedSpotsPageSize = 20
-
-    /// Claimed cars in `gameID`, for either scope. `.mine` filters at the
-    /// database (fewer rows over the wire, not just fewer rows displayed)
-    /// and is always fetched in full, unpaged — "Your Spots" is meant to be
-    /// sorted/browsed as a full collection rather than skimmed as a
-    /// recent-activity feed, and one user's own claims in one game are
-    /// never large. `.everyone` relies on RLS already permitting any
-    /// participant to read the whole game's entries (see the
-    /// `game_spot_entries: select own or shared game` policy) and can grow
-    /// with the game's participant count, so it's paged via `page` —
-    /// `.range`, same pattern as `ActivityService.fetchHomeFeed`. `page` is
-    /// ignored for `.mine`.
-    func fetchClaimedSpots(gameID: UUID, scope: GameSpotsScope, page: Int = 0) async throws -> [MyGameSpotEntry] {
+    /// Claimed cars in `gameID`, for either scope — both fetched in full,
+    /// unpaged. `.mine` filters at the database (the signed-in user's own
+    /// claims in one game are never large). `.everyone` relies on RLS
+    /// already permitting any participant to read the whole game's entries
+    /// (see the `game_spot_entries: select own or shared game` policy) and
+    /// used to be paged (`.range`), but that fought with `MySpotsView`'s
+    /// own per-tier "show N, expand" client-side cap — two truncation
+    /// mechanisms stepping on each other. A game's total claimed-car count
+    /// is small/bounded regardless of scope, so fetching everything up
+    /// front is cheap and the per-tier UI cap is the only truncation now.
+    func fetchClaimedSpots(gameID: UUID, scope: GameSpotsScope) async throws -> [MyGameSpotEntry] {
         let baseQuery = supabase
             .from("game_spot_entries")
             .select("""
@@ -455,11 +465,8 @@ struct GameService {
                 .execute()
                 .value
         case .everyone:
-            let from = page * Self.claimedSpotsPageSize
-            let to = from + Self.claimedSpotsPageSize - 1
             return try await baseQuery
                 .order("created_at", ascending: false)
-                .range(from: from, to: to)
                 .execute()
                 .value
         }
