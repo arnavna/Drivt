@@ -483,7 +483,11 @@ struct GarageView: View {
             .padding(.top, 16)
             .padding(.bottom, 40)
         }
-        .refreshable { await viewModel.load() }
+        // Lazy entry point — the Spotted grid is no longer fetched as part
+        // of the launch-time `loadIfStale()` load, only once this tab is
+        // actually opened. See `GarageViewModel.loadSpottedCarsIfNeeded()`.
+        .onAppear { Task { await viewModel.loadSpottedCarsIfNeeded() } }
+        .refreshable { await viewModel.refreshSpottedCars() }
     }
 }
 

@@ -26,6 +26,10 @@ struct StealthStartupApp: App {
     // to RootTabView's tab content via .environmentObject below, same as before.
     @StateObject private var router = AppRouter()
 
+    init() {
+        ImagePipelineConfig.configure()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView(auth: auth)

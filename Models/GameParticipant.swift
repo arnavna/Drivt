@@ -40,7 +40,7 @@ struct GameParticipant: Codable, Identifiable, Sendable, Equatable {
 /// View-layer composition: a participant row with its profile, ready for
 /// the Active Game screen's participant list. Not `Equatable` — `Profile`
 /// itself isn't, and there's no need to diff these beyond identity.
-struct GameParticipantProfile: Identifiable {
+struct GameParticipantProfile: Identifiable, Codable {
     let participant: GameParticipant
     let profile: Profile
     var id: UUID { participant.id }

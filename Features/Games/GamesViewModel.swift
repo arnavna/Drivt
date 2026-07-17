@@ -1,5 +1,7 @@
 import Foundation
 import Combine
+import Supabase
+import Nuke
 
 /// Backs the Games page's real "Spot Race" system. `featuredGame` (the
 /// user's one allowed active game — see `GameService.createSpotRaceGame`'s
@@ -47,13 +49,57 @@ final class GamesViewModel: ObservableObject {
     /// within `appearRefreshCooldown`, leaving the featured game, leaderboard,
     /// and past games untouched instead of flashing the "Loading…" spinner
     /// over the card on every tab round-trip. Stamped by `performLoad` on
-    /// every fetch, so the invite-accept/settings-dismiss/post-game-creation
-    /// call sites (which call `load()` directly, ungated) also reset the
-    /// clock. First appearance (`lastFetchTime == nil`) always loads.
+    /// every fetch, so the invite-accept/post-game-creation call sites
+    /// (which call `load()` directly, ungated) also reset the clock.
+    /// Settings-dismiss goes through `loadIfStale()` instead, same as the
+    /// initial tab appear — Settings doesn't change anything this page
+    /// renders, so there's no reason to force a reload there. First
+    /// appearance (`lastFetchTime == nil`) always loads.
     private var lastFetchTime: Date?
     private static let appearRefreshCooldown: TimeInterval = 5 * 60
 
+    /// Warms Nuke's cache for leaderboard avatars and qualifying-spot
+    /// photos — same purpose as `HomeViewModel.imagePrefetcher`.
+    private let imagePrefetcher = ImagePrefetcher()
+
     var featuredGame: Game? { activeGames.first }
+
+    init() {
+        // Off the main thread and non-blocking — see `hydrateFromCache()`.
+        Task { [weak self] in
+            await self?.hydrateFromCache()
+        }
+    }
+
+    /// Reads the last-saved `FeaturedGameSnapshot` (if any) — same stale-
+    /// while-revalidate pattern as `HomeViewModel.hydrateFromCache()`.
+    /// `loadIfStale()` (via `GamesView`'s `.task`) may race ahead of this
+    /// disk read and finish first; the emptiness guard makes that safe
+    /// either way.
+    private func hydrateFromCache() async {
+        guard let userID = try? await supabase.auth.session.user.id,
+              let snapshot = await FeaturedGameSnapshot.load(userID: userID)
+        else { return }
+        // Never stomp a network load that already landed — see
+        // `HomeViewModel.hydrateFromCache()`'s same guard.
+        guard activeGames.isEmpty else { return }
+        if let game = snapshot.game {
+            activeGames = [game]
+        }
+        featuredLeaderboard = snapshot.leaderboard
+        featuredRecentSpots = snapshot.recentSpots
+        activityIDsBySpot = snapshot.activityIDsBySpot
+        preheatImages()
+    }
+
+    /// Warms the image pipeline for every leaderboard avatar and qualifying-
+    /// spot photo currently loaded — called after both a cache hydration and
+    /// a fresh `performLoad()`.
+    private func preheatImages() {
+        let urls = (featuredLeaderboard.compactMap(\.avatarURL) + featuredRecentSpots.compactMap(\.imageURL))
+            .compactMap(URL.init)
+        imagePrefetcher.startPrefetching(with: urls)
+    }
 
     /// Appear/tab-switch entry point (called by `GamesView`'s `.task`).
     /// Skips the reload on a quick tab round-trip within `appearRefreshCooldown`
@@ -125,6 +171,16 @@ final class GamesViewModel: ObservableObject {
                 activityIDsBySpot = [:]
             }
             errorMessage = nil
+
+            if let userID = try? await supabase.auth.session.user.id {
+                FeaturedGameSnapshot(
+                    game: featuredGame,
+                    leaderboard: featuredLeaderboard,
+                    recentSpots: featuredRecentSpots,
+                    activityIDsBySpot: activityIDsBySpot
+                ).save(userID: userID)
+            }
+            preheatImages()
         } onError: { message in
             self.errorMessage = message
         }

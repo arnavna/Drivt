@@ -27,7 +27,7 @@ struct MySpotsView: View {
             GC.bg.ignoresSafeArea()
 
             if viewModel.isLoading && viewModel.entries.isEmpty {
-                ProgressView().tint(GC.textFaint)
+                AppSpinner(size: 44)
             } else if viewModel.entries.isEmpty {
                 emptyState
             } else {
@@ -90,6 +90,36 @@ struct MySpotsView: View {
                     } header: {
                         sectionHeader(group.title)
                     }
+                }
+
+                // Bottom loader row — the ONLY paging trigger for the
+                // "Everyone" scope, same pattern as `HomeView.feed`'s. Its
+                // `.onAppear` fires solely because it's the last lazy child
+                // of the LazyVStack, so it materializes on scroll, not on
+                // load. `viewModel.hasMorePages` is always `false` for
+                // `.mine` (fetched in full up front), so this never shows there.
+                if viewModel.hasMorePages {
+                    Button {
+                        Task { await viewModel.loadMore() }
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if viewModel.isLoadingMore {
+                                AppSpinner(size: 24)
+                            } else {
+                                Image(systemName: "chevron.compact.down")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .foregroundColor(GC.textFaint)
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(viewModel.isLoadingMore)
+                    .onAppear { Task { await viewModel.loadMore() } }
                 }
 
                 Spacer(minLength: 24)

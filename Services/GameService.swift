@@ -418,15 +418,24 @@ struct GameService {
         case everyone
     }
 
-    /// Claimed cars in `gameID`, for either scope — every
-    /// `game_spot_entries` row, not capped like `fetchRecentQualifyingSpots`,
-    /// since "Your Spots" is meant to be sorted/browsed as a full
-    /// collection rather than skimmed as a recent-activity feed. `.mine`
-    /// filters at the database (fewer rows over the wire, not just fewer
-    /// rows displayed); `.everyone` relies on RLS already permitting any
+    /// Rows per page for the "Everyone" scope of `fetchClaimedSpots` — same
+    /// reasoning as `ActivityService.homeFeedPageSize`. `.mine` is still
+    /// fetched in full (unchanged): it's just the signed-in user's own
+    /// claimed cars for one game, never large enough to need paging.
+    static let claimedSpotsPageSize = 20
+
+    /// Claimed cars in `gameID`, for either scope. `.mine` filters at the
+    /// database (fewer rows over the wire, not just fewer rows displayed)
+    /// and is always fetched in full, unpaged — "Your Spots" is meant to be
+    /// sorted/browsed as a full collection rather than skimmed as a
+    /// recent-activity feed, and one user's own claims in one game are
+    /// never large. `.everyone` relies on RLS already permitting any
     /// participant to read the whole game's entries (see the
-    /// `game_spot_entries: select own or shared game` policy).
-    func fetchClaimedSpots(gameID: UUID, scope: GameSpotsScope) async throws -> [MyGameSpotEntry] {
+    /// `game_spot_entries: select own or shared game` policy) and can grow
+    /// with the game's participant count, so it's paged via `page` —
+    /// `.range`, same pattern as `ActivityService.fetchHomeFeed`. `page` is
+    /// ignored for `.mine`.
+    func fetchClaimedSpots(gameID: UUID, scope: GameSpotsScope, page: Int = 0) async throws -> [MyGameSpotEntry] {
         let baseQuery = supabase
             .from("game_spot_entries")
             .select("""
@@ -446,8 +455,11 @@ struct GameService {
                 .execute()
                 .value
         case .everyone:
+            let from = page * Self.claimedSpotsPageSize
+            let to = from + Self.claimedSpotsPageSize - 1
             return try await baseQuery
                 .order("created_at", ascending: false)
+                .range(from: from, to: to)
                 .execute()
                 .value
         }

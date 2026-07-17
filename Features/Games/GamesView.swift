@@ -143,7 +143,14 @@ struct GamesView: View {
             }
         }
         .sheet(isPresented: $showSettings, onDismiss: {
-            Task { await gamesViewModel.load() }
+            // `loadIfStale()`, not `load()` — Settings changes nothing this
+            // page actually renders (no profile/avatar shown here), so an
+            // unconditional reload was just forcing an unnecessary network
+            // round-trip (and, via the `nowPlayingSection` gate above, a
+            // full spinner takeover) on every single dismiss. Respecting
+            // the cooldown here still catches the rare case where a fresh
+            // reload actually is due.
+            Task { await gamesViewModel.loadIfStale() }
         }) {
             SettingsView()
         }
@@ -173,7 +180,13 @@ struct GamesView: View {
     /// force it in. Those files are untouched, just no longer referenced.
     @ViewBuilder
     private var nowPlayingSection: some View {
-        if gamesViewModel.isLoading {
+        // Gated on having nothing to show yet, not just `isLoading` — a
+        // background revalidation (`loadIfStale()`/Settings-dismiss) also
+        // sets `isLoading`, and blanking already-painted cached content
+        // back to a spinner on every one of those would defeat the whole
+        // point of `GamesCache`'s stale-while-revalidate pattern (same
+        // fix as `CrewMapView.isMapLoading`).
+        if gamesViewModel.isLoading && gamesViewModel.featuredGame == nil && gamesViewModel.completedGames.isEmpty {
             AppSpinner(size: 44, message: "Loading…")
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 20)

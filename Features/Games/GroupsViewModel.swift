@@ -1,9 +1,11 @@
 import Foundation
 import Combine
+import Supabase
+import Nuke
 
 // MARK: - Group display item (ViewModel-layer aggregate for GroupsSection)
 
-struct GroupDisplayItem: Identifiable {
+struct GroupDisplayItem: Identifiable, Codable {
     var id: UUID { group.id }
     let group: Group
     let memberCount: Int
@@ -40,6 +42,44 @@ final class GroupsViewModel: ObservableObject {
     /// clock. First appearance (`lastFetchTime == nil`) always loads.
     private var lastFetchTime: Date?
     private static let appearRefreshCooldown: TimeInterval = 5 * 60
+
+    /// Warms Nuke's cache for group-invite and friend avatars — same
+    /// purpose as `HomeViewModel.imagePrefetcher`.
+    private let imagePrefetcher = ImagePrefetcher()
+
+    init() {
+        // Off the main thread and non-blocking — see `hydrateFromCache()`.
+        Task { [weak self] in
+            await self?.hydrateFromCache()
+        }
+    }
+
+    /// Reads the last-saved `GroupsFeedSnapshot` (if any) — same stale-
+    /// while-revalidate pattern as `HomeViewModel.hydrateFromCache()`.
+    /// `loadIfStale()`/`load()` still run via `GamesView`'s `.task`
+    /// immediately after (and may race ahead of this disk read) and
+    /// overwrite this once the network call resolves.
+    private func hydrateFromCache() async {
+        guard let userID = try? await supabase.auth.session.user.id,
+              let snapshot = await GroupsFeedSnapshot.load(userID: userID)
+        else { return }
+        // Never stomp a network load that already landed — see
+        // `HomeViewModel.hydrateFromCache()`'s same guard.
+        guard groups.isEmpty else { return }
+        groups = snapshot.groups
+        groupInvites = snapshot.groupInvites
+        acceptedFriends = snapshot.acceptedFriends
+        preheatImages()
+    }
+
+    /// Warms the image pipeline for every friend avatar currently loaded —
+    /// called after both a cache hydration and a fresh `load()`. Group
+    /// invites don't carry an inviter avatar URL (`GroupInvite.InviterProfile`
+    /// is name-only), so there's nothing to preheat for those.
+    private func preheatImages() {
+        let urls = acceptedFriends.compactMap(\.avatarURL).compactMap(URL.init)
+        imagePrefetcher.startPrefetching(with: urls)
+    }
 
     /// Appear/tab-switch entry point (called by `GamesView`'s `.task`).
     /// Skips the reload on a quick tab round-trip within `appearRefreshCooldown`
@@ -80,6 +120,12 @@ final class GroupsViewModel: ObservableObject {
             groupInvites    = i
             acceptedFriends = mf
             errorMessage = nil
+
+            if let userID = try? await supabase.auth.session.user.id {
+                GroupsFeedSnapshot(groups: groups, groupInvites: groupInvites, acceptedFriends: acceptedFriends)
+                    .save(userID: userID)
+            }
+            preheatImages()
         } onError: { message in
             self.errorMessage = message
         }

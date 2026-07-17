@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import Supabase
+import Nuke
 
 enum GameLoadError: LocalizedError {
     case gameNotFound
@@ -36,8 +37,43 @@ final class ActiveGameViewModel: ObservableObject {
     private let gameService = GameService()
     private let activityService = ActivityService()
 
+    /// Warms Nuke's cache for participant/leaderboard avatars and
+    /// qualifying-spot photos — same purpose as `HomeViewModel.imagePrefetcher`.
+    private let imagePrefetcher = ImagePrefetcher()
+
     init(gameID: UUID) {
         self.gameID = gameID
+        // Off the main thread and non-blocking — see `hydrateFromCache()`.
+        Task { [weak self] in
+            await self?.hydrateFromCache()
+        }
+    }
+
+    /// Reads the last-saved `GameDetailsSnapshot` for this `gameID` (if
+    /// any) — same stale-while-revalidate pattern as
+    /// `HomeViewModel.hydrateFromCache()`. `ActiveGameView`'s `.task` calls
+    /// `load()` immediately after and may race ahead of this disk read; the
+    /// `details == nil` guard makes that safe either way.
+    private func hydrateFromCache() async {
+        guard let snapshot = await GameDetailsSnapshot.load(gameID: gameID), details == nil else { return }
+        details = GameDetails(
+            game: snapshot.game,
+            leaderboard: snapshot.leaderboard,
+            participants: snapshot.participants,
+            recentSpots: snapshot.recentSpots
+        )
+        activityIDsBySpot = snapshot.activityIDsBySpot
+        preheatImages()
+    }
+
+    /// Warms the image pipeline for every participant/leaderboard avatar
+    /// and qualifying-spot photo currently loaded — called after both a
+    /// cache hydration and a fresh `load()`.
+    private func preheatImages() {
+        guard let details else { return }
+        let avatarURLs = details.leaderboard.compactMap(\.avatarURL) + details.participants.compactMap(\.profile.avatarURL)
+        let spotURLs = details.recentSpots.compactMap(\.imageURL)
+        imagePrefetcher.startPrefetching(with: (avatarURLs + spotURLs).compactMap(URL.init))
     }
 
     func load() async {
@@ -73,6 +109,17 @@ final class ActiveGameViewModel: ObservableObject {
                 forSpotIDs: visibleSpots.map(\.spotID)
             )) ?? [:]
         }
+
+        if let details {
+            GameDetailsSnapshot(
+                game: details.game,
+                leaderboard: details.leaderboard,
+                participants: details.participants,
+                recentSpots: details.recentSpots,
+                activityIDsBySpot: activityIDsBySpot
+            ).save(gameID: gameID)
+        }
+        preheatImages()
     }
 
     var myParticipant: GameParticipantProfile? {
@@ -114,6 +161,7 @@ final class ActiveGameViewModel: ObservableObject {
         do {
             try await gameService.deleteGame(gameID: gameID)
             didLeaveOrDeleteGame = true
+            GameDetailsSnapshot.clear(gameID: gameID)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -125,6 +173,7 @@ final class ActiveGameViewModel: ObservableObject {
         do {
             try await gameService.leaveGame(gameID: gameID)
             didLeaveOrDeleteGame = true
+            GameDetailsSnapshot.clear(gameID: gameID)
         } catch {
             errorMessage = error.localizedDescription
         }
