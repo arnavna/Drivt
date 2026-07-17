@@ -19,7 +19,7 @@ struct GarageAddTile: View {
             .foregroundColor(GAC.textFaint)
             // Matches GarageCarGridCell's outer minHeight so the dashed add
             // tile lines up with real car cells in the same grid row.
-            .frame(maxWidth: .infinity, minHeight: 136)
+            .frame(maxWidth: .infinity, minHeight: 110)
             .overlay(
                 RoundedRectangle(cornerRadius: 14)
                     .strokeBorder(GAC.border, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
