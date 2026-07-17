@@ -252,7 +252,7 @@ private struct AddCarWizardView: View {
 
     private var step1Photo: some View {
         VStack(alignment: .leading, spacing: 20) {
-            stepHeader("Add a photo", subtitle: "Show off your car — you can skip this for now")
+            stepHeader("Add a photo", subtitle: "Show off your car (you can skip this for now)")
 
             PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
                 ZStack {
@@ -363,7 +363,7 @@ private struct AddCarWizardView: View {
 
     private var step4Year: some View {
         VStack(alignment: .leading, spacing: 20) {
-            stepHeader("What year?", subtitle: "Optional — skip if you're not sure")
+            stepHeader("What year?", subtitle: "Optional. Skip if you're not sure.")
 
             SearchableSelectField(
                 label: "Year",
@@ -387,7 +387,7 @@ private struct AddCarWizardView: View {
 
     private var step5Customize: some View {
         VStack(alignment: .leading, spacing: 24) {
-            stepHeader("Customize", subtitle: "Color and mods — both optional")
+            stepHeader("Customize", subtitle: "Color and mods (both optional)")
 
             VStack(alignment: .leading, spacing: 10) {
                 colorSectionHeader
@@ -544,7 +544,7 @@ private struct AddCarWizardView: View {
 
             inputField("Nickname (e.g. The Weekend Car)", text: $nickname)
 
-            TextField("Notes — what's the story with this one?", text: $notes, axis: .vertical)
+            TextField("What's the story with this one?", text: $notes, axis: .vertical)
                 .lineLimit(3...6)
                 .font(.system(size: 15))
                 .foregroundColor(GAC.textMain)

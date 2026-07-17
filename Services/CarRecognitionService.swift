@@ -30,7 +30,7 @@ struct CarRecognitionService {
         var errorDescription: String? {
             switch self {
             case .imageEncodingFailed:
-                return "Couldn't recognize the car — no photo to analyze."
+                return "Couldn't recognize the car: no photo to analyze."
             }
         }
     }
