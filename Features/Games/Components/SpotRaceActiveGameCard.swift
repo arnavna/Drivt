@@ -70,7 +70,7 @@ struct SpotRaceActiveGameCard: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(totalPoints)")
                         .font(.system(size: 26, weight: .heavy))
-                        .foregroundColor(GC.orangeText)
+                        .foregroundColor(GC.orange)
                     Text("total points")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(GC.textOnDark(0.45))

@@ -18,9 +18,18 @@ final class GamesViewModel: ObservableObject {
     /// one spot `MostRecentSpotCard` shows — same purpose and
     /// fallback-to-spot-id-on-miss reasoning as
     /// `ActiveGameViewModel.activityIDsBySpot`. Only resolved for
-    /// `featuredRecentSpots.first`, since that's the only spot this page
+    /// `latestKnownLocationSpot`, since that's the only spot this page
     /// ever renders a detail sheet for.
     @Published private(set) var activityIDsBySpot: [UUID: UUID] = [:]
+
+    /// The most recent qualifying spot with a real location — skips any
+    /// with no `locationLabel` (would otherwise show as "Unknown area" on
+    /// `MostRecentSpotCard`). Display-only: a location-less spot still
+    /// exists, still counts for points, and still shows up in the Game
+    /// Spots collection page — it just isn't picked for this one card.
+    var latestKnownLocationSpot: GameQualifyingSpot? {
+        featuredRecentSpots.first { !($0.locationLabel?.isEmpty ?? true) }
+    }
     /// The signed-in user's pending game invites — rendered as inline
     /// cards at the top of `GamesView`, always visible (no bell/sheet).
     @Published private(set) var pendingInvites: [GameInvite] = []
@@ -158,7 +167,7 @@ final class GamesViewModel: ObservableObject {
                 // activityIDsBySpot empty, and the detail sheet falls back
                 // to the spot's own id (comments show 0 / can't post)
                 // rather than blocking the rest of the page.
-                if let latestSpotID = featuredRecentSpots.first?.spotID {
+                if let latestSpotID = latestKnownLocationSpot?.spotID {
                     activityIDsBySpot = (try? await activityService.fetchActivityIDs(
                         forSpotIDs: [latestSpotID]
                     )) ?? [:]

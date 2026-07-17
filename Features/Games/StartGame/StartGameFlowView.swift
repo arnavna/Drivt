@@ -21,7 +21,15 @@ struct StartGameFlowView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     navRow
                     titleSection
-                    winConditionSection
+                    // `winConditionSection` (the picker between this and
+                    // "First to spot a specific rarity") is deliberately
+                    // not shown — that mode is being retired from new-game
+                    // selection for now (existing games using it, and all
+                    // the underlying win-condition code, are untouched).
+                    // With only one real choice left, showing a picker for
+                    // it would be more confusing than just not showing one;
+                    // `viewModel.winCondition` already defaults to
+                    // `.mostPointsByEndTime`, so nothing else needs to change.
                     winConditionConfig
                     whosPlayingSection
 

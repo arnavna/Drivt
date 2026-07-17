@@ -19,6 +19,12 @@ final class AppRouter: ObservableObject {
     /// and clears it back to nil once consumed.
     @Published var pendingGameID: UUID?
 
+    /// Same consume-and-clear pattern as `pendingGameID`, but pushes
+    /// `LeaderboardRoute` (→ `GameLeaderboardView`) instead of a plain
+    /// `UUID` (→ `ActiveGameView`) — set by `showGameLeaderboard`, e.g. from
+    /// the Home feed's "View full leaderboard" row.
+    @Published var pendingLeaderboardGameID: UUID?
+
     /// Set by a tapped push notification whose type has no dedicated
     /// destination (see `PushNotificationAppDelegate.didReceive response:`)
     /// — anything that isn't a `game_id`-carrying type, which goes through
@@ -67,6 +73,12 @@ final class AppRouter: ObservableObject {
 
     func showGame(_ gameID: UUID) {
         pendingGameID = gameID
+        selectedTab = .games
+    }
+
+    /// Cross-tab "View full leaderboard" — see `pendingLeaderboardGameID`.
+    func showGameLeaderboard(_ gameID: UUID) {
+        pendingLeaderboardGameID = gameID
         selectedTab = .games
     }
 

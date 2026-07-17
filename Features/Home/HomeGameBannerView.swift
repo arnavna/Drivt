@@ -21,9 +21,12 @@ struct HomeGameBannerView: View {
 
     var body: some View {
         if let game {
-            LiveGameBanner(game: game, leaderboard: leaderboard) {
-                router.showGame(game.id)
-            }
+            LiveGameBanner(
+                game: game,
+                leaderboard: leaderboard,
+                onTap: { router.showGame(game.id) },
+                onViewFullLeaderboard: { router.showGameLeaderboard(game.id) }
+            )
         } else {
             EmptyGameBanner {
                 router.selectedTab = .games
@@ -116,6 +119,12 @@ private struct LiveGameBanner: View {
     let game: Game
     let leaderboard: [LeaderboardEntry]
     let onTap: () -> Void
+    /// "View full leaderboard" is its own nested tap target (a real
+    /// `Button`), routing to `GameLeaderboardView` instead of the full
+    /// active-game page `onTap` opens — SwiftUI resolves the more specific
+    /// inner button's taps first, so the outer `.onTapGesture` (see `body`)
+    /// only fires for taps elsewhere on the banner.
+    let onViewFullLeaderboard: () -> Void
 
     @State private var pulseExpanded = false
 
@@ -136,38 +145,38 @@ private struct LiveGameBanner: View {
     }
 
     var body: some View {
-        Button(action: onTap) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    liveDot
-                    Text("LIVE")
-                        .font(.system(size: 11, weight: .heavy))
-                        .foregroundColor(AppColor.brakeOrange)
-                        .kerning(0.8)
-                    Spacer()
-                    if let timeRemainingLabel = game.timeRemainingLabel {
-                        Text(timeRemainingLabel)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(AppColor.amber)
-                    }
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(AppColor.textFaint)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                liveDot
+                Text("LIVE")
+                    .font(.system(size: 11, weight: .heavy))
+                    .foregroundColor(AppColor.brakeOrange)
+                    .kerning(0.8)
+                Spacer()
+                if let timeRemainingLabel = game.timeRemainingLabel {
+                    Text(timeRemainingLabel)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(AppColor.amber)
                 }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(AppColor.textFaint)
+            }
 
-                Text(game.title)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(AppColor.textMain)
+            Text(game.title)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(AppColor.textMain)
 
-                if !showdownEntries.isEmpty {
-                    VStack(spacing: 6) {
-                        ForEach(showdownEntries.indices, id: \.self) { i in
-                            showdownRow(showdownEntries[i], rank: showdownEntries[i].rank)
-                        }
+            if !showdownEntries.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(showdownEntries.indices, id: \.self) { i in
+                        showdownRow(showdownEntries[i], rank: showdownEntries[i].rank)
                     }
-                    .padding(.top, 2)
                 }
+                .padding(.top, 2)
+            }
 
+            Button(action: onViewFullLeaderboard) {
                 HStack(spacing: 4) {
                     Spacer()
                     Text("View full leaderboard")
@@ -178,14 +187,16 @@ private struct LiveGameBanner: View {
                 .foregroundColor(AppColor.brakeOrange)
                 .padding(.top, 2)
             }
-            .padding(14)
-            .background(AppColor.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(AppColor.border, lineWidth: 1)
-            )
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
+        .padding(14)
+        .background(AppColor.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(AppColor.border, lineWidth: 1)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onTap)
     }
 
     private var liveDot: some View {

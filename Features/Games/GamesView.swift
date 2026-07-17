@@ -1,6 +1,16 @@
 import SwiftUI
 import Supabase
 
+/// A second `navigationPath` destination type alongside the plain `UUID`
+/// one (→ `ActiveGameView`) — lets "View full leaderboard" push
+/// `GameLeaderboardView` directly on the same `NavigationStack` without
+/// disturbing every other `navigationPath.append(gameID)` call site (invite
+/// acceptance, starting a game, deep links), which all still mean "open the
+/// active game page."
+struct LeaderboardRoute: Hashable {
+    let gameID: UUID
+}
+
 struct GamesView: View {
     @EnvironmentObject private var router: AppRouter
     @StateObject private var gamesViewModel = GamesViewModel()
@@ -98,6 +108,9 @@ struct GamesView: View {
             .navigationDestination(for: UUID.self) { gameID in
                 ActiveGameView(gameID: gameID)
             }
+            .navigationDestination(for: LeaderboardRoute.self) { route in
+                GameLeaderboardView(gameID: route.gameID)
+            }
         }
         .task {
             currentUserID = try? await supabase.auth.session.user.id
@@ -110,10 +123,19 @@ struct GamesView: View {
             navigationPath.append(gameID)
             router.pendingGameID = nil
         }
+        .onChange(of: router.pendingLeaderboardGameID) { _, gameID in
+            guard let gameID else { return }
+            navigationPath.append(LeaderboardRoute(gameID: gameID))
+            router.pendingLeaderboardGameID = nil
+        }
         .onAppear {
             if let gameID = router.pendingGameID {
                 navigationPath.append(gameID)
                 router.pendingGameID = nil
+            }
+            if let gameID = router.pendingLeaderboardGameID {
+                navigationPath.append(LeaderboardRoute(gameID: gameID))
+                router.pendingLeaderboardGameID = nil
             }
         }
         .sheet(isPresented: $isShowingStartGame) {
@@ -198,9 +220,9 @@ struct GamesView: View {
                     game: featured,
                     leaderboardEntries: gamesViewModel.asLeaderboardEntries(currentUserID: currentUserID),
                     onTapAvatar: { previewedUserID = $0 },
-                    onSeeFullLeaderboard: { navigationPath.append(featured.id) }
+                    onSeeFullLeaderboard: { navigationPath.append(LeaderboardRoute(gameID: featured.id)) }
                 )
-                if let latestSpot = gamesViewModel.featuredRecentSpots.first {
+                if let latestSpot = gamesViewModel.latestKnownLocationSpot {
                     Button {
                         previewedSpot = spotActivity(for: latestSpot)
                     } label: {

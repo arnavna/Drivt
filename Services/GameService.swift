@@ -344,7 +344,7 @@ struct GameService {
 
     /// Just the `games` row itself — used by `GameLeaderboardViewModel`,
     /// which needs `startsAt`/`endsAt` for the chart's time axis and the
-    /// "Point Animation" replay's duration, but not the heavier
+    /// "Replay Game" replay's duration, but not the heavier
     /// participants/recent-spots bundle `fetchGameDetails` returns. Doesn't
     /// run `GameProgressService.completeIfTimeExpired` — this page is
     /// reached from `ActiveGameView`, which already resolved that moments
