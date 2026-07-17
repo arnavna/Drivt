@@ -14,12 +14,6 @@ final class AppRouter: ObservableObject {
 
     @Published var selectedTab: Tab = .home
 
-    /// Mirrored from `HomeSocialViewModel.unreadNotificationCount` (the
-    /// actual fetcher) so the Home tab badge in `RootTabView` — which sits
-    /// above `HomeView` and has no access to its private `@StateObject` —
-    /// can see the current count.
-    @Published var unreadNotificationCount: Int = 0
-
     /// Set alongside `selectedTab` when deep-linking into a specific game.
     /// The Games tab observes this, pushes it onto its own `navigationPath`,
     /// and clears it back to nil once consumed.
@@ -36,9 +30,8 @@ final class AppRouter: ObservableObject {
     /// Mirrored from `HomeViewModel.isLoadingData` (the actual loader) — lets
     /// `RootView`, which sits above `RootTabView` and has no access to
     /// `HomeView`'s private `@StateObject`, know when Home's first load has
-    /// finished so it can fade out the startup splash. Same bridging pattern
-    /// as `unreadNotificationCount`. Starts `false` to match
-    /// `HomeViewModel.isLoadingData`'s initial `true`.
+    /// finished so it can fade out the startup splash. Starts `false` to
+    /// match `HomeViewModel.isLoadingData`'s initial `true`.
     @Published var isHomeDataLoaded: Bool = false
 
     func showGame(_ gameID: UUID) {

@@ -35,6 +35,16 @@ struct SpotRaceActiveGameCard: View {
     }
 
     var body: some View {
+        Button {
+            onSeeFullLeaderboard?()
+        } label: {
+            cardContent
+        }
+        .buttonStyle(.plain)
+        .disabled(onSeeFullLeaderboard == nil)
+    }
+
+    private var cardContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 HStack(spacing: 8) {
@@ -85,19 +95,20 @@ struct SpotRaceActiveGameCard: View {
                 .padding(.top, 18)
             }
 
-            if let onSeeFullLeaderboard {
-                Button(action: onSeeFullLeaderboard) {
-                    HStack(spacing: 5) {
-                        Text("View full leaderboard")
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .bold))
-                    }
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundColor(GC.orangeText)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 14)
+            if onSeeFullLeaderboard != nil {
+                // Plain label, not a nested Button — the whole card is now a
+                // single Button (see `body`), and the entire card tapping
+                // through to the same `onSeeFullLeaderboard` action makes this
+                // row's own tap target redundant/conflicting.
+                HStack(spacing: 5) {
+                    Text("View full leaderboard")
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold))
                 }
-                .buttonStyle(.plain)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(GC.orangeText)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 14)
                 .overlay(Divider().background(GC.overlay(0.07)), alignment: .top)
                 .padding(.top, 16)
             }

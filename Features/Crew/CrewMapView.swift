@@ -41,30 +41,35 @@ struct CrewMapView: View {
     private var selectedClusterPins: [MapActivityPin] {
         guard case .clusterFiltered(_, let pinIDs) = focusState else { return [] }
         // Reconstruct in `pinIDs`' order (its order is the original cluster's
-        // pin order) rather than filtering `viewModel.pins`, whose ordering
-        // may differ.
-        return pinIDs.compactMap { id in viewModel.pins.first { $0.id == id } }
+        // pin order). Full metadata is fetched on demand by
+        // `focusMap(onCluster:)` into `viewModel.clusterDetailPins` — a pin
+        // whose fetch hasn't completed yet simply drops out via
+        // `compactMap` until it lands.
+        return pinIDs.compactMap { id in viewModel.clusterDetailPins[id] }
     }
 
     /// True whenever the drawer should show a back button instead of the
-    /// plain "Activity" title — a cluster filter, or a card-tap-initiated
-    /// post detail wireframe (see `focusMap(on:)`).
+    /// plain "Activity" title — a single-pin or cluster filter, or a
+    /// card-tap-initiated post detail wireframe (see `focusMap(on:)`).
     private var isDrawerBackButtonActive: Bool {
         switch focusState {
-        case .clusterFiltered, .postDetail: return true
-        case .feed, .singlePin: return false
+        case .singlePin, .clusterFiltered, .postDetail: return true
+        case .feed: return false
         }
     }
 
-    /// What the drawer's list shows: everything; just one cluster's members
-    /// when a cluster filter is active; or, for `.postDetail`, just the
-    /// tapped pin as a stand-in until the real detail view replaces this
-    /// list entirely in a later phase.
+    /// What the drawer's list shows: everything; just the tapped pin's card
+    /// for `.singlePin` (fetched on demand, same as a cluster — see
+    /// `focusMap(onSingle:)`); just one cluster's members for
+    /// `.clusterFiltered`; or, for `.postDetail`, just the tapped pin as a
+    /// stand-in until the real detail view replaces this list entirely in a
+    /// later phase.
     private var drawerPins: [MapActivityPin] {
         switch focusState {
+        case .singlePin(let id): return viewModel.clusterDetailPins[id].map { [$0] } ?? []
         case .clusterFiltered: return selectedClusterPins
-        case .postDetail(let id): return viewModel.pins.filter { $0.id == id }
-        case .feed, .singlePin: return viewModel.pins
+        case .postDetail(let id): return viewModel.pin(for: id).map { [$0] } ?? []
+        case .feed: return viewModel.feedActivities
         }
     }
 
@@ -229,11 +234,15 @@ struct CrewMapView: View {
 
     /// Tapping a cluster badge: zoom into its area and surface the
     /// horizontal "N activities here" list so the user isn't stuck zooming
-    /// repeatedly just to reach one pin inside it.
+    /// repeatedly just to reach one pin inside it. The cluster's members are
+    /// only lightweight `MapPinMarker`s at this point — full card metadata
+    /// for them is fetched on demand (see `MapActivityViewModel.
+    /// loadClusterDetails(ids:)`), not pre-loaded.
     private func focusMap(onCluster item: MapItem) {
-        guard case let .cluster(clusterID, _, coordinate, pins) = item else { return }
+        guard case let .cluster(clusterID, _, coordinate, markers) = item else { return }
+        let pinIDs = markers.map { $0.id }
         withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-            focusState = .clusterFiltered(clusterID: clusterID, pinIDs: pins.map { $0.id })
+            focusState = .clusterFiltered(clusterID: clusterID, pinIDs: pinIDs)
         }
         // `.clusterFiltered` lands the drawer at 40% — pad for that fraction
         // so the cluster's center stays visible above it.
@@ -241,6 +250,29 @@ struct CrewMapView: View {
         withAnimation(Self.cameraMoveAnimation) {
             cameraPosition = .region(region)
         }
+        Task { await viewModel.loadClusterDetails(ids: pinIDs) }
+    }
+
+    /// Tapping an individual (non-cluster) pin: treated the same as a
+    /// one-member cluster — filters the drawer down to just this pin's card
+    /// instead of scrolling/highlighting it inside the full chronological
+    /// feed list (the drawer's `hasMorePages` paging doesn't compose with
+    /// "scroll to a row that might not be loaded yet"). Full card metadata is
+    /// fetched on demand via the same `loadClusterDetails(ids:)` cluster taps
+    /// use, keyed off this one id. Reset back to the full feed via either the
+    /// drawer's back button or tapping empty map space (see `handleMapTap`'s
+    /// deselect branch).
+    private func focusMap(onSingle marker: MapPinMarker) {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+            focusState = .singlePin(marker.id)
+        }
+        // `.singlePin` lands the drawer at 40% — pad for that fraction so the
+        // pin stays visible above it, same as a cluster tap.
+        let region = Self.paddedCameraRegion(centeredOn: marker.coordinate, metersSpan: 1600, drawerFraction: Self.compactDetentFraction)
+        withAnimation(Self.cameraMoveAnimation) {
+            cameraPosition = .region(region)
+        }
+        Task { await viewModel.loadClusterDetails(ids: [marker.id]) }
     }
 
     var body: some View {
@@ -326,12 +358,15 @@ struct CrewMapView: View {
                 }
 
                 // No on-map callout/popup for a single-pin tap — `handleMapTap`
-                // sets `focusState = .singlePin(id)` directly, and the
-                // `onChange(of: focusState)` below raises the drawer straight to
-                // `.compact` (40%) as the only surface for that selection.
-                // Cluster taps work the same way, also landing at `.compact`
-                // (see `drawerPins`/`isDrawerBackButtonActive`); only tapping
-                // an individual activity card pushes further, to 60%.
+                // routes it through `focusMap(onSingle:)`, which sets
+                // `focusState = .singlePin(id)` and fetches that one pin's
+                // card on demand (`loadClusterDetails(ids:)`), and the
+                // `onChange(of: focusState)` below raises the drawer straight
+                // to `.compact` (40%) as the only surface for that selection —
+                // the drawer list is filtered down to just this pin (see
+                // `drawerPins`), not scrolled within the full feed. Cluster
+                // taps work the same way, also landing at `.compact`; only
+                // tapping an individual activity card pushes further, to 60%.
             }
             .onChange(of: focusState) { _, newValue in
                 // A pending override (currently only set by the postDetail
@@ -405,10 +440,14 @@ struct CrewMapView: View {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
 
         switch item {
-        case .single(let pin):
-            let isSelected = pin.id == selectedPinID
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
-                focusState = isSelected ? .feed : .singlePin(pin.id)
+        case .single(let marker):
+            let isSelected = marker.id == selectedPinID
+            if isSelected {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                    focusState = .feed
+                }
+            } else {
+                focusMap(onSingle: marker)
             }
         case .cluster:
             focusMap(onCluster: item)
@@ -425,9 +464,9 @@ struct CrewMapView: View {
     @ViewBuilder
     private func mapItemView(for item: MapItem) -> some View {
         switch item {
-        case .single(let pin):
-            let isSelected = pin.id == selectedPinID
-            ActivityMapPin(pin: pin, isSelected: isSelected)
+        case .single(let marker):
+            let isSelected = marker.id == selectedPinID
+            ActivityMapPin(pin: marker, isSelected: isSelected)
                 .frame(width: 66, height: 66)
                 .allowsHitTesting(false)
         case .cluster(_, let count, _, _):
@@ -558,7 +597,7 @@ struct CrewMapView: View {
     /// uses) rather than the plain drawer list.
     @ViewBuilder
     private var drawerContent: some View {
-        if case .postDetail(let id) = focusState, let pin = viewModel.pins.first(where: { $0.id == id }) {
+        if case .postDetail(let id) = focusState, let pin = viewModel.pin(for: id) {
             postDetailContent(for: pin)
         } else {
             ActivityDrawerView(
@@ -676,7 +715,7 @@ private struct ClusterBadge: View {
 // MARK: - Pin SwiftUI view
 
 private struct ActivityMapPin: View {
-    let pin: MapActivityPin
+    let pin: MapPinMarker
     let isSelected: Bool
 
     private var circleSize: CGFloat { isSelected ? 50 : 44 }
@@ -756,19 +795,11 @@ private struct ActivityMapPin: View {
         // view's internal layout.
     }
 
-    /// Up to two letters ("Priya Nair" → "PN") — matches the standard
-    /// two-initial badge convention used elsewhere in the app (see
-    /// `ActivityCarSpotCard.initials`) rather than a single-letter fallback.
-    private var initials: String {
-        let letters = pin.actorName.split(separator: " ").prefix(2).compactMap(\.first)
-        return letters.isEmpty ? "?" : String(letters).uppercased()
-    }
-
     private var initialsView: some View {
         Circle()
             .fill(AppColor.raised)
             .overlay(
-                Text(initials)
+                Text(pin.initials)
                     .font(.system(size: circleSize * 0.32, weight: .semibold))
                     .foregroundColor(AppColor.textMuted)
             )

@@ -199,6 +199,61 @@ struct MapActivityEntry: Codable, Identifiable, Sendable {
     }
 }
 
+// MARK: - Map pin entry (lightweight, Crew map pins)
+
+/// Minimal decode target for `fetchMapPins` — identity + coordinate, plus
+/// `avatarURL`/`displayName` for pin rendering (a face or initials, nothing
+/// more). Deliberately excludes spot media (image/note/car_definition) — see
+/// `MapActivityEntry` for the full version `fetchMapActivities(actorIDs:page:)`
+/// (drawer feed) and `fetchMapActivities(activityIDs:)` (cluster tap) use.
+/// Keeping this select list this narrow is what lets the map safely load the
+/// *entire* 7-day window in one un-paginated call.
+struct MapPinEntry: Codable, Sendable {
+    let id: UUID
+    let actorID: UUID
+    let type: ActivityType
+    let actor: ActorLite?
+    let spot: SpotLite?
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, actor, spot
+        case actorID = "actor_id"
+    }
+
+    struct ActorLite: Codable, Sendable {
+        let displayName: String?
+        let username: String?
+        let avatarURL: String?
+        let settings: SettingsSummary?
+        enum CodingKeys: String, CodingKey {
+            case displayName = "display_name"
+            case username
+            case avatarURL = "avatar_url"
+            case settings
+        }
+        /// Same fallback chain as `MapActivityEntry.ActorSummary.name` — a
+        /// profile with no `display_name` set (only a `username`) must still
+        /// resolve to *something* here, or the map pin's initials fallback
+        /// (`MapPinMarker.initials`) has nothing to work with even though the
+        /// full-metadata queries (drawer feed, cluster tap) resolve the same
+        /// profile's name fine via their own `username` fallback.
+        var name: String? { displayName ?? username }
+        var locationSharingEnabled: Bool { settings?.locationSharingEnabled ?? true }
+
+        struct SettingsSummary: Codable, Sendable {
+            let locationSharingEnabled: Bool
+            enum CodingKeys: String, CodingKey {
+                case locationSharingEnabled = "location_sharing_enabled"
+            }
+        }
+    }
+
+    struct SpotLite: Codable, Sendable {
+        let latitude: Double?
+        let longitude: Double?
+    }
+}
+
 // MARK: - Service
 
 /// Writes activity rows and reads the home feed.
@@ -374,6 +429,64 @@ struct ActivityService {
         }
 
         return MapActivityPage(entries: filtered, hasMorePages: entries.count == Self.mapActivityPageSize)
+    }
+
+    /// Fetches every car-spotted pin from `actorIDs` (accepted friends +
+    /// self) in the last 7 days, in one un-paginated call — deliberately
+    /// minimal columns (see `MapPinEntry`) so loading the full window stays
+    /// cheap regardless of activity volume. Full card metadata for any of
+    /// these pins (spot photo, note, rarity) is fetched only on demand, once
+    /// the user actually taps a pin/cluster — see
+    /// `fetchMapActivities(activityIDs:)`.
+    func fetchMapPins(actorIDs: [UUID]) async throws -> [MapPinEntry] {
+        let me = try await requireUserID()
+        let ids = actorIDs.map { $0.uuidString.lowercased() }
+
+        let formatter = ISO8601DateFormatter()
+        let cutoff = formatter.string(from: Date().addingTimeInterval(-7 * 86400))
+
+        let entries: [MapPinEntry] = try await supabase
+            .from("activities")
+            .select("""
+                id, actor_id, type,
+                actor:profiles(display_name, username, avatar_url, settings:user_settings(location_sharing_enabled)),
+                spot:car_spots(latitude, longitude)
+            """)
+            .eq("type", value: ActivityType.carSpotted.rawValue)
+            .in("actor_id", values: ids)
+            .gte("created_at", value: cutoff)
+            .order("created_at", ascending: false)
+            .execute()
+            .value
+
+        return entries.filter {
+            let isOwn = $0.actorID == me
+            let sharingOK = isOwn || ($0.actor?.locationSharingEnabled == true)
+            return sharingOK && $0.spot?.latitude != nil && $0.spot?.longitude != nil
+        }
+    }
+
+    /// Full-metadata fetch for a specific set of activity ids — used when the
+    /// user taps a map pin cluster (or a single pin's card) and needs real
+    /// card content (avatar, name, spot photo, note, rarity) for just those
+    /// pins, not the whole 7-day window. Mirrors
+    /// `fetchMapActivities(actorIDs:page:)`'s select/join shape exactly so
+    /// results decode into the same `MapActivityEntry` and drop straight into
+    /// `MapActivityViewModel.buildPinComponents`. No location-sharing/
+    /// coordinate re-filtering here — these ids were already vetted by
+    /// `fetchMapPins` when they were placed on the map.
+    func fetchMapActivities(activityIDs: [UUID]) async throws -> [MapActivityEntry] {
+        guard !activityIDs.isEmpty else { return [] }
+        return try await supabase
+            .from("activities")
+            .select("""
+                id, actor_id, type, created_at,
+                actor:profiles(display_name, username, avatar_url, settings:user_settings(location_sharing_enabled)),
+                spot:car_spots(id, make, model, year, latitude, longitude, location_label, note, image_url, spotted_at, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph))
+            """)
+            .in("id", values: activityIDs.map { $0.uuidString.lowercased() })
+            .execute()
+            .value
     }
 
     // MARK: - Garage (called by GarageViewModel)
