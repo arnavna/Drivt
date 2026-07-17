@@ -424,6 +424,8 @@ final class AuthService: ObservableObject {
             MapPinsSnapshot.clear(userID: signedOutUserID)
             MapDrawerSnapshot.clear(userID: signedOutUserID)
             FeaturedGameSnapshot.clear(userID: signedOutUserID)
+            NotificationsSnapshot.clear(userID: signedOutUserID)
+            SocialRelationsSnapshot.clear(userID: signedOutUserID)
         }
     }
 

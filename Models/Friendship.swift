@@ -30,7 +30,7 @@ struct Friendship: Codable, Identifiable, Sendable {
 
 /// View-layer composition: a pending incoming friendship row paired with
 /// the requester's profile, ready for the Crew UI to render.
-struct IncomingRequest: Identifiable {
+struct IncomingRequest: Codable, Identifiable {
     let friendship: Friendship
     let requester: Profile
     var id: UUID { friendship.id }

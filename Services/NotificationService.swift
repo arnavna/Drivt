@@ -91,6 +91,27 @@ struct NotificationService {
             .execute()
     }
 
+    /// Single-row DELETE for swipe-to-delete on one notification.
+    func deleteNotification(id: UUID) async throws {
+        try await supabase
+            .from("notifications")
+            .delete()
+            .eq("id", value: id)
+            .execute()
+    }
+
+    /// "Clear older" bulk DELETE — one query for every row of this user's
+    /// older than `cutoff`, rather than a delete per row.
+    func deleteNotifications(before cutoff: Date) async throws {
+        let userID = try await requireUserID()
+        try await supabase
+            .from("notifications")
+            .delete()
+            .eq("user_id", value: userID)
+            .lt("created_at", value: cutoff)
+            .execute()
+    }
+
     // MARK: - Dispatch (shared by every notification type)
 
     /// Cap on recipients per INSERT — `notifyFriendsOfSpot` fans out to

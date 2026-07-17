@@ -24,19 +24,28 @@ struct NotificationCenterView: View {
     @State private var showInviteShareSheet = false
     @State private var showIncomingRequests = false
 
+    /// Row insets shared by every list row below — keeps the same 16pt
+    /// screen-edge inset the old `ScrollView`'s `.padding(.horizontal, 16)`
+    /// gave every child, now that each row sets its own via `List`.
+    private static let rowInsets = EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16)
+
     var body: some View {
         NavigationStack {
-            ScrollView(.vertical, showsIndicators: false) {
-                // LazyVStack (not VStack): a plain VStack materializes every
-                // child on layout, so the paging loader's `.onAppear` would
-                // fire immediately and chain-load every page at once. Lazy
-                // rendering is what makes the bottom loader fire only when it
-                // actually scrolls into view.
-                LazyVStack(alignment: .leading, spacing: 28) {
+            // Native `List` (not ScrollView/LazyVStack) — required for
+            // `.swipeActions` (the "Gmail" swipe-to-delete effect) and native
+            // `Section` headers (the "Clear" batch-delete affordance on older
+            // groups). Transparent row/section backgrounds + hidden
+            // separators keep the borderless card look the ScrollView
+            // version had.
+            List {
+                Section {
                     IncomingSection(
                         requests: viewModel.incomingRequests,
                         onTapRow: { showIncomingRequests = true }
                     )
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(Self.rowInsets)
 
                     // Directly under Friend Requests, matching that row's
                     // styling — "pending actions" belong together at the top
@@ -54,24 +63,29 @@ struct NotificationCenterView: View {
                                 router.showOfflineDraftReview(firstDraft.id)
                             }
                         )
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(Self.rowInsets)
                     }
-
-                    NotificationsSection(
-                        newNotifications: viewModel.newNotifications,
-                        readSections:     viewModel.readNotificationSections,
-                        unreadCount:      viewModel.unreadCount,
-                        isLoading:        viewModel.isLoading,
-                        hasMorePages:     viewModel.hasMorePages,
-                        onSelectActor:    { previewedUserID = $0 },
-                        onTapNotification: { handleTap($0) },
-                        onMarkAllRead:    { Task { await viewModel.markAllAsRead() } },
-                        onLoadMore:       { Task { await viewModel.loadMoreNotifications() } }
-                    )
                 }
-                .padding(.top, 12)
-                .padding(.bottom, 40)
+
+                NotificationsSection(
+                    newNotifications: viewModel.newNotifications,
+                    readSections:     viewModel.readNotificationSections,
+                    unreadCount:      viewModel.unreadCount,
+                    isLoading:        viewModel.isLoading,
+                    hasMorePages:     viewModel.hasMorePages,
+                    rowInsets:        Self.rowInsets,
+                    onSelectActor:    { previewedUserID = $0 },
+                    onTapNotification: { handleTap($0) },
+                    onMarkAllRead:    { Task { await viewModel.markAllAsRead() } },
+                    onLoadMore:       { Task { await viewModel.loadMoreNotifications() } },
+                    onDelete:         { notification in Task { await viewModel.deleteNotification(notification) } },
+                    onClearOlder:     { cutoff in Task { await viewModel.clearOlderNotifications(before: cutoff) } }
+                )
             }
-            .padding(.horizontal, 16)
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .refreshable { await viewModel.refresh() }
             .background(AppColor.background)
             .navigationTitle("Notifications")
@@ -333,16 +347,47 @@ private struct NotificationsSection: View {
     let unreadCount:      Int
     let isLoading:        Bool
     let hasMorePages:     Bool
+    let rowInsets:        EdgeInsets
     let onSelectActor: (UUID) -> Void
     let onTapNotification: (NotificationFeedEntry) -> Void
     let onMarkAllRead: () -> Void
     let onLoadMore: () -> Void
+    let onDelete: (NotificationFeedEntry) -> Void
+    let onClearOlder: (Date) -> Void
+
+    /// Non-nil while the "Clear All Older Notifications?" confirmation is up
+    /// — holds the cutoff date the tapped section's "Clear" button computed,
+    /// applied only if the user confirms.
+    @State private var pendingClearCutoff: Date?
 
     var body: some View {
-        // LazyVStack so the trailing loader row below is a lazy child that
-        // only appears (and fires `onLoadMore`) once scrolled near — see the
-        // note on the outer LazyVStack in `NotificationCenterView`.
-        LazyVStack(alignment: .leading, spacing: 20) {
+        notificationSections
+            .confirmationDialog(
+                "Clear All Older Notifications?",
+                isPresented: Binding(
+                    get: { pendingClearCutoff != nil },
+                    set: { if !$0 { pendingClearCutoff = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("Clear All Older Notifications", role: .destructive) {
+                    if let cutoff = pendingClearCutoff { onClearOlder(cutoff) }
+                    pendingClearCutoff = nil
+                }
+                Button("Cancel", role: .cancel) { pendingClearCutoff = nil }
+            }
+    }
+
+    @ViewBuilder
+    private var notificationSections: some View {
+        newSection
+        olderSections
+        loaderSection
+    }
+
+    @ViewBuilder
+    private var newSection: some View {
+        Section {
             HStack {
                 Text("Notifications")
                     .font(.system(.headline, weight: .semibold))
@@ -355,6 +400,9 @@ private struct NotificationsSection: View {
                     .foregroundColor(unreadCount > 0 ? .accentColor : AppColor.textFaint)
                     .disabled(unreadCount == 0)
             }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(rowInsets)
 
             if isLoading && newNotifications.isEmpty && readSections.isEmpty {
                 HStack(spacing: 8) {
@@ -364,74 +412,106 @@ private struct NotificationsSection: View {
                         .foregroundColor(AppColor.textFaint)
                 }
                 .padding(.vertical, 8)
-            } else {
-                if !newNotifications.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("NEW")
-                            .font(.system(.caption, weight: .bold))
-                            .foregroundColor(AppColor.textFaint)
-                            .tracking(0.5)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(rowInsets)
+            } else if !newNotifications.isEmpty {
+                Text("NEW")
+                    .font(.system(.caption, weight: .bold))
+                    .foregroundColor(AppColor.textFaint)
+                    .tracking(0.5)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(rowInsets)
 
-                        NotificationCardList(
-                            notifications: newNotifications,
-                            onSelectActor: onSelectActor,
-                            onTapNotification: onTapNotification
-                        )
-                    }
-                }
-
-                ForEach(readSections) { section in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(section.title)
-                            .font(.system(.caption, weight: .bold))
-                            .foregroundColor(AppColor.textFaint)
-                            .tracking(0.5)
-
-                        NotificationCardList(
-                            notifications: section.notifications,
-                            onSelectActor: onSelectActor,
-                            onTapNotification: onTapNotification
-                        )
-                    }
-                }
-
-                // Bottom loader row — the ONLY paging trigger. Rendered only
-                // when there's already content and more pages remain, and its
-                // `.onAppear` fires solely because it's the last lazy child of
-                // the LazyVStack (so it materializes on scroll, not on load).
-                if hasMorePages && !isLoading && !(newNotifications.isEmpty && readSections.isEmpty) {
-                    HStack {
-                        Spacer()
-                        ProgressView().tint(AppColor.textFaint)
-                        Spacer()
-                    }
-                    .padding(.vertical, 12)
-                    .onAppear(perform: onLoadMore)
-                }
+                notificationRows(newNotifications)
             }
         }
     }
-}
 
-private struct NotificationCardList: View {
-    let notifications: [NotificationFeedEntry]
-    let onSelectActor: (UUID) -> Void
-    let onTapNotification: (NotificationFeedEntry) -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(notifications.enumerated()), id: \.element.id) { index, notification in
-                NotificationCardView(
-                    notification: notification,
-                    onTapActor: onSelectActor,
-                    onTapRow: { onTapNotification(notification) }
-                )
-                if index < notifications.count - 1 {
-                    Divider().background(AppColor.border).padding(.leading, 60)
-                }
+    @ViewBuilder
+    private var olderSections: some View {
+        ForEach(readSections) { section in
+            Section {
+                notificationRows(section.notifications)
+            } header: {
+                olderSectionHeader(section)
             }
         }
-        .background(AppColor.background)
+    }
+
+    @ViewBuilder
+    private func olderSectionHeader(_ section: NotificationCenterViewModel.Section) -> some View {
+        HStack {
+            Text(section.title)
+                .font(.system(.caption, weight: .bold))
+                .foregroundColor(AppColor.textFaint)
+                .tracking(0.5)
+
+            Spacer()
+
+            // "Today" has nothing older within itself to clear — the button
+            // only makes sense on groups that are actually "older"
+            // (Yesterday, MMM d, …).
+            if section.title != "Today" {
+                Button("Clear") {
+                    pendingClearCutoff = clearCutoff(for: section.day)
+                }
+                .font(.system(.caption, weight: .semibold))
+                .foregroundColor(AppColor.textFaint)
+            }
+        }
+    }
+
+    // Bottom loader row — the ONLY paging trigger. Rendered only when
+    // there's already content and more pages remain, and its `.onAppear`
+    // fires solely because it's the last lazy row in the List (so it
+    // materializes on scroll, not on load).
+    @ViewBuilder
+    private var loaderSection: some View {
+        if hasMorePages && !isLoading && !(newNotifications.isEmpty && readSections.isEmpty) {
+            Section {
+                HStack {
+                    Spacer()
+                    ProgressView().tint(AppColor.textFaint)
+                    Spacer()
+                }
+                .padding(.vertical, 12)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .onAppear(perform: onLoadMore)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func notificationRows(_ notifications: [NotificationFeedEntry]) -> some View {
+        ForEach(notifications) { notification in
+            NotificationCardView(
+                notification: notification,
+                onTapActor: onSelectActor,
+                onTapRow: { onTapNotification(notification) }
+            )
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(rowInsets)
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button(role: .destructive) {
+                    onDelete(notification)
+                } label: {
+                    Label("Delete", systemImage: "trash.fill")
+                }
+                .tint(.red)
+            }
+        }
+    }
+
+    /// "Clear" on a day section clears that whole bucket plus everything
+    /// older — the boundary lands one calendar day after `day` (already
+    /// `startOfDay`, see `NotificationCenterViewModel.Section`), so every
+    /// notification from this section on down gets swept in one shot.
+    private func clearCutoff(for day: Date) -> Date {
+        Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day
     }
 }
 
@@ -507,13 +587,28 @@ private struct NotificationCardView: View {
                 .font(.system(.subheadline))
                 .foregroundColor(AppColor.textMuted)
         }
+
+        func bold(_ string: String) -> Text {
+            Text(string)
+                .font(.system(.subheadline, weight: .semibold))
+                .foregroundColor(AppColor.textMain)
+        }
+        func plain(_ string: String) -> Text {
+            Text(string)
+                .font(.system(.subheadline))
+                .foregroundColor(AppColor.textMuted)
+        }
+
         let name = notification.actor?.label ?? "Someone"
-        return Text(name)
-            .font(.system(.subheadline, weight: .semibold))
-            .foregroundColor(AppColor.textMain)
-        + Text(verbPhrase)
-            .font(.system(.subheadline))
-            .foregroundColor(AppColor.textMuted)
+
+        // Car spots additionally bold the car name (e.g. "**arnav** spotted a
+        // **Honda Accord**. Go check it out!") — only when it's actually
+        // present; otherwise falls back to `verbPhrase`'s "a car" default.
+        if notification.type == .carSpotted, let carName = notification.carName {
+            return bold(name) + plain(" spotted a ") + bold(carName) + plain(". Go check it out!")
+        }
+
+        return bold(name) + plain(verbPhrase)
     }
 
     private var positionMessage: String {

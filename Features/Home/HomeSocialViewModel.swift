@@ -84,6 +84,44 @@ final class HomeSocialViewModel: ObservableObject {
         }
     }
 
+    init() {
+        // Off the main thread and non-blocking — see `hydrateFromCache()`.
+        // `start()` (via `HomeView`'s `.task`) races this independently;
+        // the emptiness guard inside `hydrateFromCache()` makes the order
+        // safe either way.
+        Task { [weak self] in
+            await self?.hydrateFromCache()
+        }
+    }
+
+    /// Reads the last-saved `SocialRelationsSnapshot` (if any) synchronously
+    /// at init, so the suggested-friends carousel and friend-requests badge
+    /// paint on frame 1 instead of holding an empty state for a full network
+    /// round-trip. `performLoad()` still runs immediately after via
+    /// `HomeView`'s `.task`/`start()` and overwrites this with fresh data
+    /// once it resolves (stale-while-revalidate).
+    private func hydrateFromCache() async {
+        guard let userID = try? await supabase.auth.session.user.id,
+              let snapshot = await SocialRelationsSnapshot.load(userID: userID)
+        else { return }
+        // `start()`'s network load may have already resolved (or be about
+        // to, faster than this disk read) — never stomp real data with a
+        // stale cache read that lands late.
+        guard suggestedFriends.isEmpty, incomingRequests.isEmpty else { return }
+        suggestedFriends = snapshot.suggestedFriends
+        incomingRequests = snapshot.incomingRequests
+    }
+
+    /// Persists the current in-memory state — called after every successful
+    /// load and after the optimistic send-request update, so the on-disk
+    /// cache never lags behind what's on screen.
+    private func persistCache() {
+        Task {
+            guard let userID = try? await supabase.auth.session.user.id else { return }
+            SocialRelationsSnapshot(suggestedFriends: suggestedFriends, incomingRequests: incomingRequests).save(userID: userID)
+        }
+    }
+
     // MARK: - Lifecycle (called by HomeView)
 
     /// Loads initial data then starts the realtime subscription.
@@ -142,6 +180,7 @@ final class HomeSocialViewModel: ObservableObject {
             incomingRequests = r
             if let u { unreadNotificationCount = u }
             errorMessage = nil
+            persistCache()
         } onError: { message in
             self.errorMessage = message
         }

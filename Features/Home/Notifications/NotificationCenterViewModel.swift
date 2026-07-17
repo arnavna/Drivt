@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import Supabase
 
 @MainActor
 final class NotificationCenterViewModel: ObservableObject {
@@ -21,13 +22,56 @@ final class NotificationCenterViewModel: ObservableObject {
     private let service = FriendService()
     private let notificationService = NotificationService()
 
+    init() {
+        // Off the main thread and non-blocking — see `hydrateFromCache()`.
+        // `load()` (via `NotificationCenterView`'s `.task`) races this
+        // independently; the emptiness guard inside `hydrateFromCache()`
+        // makes the order safe either way.
+        Task { [weak self] in
+            await self?.hydrateFromCache()
+        }
+    }
+
+    /// Reads the last-saved `NotificationsSnapshot` (if any) synchronously
+    /// at init, so the sheet paints last-known notifications + incoming
+    /// requests on frame 1 instead of holding an empty/loading state for a
+    /// full network round-trip. `performLoad()` still runs immediately after
+    /// via `NotificationCenterView`'s `.task`/`load()` and overwrites this
+    /// with fresh data once it resolves (stale-while-revalidate).
+    private func hydrateFromCache() async {
+        guard let userID = try? await supabase.auth.session.user.id,
+              let snapshot = await NotificationsSnapshot.load(userID: userID)
+        else { return }
+        // `load()`'s network fetch may have already resolved (or be about
+        // to, faster than this disk read) — never stomp real data with a
+        // stale cache read that lands late.
+        guard notifications.isEmpty, incomingRequests.isEmpty else { return }
+        notifications = snapshot.notifications
+        incomingRequests = snapshot.incomingRequests
+    }
+
+    /// Persists the current in-memory state — called after the initial load
+    /// and after every optimistic mutation (mark read, mark all read,
+    /// accept/decline) so the on-disk cache never lags behind what's on
+    /// screen, and a cold start right after an action reflects it too.
+    private func persistCache() {
+        Task {
+            guard let userID = try? await supabase.auth.session.user.id else { return }
+            NotificationsSnapshot(notifications: notifications, incomingRequests: incomingRequests).save(userID: userID)
+        }
+    }
+
     /// A read (PAST WEEK / EARLIER) group for section display. "NEW" isn't
     /// one of these — the view renders it separately since it needs a
     /// bespoke empty-state banner rather than the generic "no notifications" text.
     struct Section: Identifiable {
         let title: String
+        /// Calendar start-of-day for this bucket — used as the "Clear older"
+        /// cutoff boundary (see `clearOlderNotifications(before:)`), not just
+        /// for display.
+        let day: Date
         let notifications: [NotificationFeedEntry]
-        var id: String { title }
+        var id: Date { day }
     }
 
     var newNotifications: [NotificationFeedEntry] {
@@ -54,7 +98,7 @@ final class NotificationCenterViewModel: ObservableObject {
         }
 
         return order.map { day in
-            Section(title: Self.dayTitle(for: day, calendar: calendar), notifications: byDay[day] ?? [])
+            Section(title: Self.dayTitle(for: day, calendar: calendar), day: day, notifications: byDay[day] ?? [])
         }
     }
 
@@ -123,6 +167,7 @@ final class NotificationCenterViewModel: ObservableObject {
             nextPage = 1
             hasMorePages = n.count == NotificationService.pageSize
             errorMessage = nil
+            persistCache()
         } onError: { message in
             self.errorMessage = message
         }
@@ -152,20 +197,31 @@ final class NotificationCenterViewModel: ObservableObject {
 
     // MARK: - Accept / Decline
 
+    /// Removes the request locally first (zero perceptible lag on tap),
+    /// then fires the accept write in the background — matches
+    /// `markRead`'s optimistic-first pattern. Rolled back on failure.
     func acceptRequest(_ request: IncomingRequest) async {
+        let previous = incomingRequests
+        incomingRequests.removeAll { $0.id == request.id }
+        persistCache()
         do {
             try await service.acceptRequest(request.friendship)
-            incomingRequests.removeAll { $0.id == request.id }
         } catch {
+            incomingRequests = previous
+            persistCache()
             errorMessage = error.localizedDescription
         }
     }
 
     func declineRequest(_ request: IncomingRequest) async {
+        let previous = incomingRequests
+        incomingRequests.removeAll { $0.id == request.id }
+        persistCache()
         do {
             try await service.declineRequest(request.friendship)
-            incomingRequests.removeAll { $0.id == request.id }
         } catch {
+            incomingRequests = previous
+            persistCache()
             errorMessage = error.localizedDescription
         }
     }
@@ -180,10 +236,12 @@ final class NotificationCenterViewModel: ObservableObject {
     func markRead(_ notification: NotificationFeedEntry) async {
         guard !notification.isRead, let index = notifications.firstIndex(where: { $0.id == notification.id }) else { return }
         notifications[index].isRead = true
+        persistCache()
         do {
             try await notificationService.markAsRead(id: notification.id)
         } catch {
             notifications[index].isRead = false
+            persistCache()
             errorMessage = error.localizedDescription
         }
     }
@@ -198,10 +256,48 @@ final class NotificationCenterViewModel: ObservableObject {
         for index in notifications.indices where !notifications[index].isRead {
             notifications[index].isRead = true
         }
+        persistCache()
         do {
             try await notificationService.markAllAsRead()
         } catch {
             notifications = previous
+            persistCache()
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Delete
+
+    /// Swipe-to-delete: removes `notification` locally first (zero
+    /// perceptible lag on swipe), then fires the single-row DELETE in the
+    /// background — same optimistic-first/rollback-on-failure pattern as
+    /// `markRead`.
+    func deleteNotification(_ notification: NotificationFeedEntry) async {
+        let previous = notifications
+        notifications.removeAll { $0.id == notification.id }
+        persistCache()
+        do {
+            try await notificationService.deleteNotification(id: notification.id)
+        } catch {
+            notifications = previous
+            persistCache()
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// "Clear older" batch flow: drops every notification older than
+    /// `cutoff` locally first, then fires the one bulk DELETE
+    /// (`NotificationService.deleteNotifications(before:)`) rather than a
+    /// request per row.
+    func clearOlderNotifications(before cutoff: Date) async {
+        let previous = notifications
+        notifications.removeAll { $0.createdAt < cutoff }
+        persistCache()
+        do {
+            try await notificationService.deleteNotifications(before: cutoff)
+        } catch {
+            notifications = previous
+            persistCache()
             errorMessage = error.localizedDescription
         }
     }
