@@ -45,7 +45,7 @@ struct CarConfirmationView: View {
                         detailRowsCard
                             .padding(.horizontal, 16)
 
-                        captionField
+                        captionSection
                             .padding(.horizontal, 16)
                     }
                     .padding(.top, 12)
@@ -186,25 +186,30 @@ struct CarConfirmationView: View {
     }
 
     /// Flush against the photo's own left+bottom edges — an "L-shaped tag,"
-    /// not a floating pill. Rounded only at the top-right corner, sharp
-    /// everywhere else. Tinted by rarity so it reads as an extension of the
-    /// bezel glow pooling in the corner, not a separate dark scrim. Sized
-    /// to the text via `.background`, not a fixed frame.
+    /// not a floating pill. Rounded at top-right and bottom-left (the
+    /// bottom-left radius matches `photoCornerRadius` exactly so the tag
+    /// nests seamlessly inside the photo's own rounded corner instead of a
+    /// sharp edge poking past it); top-left and bottom-right stay sharp.
+    /// Tinted by rarity so it reads as an extension of the bezel glow
+    /// pooling in the corner, not a separate dark scrim. Sized to the text
+    /// via `.background` (only the padding below adds to it), not a fixed
+    /// frame, so the tag stays only slightly larger than the car's name.
     private var carNameBox: some View {
         Text(carName)
             .font(.system(size: 22, weight: .bold))
             .foregroundColor(.white)
+            .multilineTextAlignment(.center)
             .shadow(color: .black.opacity(0.5), radius: 4, y: 1)
             .lineLimit(2)
-            .frame(maxWidth: 190, alignment: .leading)
+            .frame(maxWidth: 190)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(
                 ZStack {
-                    TopRightRoundedRect(radius: photoCornerRadius)
+                    TopRightBottomLeftRoundedRect(radius: photoCornerRadius)
                         .fill(nameBoxTint)
                     ShineOverlay()
-                        .clipShape(TopRightRoundedRect(radius: photoCornerRadius))
+                        .clipShape(TopRightBottomLeftRoundedRect(radius: photoCornerRadius))
                 }
             )
     }
@@ -346,11 +351,11 @@ struct CarConfirmationView: View {
         Button(action: action) {
             HStack(alignment: .center) {
                 Text(label)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundColor(AppColor.textFaint)
                     .textCase(.uppercase)
                     .kerning(0.3)
-                    .frame(width: 56, alignment: .leading)
+                    .frame(width: 80, alignment: .leading)
                 Text(value.isEmpty ? placeholder : value)
                     .font(.system(size: 17, weight: .bold))
                     .foregroundColor(value.isEmpty ? AppColor.textFaint : AppColor.textMain)
@@ -409,6 +414,19 @@ struct CarConfirmationView: View {
     }
 
     // MARK: - Caption
+
+    /// The "Caption" label is its own row, separate from the input box
+    /// beneath it — grouped tightly (spacing: 8) so the label alone lands
+    /// within the initial viewport (no scroll needed) while the box itself
+    /// sits just below the fold, only revealed once the user scrolls.
+    private var captionSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Caption")
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(AppColor.textMain)
+            captionField
+        }
+    }
 
     private var captionField: some View {
         TextField("Add a caption…", text: $viewModel.caption, axis: .vertical)
@@ -483,25 +501,26 @@ private struct RoundedRectHalfOutline: Shape {
     }
 }
 
-/// A rectangle rounded only at its top-right corner — everywhere else is a
-/// sharp 90° join. Used for the car-name tag so it reads as a distinct
-/// "L-shaped" tag pinned to the photo's bottom-left corner (see
-/// `carNameBox`).
-private struct TopRightRoundedRect: Shape {
+/// A rectangle rounded at its top-right and bottom-left corners — top-left
+/// and bottom-right stay a sharp 90° join. Used for the car-name tag: the
+/// bottom-left radius is passed as `photoCornerRadius` so it nests exactly
+/// into the photo's own rounded corner (see `carNameBox`), while top-right
+/// rounds the corner facing into the photo.
+private struct TopRightBottomLeftRoundedRect: Shape {
     let radius: CGFloat
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        let r = min(radius, rect.width, rect.height)
+        let r = min(radius, rect.width / 2, rect.height / 2)
         let topLeft = CGPoint(x: rect.minX, y: rect.minY)
         let topRight = CGPoint(x: rect.maxX, y: rect.minY)
         let bottomRight = CGPoint(x: rect.maxX, y: rect.maxY)
         let bottomLeft = CGPoint(x: rect.minX, y: rect.maxY)
 
         path.move(to: topLeft)
-        path.addLine(to: bottomLeft)
+        path.addArc(tangent1End: topRight, tangent2End: bottomRight, radius: r)
         path.addLine(to: bottomRight)
-        path.addArc(tangent1End: topRight, tangent2End: topLeft, radius: r)
+        path.addArc(tangent1End: bottomLeft, tangent2End: topLeft, radius: r)
         path.closeSubpath()
         return path
     }
@@ -556,8 +575,8 @@ private struct PhotoBezelGlow: View {
     init(tier: RarityTier, cornerRadius: CGFloat) {
         self.tier = tier
         self.cornerRadius = cornerRadius
-        let baseRadius: CGFloat = tier >= .uncommon ? 4 : 3
-        let baseOpacity: Double = tier >= .uncommon ? 0.45 : 0.4
+        let baseRadius: CGFloat = tier >= .uncommon ? 3 : 2
+        let baseOpacity: Double = tier >= .uncommon ? 0.35 : 0.3
         _shadowRadius = State(initialValue: baseRadius)
         _shadowOpacity = State(initialValue: baseOpacity)
     }
@@ -620,8 +639,8 @@ private struct PhotoBezelGlow: View {
             withAnimation(
                 .easeInOut(duration: isHighTier ? 1.3 : 1.8).repeatForever(autoreverses: true)
             ) {
-                shadowRadius = isHighTier ? 9 : 6
-                shadowOpacity = isHighTier ? 0.7 : 0.6
+                shadowRadius = isHighTier ? 5 : 3.5
+                shadowOpacity = isHighTier ? 0.5 : 0.42
             }
         }
     }
@@ -703,6 +722,10 @@ private struct SpotPointBuildupView: View {
 
     @State private var displayedTotal = 0
     @State private var visibleLine: SpotPointPreviewLine?
+    /// Gates `BannerShineOverlay` in — only added once the buildup below
+    /// has fully settled, so the continuous shine reads as a quiet "this
+    /// is locked in" cue rather than competing with the reveal itself.
+    @State private var showShine = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -727,6 +750,12 @@ private struct SpotPointBuildupView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppColor.successGreen.opacity(0.12))
         .cornerRadius(10)
+        .overlay {
+            if showShine {
+                BannerShineOverlay()
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+        }
         .task { await animateBuildup() }
     }
 
@@ -737,19 +766,50 @@ private struct SpotPointBuildupView: View {
         withAnimation(.easeOut(duration: 0.6)) {
             displayedTotal = preview.basePoints
         }
-        guard !preview.bonusLines.isEmpty else { return }
-        for line in preview.bonusLines {
-            try? await Task.sleep(nanoseconds: 660_000_000)
+        if !preview.bonusLines.isEmpty {
+            for line in preview.bonusLines {
+                try? await Task.sleep(nanoseconds: 660_000_000)
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.36)) {
+                    visibleLine = line
+                    displayedTotal += line.points
+                }
+            }
+            try? await Task.sleep(nanoseconds: 1_680_000_000)
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.36)) {
-                visibleLine = line
-                displayedTotal += line.points
+                visibleLine = nil
             }
+        } else {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled else { return }
         }
-        try? await Task.sleep(nanoseconds: 1_680_000_000)
-        guard !Task.isCancelled else { return }
-        withAnimation(.easeOut(duration: 0.36)) {
-            visibleLine = nil
+        showShine = true
+    }
+}
+
+/// A very faint diagonal light band that loops forever across the points
+/// banner — dimmer than `ShineOverlay`'s one-shot reveal sweep (which
+/// disappears after ~1.5s) since this one runs indefinitely and needs to
+/// stay in the background rather than draw the eye every pass.
+private struct BannerShineOverlay: View {
+    @State private var progress: CGFloat = -0.6
+
+    var body: some View {
+        GeometryReader { geo in
+            LinearGradient(
+                colors: [.clear, .white.opacity(0.18), .clear],
+                startPoint: .top, endPoint: .bottom
+            )
+            .frame(width: max(geo.size.width, geo.size.height) * 0.35)
+            .rotationEffect(.degrees(20))
+            .offset(x: geo.size.width * progress)
+        }
+        .allowsHitTesting(false)
+        .onAppear {
+            withAnimation(.linear(duration: 2.4).repeatForever(autoreverses: false)) {
+                progress = 1.6
+            }
         }
     }
 }
