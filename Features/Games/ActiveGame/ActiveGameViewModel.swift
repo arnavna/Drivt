@@ -33,14 +33,6 @@ final class ActiveGameViewModel: ObservableObject {
     /// either of those directly would silently show zero comments and
     /// fail to post new ones (the foreign key requires a real activity).
     @Published private(set) var activityIDsBySpot: [UUID: UUID] = [:]
-    /// Every scoring event in this game, oldest first — feeds
-    /// `GameSparklineSection`. Deliberately fetched fresh in `load()` only,
-    /// not persisted in `GameDetailsSnapshot` alongside the rest of
-    /// `details` — this is a supplementary visualization, not core
-    /// functionality, so a briefly-empty sparkline before `load()` resolves
-    /// (no stale offline copy) is an acceptable tradeoff for not growing
-    /// the cached snapshot.
-    @Published private(set) var pointsHistory: [GamePointsHistoryEntry] = []
 
     private let gameService = GameService()
     private let activityService = ActivityService()
@@ -117,11 +109,6 @@ final class ActiveGameViewModel: ObservableObject {
                 forSpotIDs: visibleSpots.map(\.spotID)
             )) ?? [:]
         }
-
-        // Best-effort, same reasoning as the activity-id lookup above — a
-        // hiccup here just leaves the sparkline showing its "keep spotting"
-        // placeholder rather than blocking the rest of the page.
-        pointsHistory = (try? await gameService.fetchGamePointsHistory(gameID: gameID)) ?? []
 
         if let details {
             GameDetailsSnapshot(

@@ -1,6 +1,7 @@
 import SwiftUI
 import NukeUI
 import Nuke
+import UIKit
 
 struct ActiveGameView: View {
     @StateObject private var viewModel: ActiveGameViewModel
@@ -8,7 +9,6 @@ struct ActiveGameView: View {
     @State private var previewedSpot: SpotActivity?
     @State private var showActionConfirmation = false
     @State private var liveDotPulse = false
-    @State private var isLeaderboardExpanded = false
     /// Last-seen `totalPoints` per user — diffed against each new
     /// `leaderboard` snapshot to drive the score-delta flash. Refresh-
     /// triggered only (page open / pull-to-refresh / after logging your own
@@ -17,6 +17,12 @@ struct ActiveGameView: View {
     /// Users whose score just increased — cleared 1.5s after being added,
     /// see `handleLeaderboardChange`.
     @State private var flashingUserIDs: Set<UUID> = []
+    /// Which podium ranks (1/2/3) have played their entrance yet — see
+    /// `triggerPodiumEntrance`.
+    @State private var revealedRanks: Set<Int> = []
+    /// Guards `triggerPodiumEntrance` so it plays once per time this screen
+    /// is opened, not on every pull-to-refresh.
+    @State private var hasAnimatedPodiumEntrance = false
     @Environment(\.dismiss) private var dismiss
 
     init(gameID: UUID) {
@@ -30,7 +36,7 @@ struct ActiveGameView: View {
             if viewModel.isLoading && viewModel.details == nil {
                 loadingOverlay
             } else if let details = viewModel.details {
-                ScrollView {
+                ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 20) {
                         header(details.game)
 
@@ -43,10 +49,8 @@ struct ActiveGameView: View {
                         }
 
                         if let myEntry = viewModel.myLeaderboardEntry {
-                            yourProgressCard(myEntry, game: details.game)
+                            progressAndLeaderboardCard(myEntry, game: details.game, leaderboard: details.leaderboard)
                         }
-
-                        leaderboardSection(details.leaderboard)
 
                         if let myEntry = viewModel.myLeaderboardEntry {
                             mySpotsEntryCard(myEntry, game: details.game)
@@ -77,7 +81,11 @@ struct ActiveGameView: View {
                     .padding(24)
             }
         }
-        .navigationTitle(viewModel.details?.game.title ?? "Game")
+        // No nav-bar title text — the big in-content `header(_:)` already
+        // shows the game's name and scrolls normally; a nav-bar title would
+        // just be a second, permanently-fixed copy of the same text sitting
+        // above it, which read as "the header follows you as you scroll."
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
         .refreshable { await viewModel.load() }
@@ -215,14 +223,23 @@ struct ActiveGameView: View {
             .disabled(viewModel.isJoining)
         }
         .padding(14)
-        .background(GC.raised)
+        .background(GC.bg)
         .cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.orange.opacity(0.3), lineWidth: 1))
     }
 
-    // MARK: - Your progress
+    // MARK: - Progress + Leaderboard (merged)
 
-    private func yourProgressCard(_ entry: GameLeaderboardEntry, game: Game) -> some View {
+    /// "Your progress" and "Leaderboard" used to be two separately-bordered
+    /// cards stacked on top of each other — merged into one seamless card
+    /// (single outer bezel, a thin divider between sections instead of a
+    /// second card boundary). The interactive points-over-time chart that
+    /// used to live here has moved entirely to `GameLeaderboardView`
+    /// (reached via "View full leaderboard" below) — this card only shows
+    /// the live point count and the top of the leaderboard now.
+    private func progressAndLeaderboardCard(
+        _ entry: GameLeaderboardEntry, game: Game, leaderboard: [GameLeaderboardEntry]
+    ) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text("Your progress")
@@ -245,27 +262,77 @@ struct ActiveGameView: View {
                     .foregroundColor(GC.textMuted)
             }
 
-            if let details = viewModel.details {
-                GameSparklineSection(
-                    game: game,
-                    currentUserID: viewModel.currentUserID,
-                    leaderboard: details.leaderboard,
-                    history: viewModel.pointsHistory,
-                    onTapEntry: { previewedSpot = spotActivity(forHistoryEntry: $0) }
-                )
-            }
-
             if let endsAt = game.endsAt {
-                Divider().background(GC.border)
                 Text("Ends \(endsAt.formatted(date: .abbreviated, time: .shortened))")
                     .font(.caption)
                     .foregroundColor(GC.textFaint)
             }
+
+            Divider().background(GC.orange.opacity(0.2))
+
+            sectionTitle("Leaderboard")
+
+            if leaderboard.isEmpty {
+                Text("No participants yet.")
+                    .font(.caption)
+                    .foregroundColor(GC.textFaint)
+                    .padding(.vertical, 4)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(Array(leaderboard.prefix(3).enumerated()), id: \.element.id) { index, rowEntry in
+                        podiumRow(rowEntry, rank: index + 1)
+                    }
+
+                    if let myRank = leaderboard.firstIndex(where: { $0.userID == entry.userID }), myRank >= 3 {
+                        Divider().background(GC.orange.opacity(0.2)).padding(.vertical, 2)
+                        pinnedRankRow(entry, rank: myRank + 1)
+                    }
+                }
+            }
+
+            viewFullLeaderboardButton(game: game)
         }
         .padding(18)
-        .background(LinearGradient(colors: [GC.surface, GC.raised], startPoint: .top, endPoint: .bottom))
-        .cornerRadius(14)
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(GC.orange.opacity(0.18), lineWidth: 1))
+        .background(GC.bg)
+        .cornerRadius(16)
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(
+                    LinearGradient(
+                        colors: [GC.orange.opacity(0.75), GC.orange.opacity(0.35), GC.orange.opacity(0.75)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 2
+                )
+        )
+        .onChange(of: leaderboard) { _, newValue in handleLeaderboardChange(newValue) }
+        .onAppear {
+            handleLeaderboardChange(leaderboard)
+            triggerPodiumEntrance()
+        }
+    }
+
+    /// Always shown, regardless of participant count — the full ranked
+    /// list (real 1st/2nd/3rd emphasis, a highlighted "you" row, and the
+    /// interactive points chart) lives entirely on `GameLeaderboardView`
+    /// now; this is just the doorway to it.
+    private func viewFullLeaderboardButton(game: Game) -> some View {
+        NavigationLink {
+            GameLeaderboardView(gameID: game.id)
+        } label: {
+            HStack(spacing: 8) {
+                Text("View full leaderboard")
+                    .font(.subheadline.weight(.bold))
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+            }
+            .foregroundColor(GC.bg)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(LinearGradient(colors: [GC.orange, GC.orangeText], startPoint: .leading, endPoint: .trailing))
+            .cornerRadius(12)
+        }
+        .buttonStyle(.plain)
     }
 
     /// The countdown ring + "Ends in Xd Yh" text, sharing one `TimelineView`
@@ -294,56 +361,19 @@ struct ActiveGameView: View {
         }
     }
 
-    /// Its own fully separate card, not nested inside `yourProgressCard` —
-    /// an earlier pass made this a tiny caption-sized row buried in that
-    /// card specifically to stay minimal, which ended up reading as too
-    /// easy to miss entirely. See `GameSpotsTile` for the tile itself
-    /// (fanned silhouette chips + dominant claimed-car stat) — this just
-    /// supplies the entry's live count. The full, sortable list still
-    /// lives on its own screen (`MySpotsView`), not expanded inline.
+    /// Its own fully separate card, not nested inside
+    /// `progressAndLeaderboardCard` — an earlier pass made this a tiny
+    /// caption-sized row buried in that card specifically to stay minimal,
+    /// which ended up reading as too easy to miss entirely. See
+    /// `GameSpotsTile` for the tile itself (fanned silhouette chips +
+    /// dominant claimed-car stat) — this just supplies the entry's live
+    /// count. The full, sortable list still lives on its own screen
+    /// (`MySpotsView`), not expanded inline.
     private func mySpotsEntryCard(_ entry: GameLeaderboardEntry, game: Game) -> some View {
         GameSpotsTile(game: game, qualifyingSpotCount: entry.qualifyingSpotCount)
     }
 
     // MARK: - Leaderboard
-
-    /// Bounded regardless of participant count: top 3 always shown in full
-    /// (`podiumRow`), a pinned row for the current user's own rank if
-    /// they're outside the top 3, then everyone else collapsed behind
-    /// "View all players" — an expanding, height-capped scroll rather than
-    /// letting the section itself grow unbounded. 3-or-fewer participants
-    /// skips all of that: every entry already fits as a podium row.
-    private func leaderboardSection(_ entries: [GameLeaderboardEntry]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Leaderboard")
-
-            if entries.isEmpty {
-                Text("No participants yet.")
-                    .font(.caption)
-                    .foregroundColor(GC.textFaint)
-                    .padding(.vertical, 8)
-            } else {
-                VStack(spacing: 8) {
-                    ForEach(Array(entries.prefix(3).enumerated()), id: \.element.id) { index, entry in
-                        podiumRow(entry, rank: index + 1)
-                    }
-
-                    if entries.count > 3 {
-                        if let myEntry = viewModel.myLeaderboardEntry,
-                           let myRank = entries.firstIndex(where: { $0.userID == myEntry.userID }),
-                           myRank >= 3 {
-                            Divider().background(GC.border).padding(.vertical, 2)
-                            pinnedRankRow(myEntry, rank: myRank + 1)
-                        }
-
-                        viewAllPlayersRow(remaining: Array(entries.dropFirst(3)))
-                    }
-                }
-            }
-        }
-        .onChange(of: entries) { _, newValue in handleLeaderboardChange(newValue) }
-        .onAppear { handleLeaderboardChange(entries) }
-    }
 
     /// Diffs each entry's `totalPoints` against the last-seen value in
     /// `previousPoints` and flags an increase for the score-delta flash —
@@ -364,15 +394,38 @@ struct ActiveGameView: View {
         }
     }
 
+    /// Plays the podium's entrance once per screen-open: 3rd, then 2nd,
+    /// then 1st slide in from the trailing edge (~0.4s each, ~0.5s apart —
+    /// "counting up to the winner"), each row's own `CountUpNumberText`
+    /// handling its points count-up at the same time, plus a light haptic
+    /// tick as each one lands. Guarded by `hasAnimatedPodiumEntrance` so
+    /// pull-to-refresh doesn't replay it.
+    private func triggerPodiumEntrance() {
+        guard !hasAnimatedPodiumEntrance else { return }
+        hasAnimatedPodiumEntrance = true
+        for (step, rank) in [3, 2, 1].enumerated() {
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(step) * 500_000_000)
+                withAnimation(.easeOut(duration: 0.4)) {
+                    revealedRanks.insert(rank)
+                }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+        }
+    }
+
     /// Top-3 podium row — rank conveyed by an orange ring around the
     /// avatar (full brightness/thicker for 1st, progressively dimmer for
     /// 2nd/3rd) instead of a numbered chip. Orange is used ONLY for rank
     /// here, never rarity. No ambient animation on the rank-1 row itself.
+    /// Slides in from the trailing edge on first appearance — see
+    /// `triggerPodiumEntrance`.
     private func podiumRow(_ entry: GameLeaderboardEntry, rank: Int) -> some View {
         let isMe = entry.userID == viewModel.currentUserID
         let isFlashing = flashingUserIDs.contains(entry.userID)
         let ringOpacity: Double = rank == 1 ? 1.0 : (rank == 2 ? 0.55 : 0.3)
         let ringWidth: CGFloat = rank == 1 ? 3 : 2
+        let isRevealed = revealedRanks.contains(rank)
 
         return HStack(spacing: 12) {
             AvatarView(
@@ -418,9 +471,11 @@ struct ActiveGameView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(rank == 1 ? GC.orange.opacity(0.14) : GC.raised)
+        .background(rank == 1 ? GC.orange.opacity(0.14) : GC.bg)
         .cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(rank == 1 ? GC.orange.opacity(0.35) : GC.border, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.orange.opacity(rank == 1 ? 0.4 : 0.25), lineWidth: 1))
+        .opacity(isRevealed ? 1 : 0)
+        .offset(x: isRevealed ? 0 : 48)
     }
 
     /// The current user's own rank/score, pinned below the podium when
@@ -446,80 +501,6 @@ struct ActiveGameView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 4)
-    }
-
-    /// Static toggle row for ranks 4+ — tapping reveals a scrollable list
-    /// capped at ~50% of the screen height, never an unbounded expansion.
-    @ViewBuilder
-    private func viewAllPlayersRow(remaining: [GameLeaderboardEntry]) -> some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.25)) { isLeaderboardExpanded.toggle() }
-        } label: {
-            HStack {
-                Text(isLeaderboardExpanded ? "Hide players" : "View all players")
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(GC.textMuted)
-                Spacer()
-                Image(systemName: isLeaderboardExpanded ? "chevron.up" : "chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(GC.textFaint)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(GC.raised)
-            .cornerRadius(12)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-
-        if isLeaderboardExpanded {
-            ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(Array(remaining.enumerated()), id: \.element.id) { index, entry in
-                        simpleRankRow(entry, rank: index + 4)
-                    }
-                }
-            }
-            .frame(maxHeight: UIScreen.main.bounds.height * 0.5)
-        }
-    }
-
-    /// Plain rank row for the expanded "View all players" list — no ring
-    /// (rank rings are a podium-only visual), just a numbered position.
-    private func simpleRankRow(_ entry: GameLeaderboardEntry, rank: Int) -> some View {
-        let isMe = entry.userID == viewModel.currentUserID
-        return HStack(spacing: 12) {
-            Text("\(rank)")
-                .font(.caption.weight(.bold))
-                .foregroundColor(GC.textFaint)
-                .frame(width: 20, alignment: .leading)
-            AvatarView(
-                displayName: entry.displayName,
-                username: entry.username,
-                avatarURL: entry.avatarURL,
-                size: 28,
-                onTap: { previewedUserID = entry.userID }
-            )
-            HStack(spacing: 4) {
-                Text(entry.displayLabel)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(GC.textMain)
-                if isMe {
-                    Text("You")
-                        .font(.caption.weight(.medium))
-                        .foregroundColor(GC.textFaint)
-                }
-            }
-            Spacer()
-            Text("\(entry.totalPoints)")
-                .font(.subheadline.weight(.bold))
-                .foregroundColor(GC.textMain)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(GC.raised)
-        .cornerRadius(10)
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(GC.border, lineWidth: 1))
     }
 
     // MARK: - Recent qualifying spots
@@ -579,10 +560,10 @@ struct ActiveGameView: View {
             }
             .padding(12)
             .padding(.leading, 4)
-            .background(GC.raised)
+            .background(GC.bg)
             .overlay(alignment: .leading) { RarityStripe(tier: spot.rarityTier) }
             .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.orange.opacity(0.3), lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
@@ -627,27 +608,12 @@ struct ActiveGameView: View {
         )
     }
 
-    /// Resolves a sparkline tap (`GamePointsHistoryEntry` — just an id/user/
-    /// points/timestamp, no car data, see that type's doc comment) back to
-    /// a full detail sheet by matching `spotID` against `recentSpots`
-    /// (already fetched, up to 25 rows). A jump old enough to have scrolled
-    /// out of that window silently does nothing rather than opening a
-    /// blank/broken sheet — fetching car data for every historical entry
-    /// just to support this edge case would undo the sparkline query's own
-    /// "no joins, cheap" design.
-    private func spotActivity(forHistoryEntry entry: GamePointsHistoryEntry) -> SpotActivity? {
-        guard let spot = viewModel.details?.recentSpots.first(where: { $0.spotID == entry.spotID }) else {
-            return nil
-        }
-        return spotActivity(for: spot)
-    }
-
     @ViewBuilder
     private func spotThumbnail(_ spot: GameQualifyingSpot) -> some View {
         let size: CGFloat = 56
         ZStack {
             RoundedRectangle(cornerRadius: 10)
-                .fill(GC.surface)
+                .fill(GC.bg)
 
             if let urlString = spot.imageURL,
                let url = URL(string: urlString)?.supabaseThumbnail(width: Int(size), height: Int(size)) {
@@ -670,7 +636,7 @@ struct ActiveGameView: View {
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(spot.rarityTier?.badgeColor ?? GC.border, lineWidth: spot.rarityTier != nil ? 1.5 : 1)
+                .stroke(spot.rarityTier?.badgeColor ?? GC.orange.opacity(0.3), lineWidth: spot.rarityTier != nil ? 1.5 : 1)
         )
     }
 
@@ -691,9 +657,9 @@ struct ActiveGameView: View {
             .foregroundColor(GC.textFaint)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
-            .background(GC.raised)
+            .background(GC.bg)
             .cornerRadius(10)
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(GC.border, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(GC.orange.opacity(0.3), lineWidth: 1))
     }
 
     // MARK: - Participants
@@ -798,9 +764,9 @@ private struct ParticipantsRow: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(GC.raised)
+                    .background(GC.bg)
                     .clipShape(Capsule())
-                    .overlay(Capsule().stroke(GC.border, lineWidth: 1))
+                    .overlay(Capsule().stroke(GC.orange.opacity(0.3), lineWidth: 1))
                 }
 
                 if overflowCount > 0 {
@@ -809,9 +775,9 @@ private struct ParticipantsRow: View {
                         .foregroundColor(GC.textFaint)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(GC.surface)
+                        .background(GC.bg)
                         .clipShape(Capsule())
-                        .overlay(Capsule().stroke(GC.border, lineWidth: 1))
+                        .overlay(Capsule().stroke(GC.orange.opacity(0.3), lineWidth: 1))
                 }
             }
         }
