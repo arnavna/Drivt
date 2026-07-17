@@ -182,7 +182,7 @@ private struct OfflineSpotSavedView: View {
             Text("Offline Spot Saved!")
                 .font(.title2.bold())
                 .foregroundColor(AppColor.textMain)
-            Text("No connection right now. Your photo is saved on this device and will upload automatically once you're back online.")
+            Text("No connection right now. Your photo is saved on this device. Head to your notifications to process and recognize the car at any time.")
                 .font(.subheadline)
                 .foregroundColor(AppColor.textMuted)
                 .multilineTextAlignment(.center)
