@@ -2,6 +2,14 @@ import SwiftUI
 
 struct CameraSpottingView: View {
     @StateObject private var viewModel = CameraSpottingViewModel()
+    @EnvironmentObject private var router: AppRouter
+    // External singleton, not owned here — see `SpotUploadQueue.swift`.
+    // `@ObservedObject` (not `@StateObject`) since this view doesn't create
+    // or own its lifecycle. Only needed here to resolve
+    // `router.pendingOfflineDraftReviewID` back into an actual `DraftSpot` —
+    // the offline-sync entry point itself now lives in Notification Center,
+    // not this view (see `NotificationCenterView`'s `OfflineSyncSection`).
+    @ObservedObject private var spotUploadQueue = SpotUploadQueue.shared
     // Owned here, not by CustomCameraView — this view stays mounted for
     // the whole camera flow, so the same AVCaptureSession persists across
     // retakes instead of being torn down and rebuilt every time. See
@@ -39,6 +47,8 @@ struct CameraSpottingView: View {
                 if let image = viewModel.processedImage {
                     CarConfirmationView(viewModel: viewModel, image: image)
                 }
+            case .offlineSaved:
+                OfflineSpotSavedView(viewModel: viewModel)
             case .success:
                 successState
             }
@@ -86,6 +96,38 @@ struct CameraSpottingView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { speedLock.forceRelock() }
         }
+        // Deep-linked from Notification Center's offline-sync row (see
+        // `NotificationCenterView`'s `OfflineSyncSection` +
+        // `AppRouter.showOfflineDraftReview`). Consume-and-clear, mirroring
+        // `GamesView`'s handling of `pendingGameID` — `onChange` catches it
+        // while this tab is already visible, `onAppear` catches the case
+        // where the tab switch itself is what brought this view on screen.
+        // Looks the draft back up in `spotUploadQueue.pendingDrafts` by id
+        // rather than trusting a copy carried on the router, so a draft
+        // that's already been flushed/reviewed by the time this fires is
+        // silently a no-op instead of re-posting stale data.
+        .onChange(of: router.pendingOfflineDraftReviewID) { _, draftID in
+            consumePendingOfflineDraftReview(draftID)
+        }
+        .onAppear {
+            consumePendingOfflineDraftReview(router.pendingOfflineDraftReviewID)
+        }
+        // Re-tapping the already-selected Camera tab icon — see
+        // `RootTabView.selectionBinding` / `AppRouter.cameraTabResetTrigger`.
+        // Plain `retake()`, not `discardCurrentReviewOrRetake()`: this is a
+        // hard reset back to the live lens, not "discard and continue the
+        // carousel" — any remaining queued drafts stay queued, untouched,
+        // for next time.
+        .onChange(of: router.cameraTabResetTrigger) { _, _ in
+            viewModel.retake()
+        }
+    }
+
+    private func consumePendingOfflineDraftReview(_ draftID: UUID?) {
+        guard let draftID else { return }
+        router.pendingOfflineDraftReviewID = nil
+        guard let draft = spotUploadQueue.pendingDrafts.first(where: { $0.id == draftID }) else { return }
+        viewModel.reviewOfflineDraft(draft)
     }
 
     private var successState: some View {
@@ -114,6 +156,112 @@ struct CameraSpottingView: View {
             .padding(.horizontal, 32)
             .padding(.bottom, 48)
         }
+    }
+}
+
+/// Shown after `CameraSpottingViewModel.saveOfflineDraft` queues a spot
+/// locally because the network was unreachable at upload time. Make/model
+/// here are optional and write back into the already-queued
+/// `SpotUploadQueue` draft (see `updateOfflineDraft`) — unlike the normal
+/// `CarConfirmationView` flow, there's nothing to "submit": the draft
+/// uploads itself in the background once connectivity returns.
+private struct OfflineSpotSavedView: View {
+    @ObservedObject var viewModel: CameraSpottingViewModel
+    @ObservedObject private var networkMonitor = NetworkMonitor.shared
+    @State private var make = ""
+    @State private var model = ""
+    @State private var showMakePicker = false
+    @State private var showModelPicker = false
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Spacer()
+            Image(systemName: "wifi.slash")
+                .font(.system(size: 44))
+                .foregroundColor(AppColor.brakeOrange)
+            Text("Offline Spot Saved!")
+                .font(.title2.bold())
+                .foregroundColor(AppColor.textMain)
+            Text("No connection right now — your photo is saved on this device and will upload automatically once you're back online.")
+                .font(.subheadline)
+                .foregroundColor(AppColor.textMuted)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Know the car? (optional)")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundColor(AppColor.textMuted)
+
+                // Catalog dropdowns (`SpotSearchablePickerSheet`/
+                // `SpotModelPickerSheet`, same components `CarConfirmationView`
+                // uses) need a trustworthy, current `makeOptions`/
+                // `modelOptions` list to search against — only shown once
+                // `NetworkMonitor` confirms there's actually a connection
+                // again. Offline (including if the link drops again while
+                // this screen is still open), this falls back to plain
+                // freeform `TextField`s — no live catalog lookup implied.
+                if networkMonitor.isConnected {
+                    offlinePickerRow(value: make, placeholder: "Select make") {
+                        showMakePicker = true
+                    }
+                    .sheet(isPresented: $showMakePicker) {
+                        SpotSearchablePickerSheet(title: "Choose make", options: viewModel.makeOptions, selection: $make)
+                    }
+
+                    offlinePickerRow(value: model, placeholder: "Select model") {
+                        showModelPicker = true
+                    }
+                    .sheet(isPresented: $showModelPicker) {
+                        SpotModelPickerSheet(options: viewModel.modelOptions(forMake: make), selection: $model)
+                    }
+                } else {
+                    TextField("Make", text: $make)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Model", text: $model)
+                        .textFieldStyle(.roundedBorder)
+                }
+            }
+            .padding(.horizontal, 32)
+            .padding(.top, 8)
+
+            Spacer()
+
+            Button {
+                viewModel.updateOfflineDraft(make: make, model: model)
+                viewModel.retake()
+            } label: {
+                Text("Done")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(AppColor.background)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(AppColor.brakeOrange)
+                    .cornerRadius(12)
+            }
+            .padding(.horizontal, 32)
+            .padding(.bottom, 48)
+        }
+    }
+
+    private func offlinePickerRow(
+        value: String, placeholder: String, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(value.isEmpty ? placeholder : value)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundColor(value.isEmpty ? AppColor.textFaint : AppColor.textMain)
+                Spacer()
+                Image(systemName: "chevron.down")
+                    .font(.caption)
+                    .foregroundColor(AppColor.textFaint)
+            }
+            .padding(12)
+            .background(AppColor.raised)
+            .cornerRadius(8)
+        }
+        .buttonStyle(.plain)
     }
 }
 

@@ -39,6 +39,10 @@ struct RootView: View {
 
     private let userService = UserService()
 
+    /// See `withTimeout` on the `.task(id:)` fetch below — same deadline as
+    /// `HomeViewModel.revalidationTimeout`, for the same reason.
+    private static let profileFetchTimeout: TimeInterval = 8
+
     private var appState: AppState {
         guard auth.hasResolvedSession else { return .checkingSession }
         return auth.session == nil ? .unauthenticated : .authenticated
@@ -76,31 +80,53 @@ struct RootView: View {
             }
         }
         .task(id: auth.session?.user.id) {
-            guard auth.session != nil else {
+            guard let userID = auth.session?.user.id else {
                 profile = nil
-                return
-            }
-            do {
-                profile = try await userService.fetchProfile()
-            } catch {
-                profile = nil
-                if AuthService.isSessionInvalidatedError(error) {
-                    // The account behind this session was deleted server-side
-                    // (no `profiles` row left to fetch) — clear the dead
-                    // session so this doesn't just spin on ProgressView
-                    // forever. Falls back to WelcomeView once `session` is nil.
-                    try? await auth.signOut()
-                }
                 return
             }
 
-            // A /profile/* link opened while logged out routed here via
-            // WelcomeView -> sign-up/sign-in; now that a session exists
-            // (either flow lands here — this task keys on session, not a
-            // specific auth path), show the profile that was waiting on it.
-            if let targetID = ReferralService.pendingProfileTargetID {
-                ReferralService.clearPendingProfileTarget()
-                deepLinks.profileIDToShow = targetID
+            // Cache-first: assign a cached profile immediately, before ever
+            // touching the network, so an already-signed-in user with a
+            // known identity never sits on the splash screen — not even for
+            // `profileFetchTimeout` seconds — while `fetchProfile()` below
+            // confirms/refreshes it in the background. Only a genuinely
+            // first-ever launch (no session has ever been cached for this
+            // user) has nothing to show yet and stays on the splash.
+            let cached = await ProfileCache.load(userID: userID)
+            if let cached {
+                profile = cached
+                surfacePendingReferralTarget()
+            }
+
+            do {
+                // Still timeout-guarded (not to unblock the splash anymore —
+                // that already happened above — but so a dead-but-connected
+                // link can't leave this background refresh hanging forever).
+                let fetched = try await withTimeout(seconds: Self.profileFetchTimeout) { [userService] in
+                    try await userService.fetchProfile()
+                }
+                profile = fetched
+                ProfileCache.save(fetched, userID: userID)
+                if cached == nil {
+                    surfacePendingReferralTarget()
+                }
+            } catch {
+                if AuthService.isSessionInvalidatedError(error) {
+                    // The account behind this session was deleted server-side
+                    // (no `profiles` row left to fetch) — clear the dead
+                    // session even if a cached profile was already showing,
+                    // so this doesn't keep presenting a dead identity. Falls
+                    // back to WelcomeView once `session` is nil.
+                    profile = nil
+                    try? await auth.signOut()
+                    return
+                }
+                // Any other failure here is connectivity-shaped (offline, or
+                // a `TimeoutError` from a dead-but-connected link). If a
+                // cached profile is already showing, there's nothing more to
+                // do — it stays as-is. Only a first-ever launch with no
+                // connectivity and no prior cache has no identity to route
+                // with yet, so the splash stays up until the network returns.
             }
         }
     }
@@ -131,6 +157,19 @@ struct RootView: View {
             }
         } else {
             startupSplash
+        }
+    }
+
+    /// A /profile/* link opened while logged out routed here via
+    /// WelcomeView -> sign-up/sign-in; now that a session exists (either
+    /// flow lands here — this task keys on session, not a specific auth
+    /// path), show the profile that was waiting on it. Called once, from
+    /// whichever of cache-load/network-fetch is the first to actually
+    /// produce a profile — see the `.task(id:)` above.
+    private func surfacePendingReferralTarget() {
+        if let targetID = ReferralService.pendingProfileTargetID {
+            ReferralService.clearPendingProfileTarget()
+            deepLinks.profileIDToShow = targetID
         }
     }
 

@@ -207,8 +207,9 @@ final class GarageViewModel: ObservableObject {
         await load()
     }
 
-    /// Loads profile, cars, spots, and friend count in parallel, then
-    /// fetches modifications for all cars (best-effort — badge display only).
+    /// Loads profile, cars, spot count, and friend count in parallel;
+    /// modification badges are fetched afterward but fire-and-forget (see
+    /// `loadOwnGarage()`), so they don't hold up `isLoading`.
     func load() async {
         loadTask?.cancel()
         let task = Task { [weak self] in
@@ -272,10 +273,6 @@ final class GarageViewModel: ObservableObject {
         applySilhouettes(silhouettes)
         loadErrorMessage = nil
 
-        if let mods = try? await garageService.fetchModifications(carIDs: cars.map(\.id)) {
-            modifications = Dictionary(grouping: mods, by: \.carID)
-        }
-
         GarageFeedSnapshot(
             profile: profile,
             ownedCars: ownedCars,
@@ -284,6 +281,22 @@ final class GarageViewModel: ObservableObject {
             friendsCount: friendsCount
         ).save(userID: userID)
         preheatCarImages()
+
+        // Fired without being awaited here — modification badges are
+        // best-effort decoration on cards that are already fully rendered
+        // by this point (profile/cars/counts above are all this screen's
+        // shell actually needs). Awaiting it inline used to hold
+        // `loadOwnGarage()` open (and therefore `performLoad()`'s
+        // `isLoading` flip) on one more sequential round-trip after
+        // everything visible had already landed, which is what made the
+        // Cars/Dream tabs' content-reload dimming overlay linger a beat
+        // longer than Home/Games' equivalent loads.
+        Task { [weak self] in
+            guard let self else { return }
+            if let mods = try? await self.garageService.fetchModifications(carIDs: cars.map(\.id)) {
+                self.modifications = Dictionary(grouping: mods, by: \.carID)
+            }
+        }
     }
 
     /// Appear/tab-switch entry point (called by `SpottedCarsSection` via

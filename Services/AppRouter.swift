@@ -34,6 +34,37 @@ final class AppRouter: ObservableObject {
     /// match `HomeViewModel.isLoadingData`'s initial `true`.
     @Published var isHomeDataLoaded: Bool = false
 
+    /// Set alongside `selectedTab` when the Notification Center's offline-
+    /// sync row is tapped (see `NotificationCenterView`). Carries only the
+    /// id, not the `DraftSpot` itself — `SpotUploadQueue.shared.pendingDrafts`
+    /// stays the single source of truth, so this can't hand the Camera tab a
+    /// stale copy if the draft's already been flushed/removed by the time it
+    /// consumes this. Mirrors `pendingGameID`'s consume-and-clear pattern.
+    @Published var pendingOfflineDraftReviewID: UUID?
+
+    /// Bumped by `RootTabView` when the user re-taps the already-selected
+    /// Camera tab icon. `CameraSpottingViewModel` isn't a true app-wide
+    /// singleton (it's a `@StateObject` owned by `CameraSpottingView`, same
+    /// as every other tab's root view model) — this trigger is how a tap on
+    /// a tab bar icon, which only `RootTabView` sees, reaches into it to
+    /// force a hard reset. A plain `Int` (not a `Bool`) so two consecutive
+    /// re-taps in a row are two distinct, observable changes rather than a
+    /// no-op the second time.
+    @Published var cameraTabResetTrigger: Int = 0
+
+    /// Same re-tap pattern as `cameraTabResetTrigger`, for Home — see
+    /// `HomeView`'s handler (scroll-to-top + feed refresh).
+    @Published var homeTabResetTrigger: Int = 0
+
+    /// Same re-tap pattern as `cameraTabResetTrigger`, for the Map tab —
+    /// see `CrewMapView`'s handler (re-center on the user's live location).
+    @Published var mapTabResetTrigger: Int = 0
+
+    /// Same re-tap pattern as `cameraTabResetTrigger`, for Garage — see
+    /// `GarageView`'s handler (reset to the Cars tab, scroll-to-top, visible
+    /// refresh).
+    @Published var garageTabResetTrigger: Int = 0
+
     func showGame(_ gameID: UUID) {
         pendingGameID = gameID
         selectedTab = .games
@@ -42,5 +73,37 @@ final class AppRouter: ObservableObject {
     func showNotificationCenter() {
         pendingNotificationTap = true
         selectedTab = .home
+    }
+
+    /// Switches to the Camera tab and hands it a specific queued offline
+    /// draft to load straight into the review carousel — see
+    /// `CameraSpottingView`'s consume-and-clear `onChange`/`onAppear`.
+    func showOfflineDraftReview(_ draftID: UUID) {
+        pendingOfflineDraftReviewID = draftID
+        selectedTab = .camera
+    }
+
+    /// Called by `RootTabView.selectionBinding` when the Camera tab icon is
+    /// tapped while already selected — see `cameraTabResetTrigger`.
+    func requestCameraHardReset() {
+        cameraTabResetTrigger += 1
+    }
+
+    /// Called by `RootTabView.selectionBinding` when the Home tab icon is
+    /// tapped while already selected — see `homeTabResetTrigger`.
+    func requestHomeTabReset() {
+        homeTabResetTrigger += 1
+    }
+
+    /// Called by `RootTabView.selectionBinding` when the Map tab icon is
+    /// tapped while already selected — see `mapTabResetTrigger`.
+    func requestMapTabReset() {
+        mapTabResetTrigger += 1
+    }
+
+    /// Called by `RootTabView.selectionBinding` when the Garage tab icon is
+    /// tapped while already selected — see `garageTabResetTrigger`.
+    func requestGarageTabReset() {
+        garageTabResetTrigger += 1
     }
 }

@@ -352,6 +352,15 @@ final class MapActivityViewModel: ObservableObject {
         )
     }
 
+    /// Re-tap-Map-tab entry point (see `CrewMapView`'s
+    /// `router.mapTabResetTrigger` handler) — a fresh live-location fetch,
+    /// not the possibly-stale `initialRegion` computed once at load. Falls
+    /// back exactly like `computeInitialRegion()` (bounding box of pins,
+    /// then `fallbackRegion`) if a live fix isn't available.
+    func regionForCurrentLocation() async -> MKCoordinateRegion {
+        await computeInitialRegion()
+    }
+
     private func computeInitialRegion() async -> MKCoordinateRegion {
         let vague = await locationService.currentVagueLocation()
         if let lat = vague.latitude, let lng = vague.longitude {

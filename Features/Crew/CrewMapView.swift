@@ -8,6 +8,7 @@ import UIKit
 
 struct CrewMapView: View {
     @ObservedObject var viewModel: MapActivityViewModel
+    @EnvironmentObject private var router: AppRouter
     @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var hasCenteredOnInitialRegion = false
     @State private var showMapSettings = false
@@ -190,6 +191,20 @@ struct CrewMapView: View {
         viewModel.updateVisibleItems(region: region)
     }
 
+    /// Re-tapping the already-selected Map tab icon — see
+    /// `RootTabView.selectionBinding` / `AppRouter.mapTabResetTrigger`.
+    /// Also drops any pin/cluster/post focus back to the plain feed view,
+    /// same as any other fresh camera move onto a point that isn't a pin.
+    private func centerOnUserLocation() async {
+        let region = await viewModel.regionForCurrentLocation()
+        withAnimation(Self.cameraMoveAnimation) {
+            focusState = .feed
+            cameraPosition = .region(region)
+        }
+        viewModel.updateVisibleItems(region: region)
+    }
+
+
     /// Shifts a region's *center* south of `coordinate` (never the point
     /// itself) so `coordinate` renders in the vertical middle of the map's
     /// still-visible top portion — not the true center of the full screen,
@@ -361,6 +376,9 @@ struct CrewMapView: View {
                 // guaranteed `Equatable` across SDKs, and a Bool flip is all we
                 // actually need to detect "it just became available."
                 .onChange(of: viewModel.initialRegion == nil) { _, _ in centerOnInitialRegionIfNeeded() }
+                .onChange(of: router.mapTabResetTrigger) { _, _ in
+                    Task { await centerOnUserLocation() }
+                }
                 .ignoresSafeArea()
 
                 Button {

@@ -89,6 +89,11 @@ final class HomeViewModel: ObservableObject {
     private var lastFetchTime: Date?
     private static let appearRefreshCooldown: TimeInterval = 5 * 60
 
+    /// Fast-fail deadline for the background revalidation network calls —
+    /// see `withTimeout`'s doc comment for why this needs to be much
+    /// shorter than URLSession's own default timeout.
+    private static let revalidationTimeout: TimeInterval = 8
+
     /// Warms Nuke's memory + disk cache for feed/avatar images as soon as
     /// their URLs are known (cache hydration or a fresh network load) so the
     /// images are already local by the time the feed scrolls into view —
@@ -155,18 +160,38 @@ final class HomeViewModel: ObservableObject {
             isLoadingData = false
         }
         await runCatchingCancellation {
-            let actorIDs = try await activityService.fetchHomeFeedActorIDs()
+            // Both fast-failed at `revalidationTimeout` — a "technically
+            // connected but effectively dead" link (severe congestion, a
+            // dropping cellular route) still reports `NetworkMonitor.isConnected
+            // == true`, so it wouldn't hit any offline-specific guard; it
+            // would just silently ride out URLSession's much longer default
+            // timeout (~60s) with the cached content frozen behind a spinner.
+            // A `TimeoutError` here is caught below like any other error —
+            // `friendActivities` stays at whatever cache/previous state it
+            // already had (never wiped), and the `defer` above still flips
+            // `isLoading`/`isLoadingData` false either way.
+            let actorIDs = try await withTimeout(seconds: Self.revalidationTimeout) { [activityService] in
+                try await activityService.fetchHomeFeedActorIDs()
+            }
             try Task.checkCancellation()
             homeFeedActorIDs = actorIDs
 
-            async let feedTask      = activityService.fetchHomeFeed(actorIDs: actorIDs, page: 0)
-            async let profileTask   = userService.fetchProfile()
+            async let feedTask: [ActivityFeedEntry] = withTimeout(seconds: Self.revalidationTimeout) { [activityService] in
+                try await activityService.fetchHomeFeed(actorIDs: actorIDs, page: 0)
+            }
+            async let profileTask: Profile = withTimeout(seconds: Self.revalidationTimeout) { [userService] in
+                try await userService.fetchProfile()
+            }
             // Best-effort — the daily-driver strip is secondary to the feed
             // itself, so a hiccup here shouldn't fail the whole Home load.
-            async let carsTask: [GarageCar] = (try? await garageService.fetchCars()) ?? []
+            async let carsTask: [GarageCar] = (try? await withTimeout(seconds: Self.revalidationTimeout) { [garageService] in
+                try await garageService.fetchCars()
+            }) ?? []
             // Best-effort, same reasoning — the game banner falls back to
             // its Empty state rather than failing the whole Home load.
-            async let gamesTask: [Game] = (try? await gameService.fetchActiveGamesForCurrentUser()) ?? []
+            async let gamesTask: [Game] = (try? await withTimeout(seconds: Self.revalidationTimeout) { [gameService] in
+                try await gameService.fetchActiveGamesForCurrentUser()
+            }) ?? []
 
             let (entries, profile, cars, games) = try await (feedTask, profileTask, carsTask, gamesTask)
             try Task.checkCancellation()

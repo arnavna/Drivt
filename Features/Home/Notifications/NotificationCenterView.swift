@@ -16,6 +16,10 @@ struct NotificationCenterView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var auth: AuthService
+    // Both external singletons, not owned here — see `SpotUploadQueue.swift`
+    // and `NetworkMonitor.swift`.
+    @ObservedObject private var spotUploadQueue = SpotUploadQueue.shared
+    @ObservedObject private var networkMonitor = NetworkMonitor.shared
     @State private var previewedUserID: UUID?
     @State private var showInviteShareSheet = false
     @State private var showIncomingRequests = false
@@ -33,6 +37,24 @@ struct NotificationCenterView: View {
                         requests: viewModel.incomingRequests,
                         onTapRow: { showIncomingRequests = true }
                     )
+
+                    // Directly under Friend Requests, matching that row's
+                    // styling — "pending actions" belong together at the top
+                    // of this screen, ahead of the ordinary activity feed
+                    // below. Only shown once there's actually something to
+                    // sync; offline (network dropped again since this sheet
+                    // opened) hides it rather than offering a tap that would
+                    // just re-queue the same draft.
+                    if networkMonitor.isConnected, !spotUploadQueue.pendingDrafts.isEmpty {
+                        OfflineSyncSection(
+                            count: spotUploadQueue.pendingDrafts.count,
+                            onTapRow: {
+                                guard let firstDraft = spotUploadQueue.pendingDrafts.first else { return }
+                                dismiss()
+                                router.showOfflineDraftReview(firstDraft.id)
+                            }
+                        )
+                    }
 
                     NotificationsSection(
                         newNotifications: viewModel.newNotifications,
@@ -156,6 +178,44 @@ private struct IncomingSection: View {
                         .foregroundColor(AppColor.textMain)
 
                     Text("See who added you")
+                        .font(.system(.caption))
+                        .foregroundColor(AppColor.textFaint)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(AppColor.textFaint)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Offline sync
+
+private struct OfflineSyncSection: View {
+    let count: Int
+    let onTapRow: () -> Void
+
+    var body: some View {
+        Button(action: onTapRow) {
+            HStack(spacing: 12) {
+                Image(systemName: "tray.and.arrow.up.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(AppColor.brakeOrange)
+                    .frame(width: 38, height: 38)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("You have \(count) offline spot\(count == 1 ? "" : "s") ready to process.")
+                        .font(.system(.subheadline, weight: .semibold))
+                        .foregroundColor(AppColor.textMain)
+
+                    Text("Tap to review.")
                         .font(.system(.caption))
                         .foregroundColor(AppColor.textFaint)
                 }
