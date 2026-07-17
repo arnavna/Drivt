@@ -118,7 +118,11 @@ struct CarConfirmationView: View {
 
     private var header: some View {
         HStack {
-            Button(action: viewModel.retake) {
+            // Not always a literal "retake" — mid-carousel (reviewing a
+            // queued offline draft), this button means "discard this one
+            // and move to the next," not "recapture this photo." See
+            // `CameraSpottingViewModel.discardCurrentReviewOrRetake`.
+            Button(action: viewModel.discardCurrentReviewOrRetake) {
                 HStack(spacing: 4) {
                     Image(systemName: "chevron.left")
                     Text("Retake")
@@ -816,7 +820,7 @@ private struct BannerShineOverlay: View {
 
 // MARK: - Searchable picker sheet (Make)
 
-private struct SpotSearchablePickerSheet: View {
+struct SpotSearchablePickerSheet: View {
     let title: String
     let options: [String]
     @Binding var selection: String
@@ -880,7 +884,7 @@ private struct SpotSearchablePickerSheet: View {
 /// a new model. Works even when `options` is empty (make not yet matched
 /// in the catalog) — the list is just always empty and typing is the only
 /// way in.
-private struct SpotModelPickerSheet: View {
+struct SpotModelPickerSheet: View {
     let options: [String]
     @Binding var selection: String
     @Environment(\.dismiss) private var dismiss

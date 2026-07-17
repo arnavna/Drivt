@@ -7,6 +7,7 @@ struct GarageView: View {
     // garage; a concrete id (from a profile preview) loads that user's
     // garage in read-only form — see `GarageViewModel.isCurrentUser`.
     @StateObject private var viewModel: GarageViewModel
+    @EnvironmentObject private var router: AppRouter
 
     @State private var editorMode: GarageCarEditorView.Mode?
     @State private var detailCar: GarageCar?
@@ -17,6 +18,12 @@ struct GarageView: View {
     @State private var showShareProfileSheet = false
     @State private var selectedMainTab: GarageMainTab = .cars
     @StateObject private var statsViewModel = GarageStatsModalViewModel()
+    /// Captured from `carsTab`'s own `ScrollViewReader` (see its `onAppear`)
+    /// so the re-tap-Garage-tab handler below — which lives outside that
+    /// tab's view hierarchy — can still scroll it to top on demand.
+    @State private var carsScrollProxy: ScrollViewProxy?
+    /// Scroll anchor for `carsScrollProxy`.
+    private static let carsTopAnchorID = "garage-cars-top"
 
     init(userID: UUID? = nil) {
         _viewModel = StateObject(wrappedValue: GarageViewModel(targetUserID: userID))
@@ -127,6 +134,22 @@ struct GarageView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: showInitialLoading)
         .task { await viewModel.loadIfStale() }
+        // Re-tapping the already-selected Garage tab icon — see
+        // `RootTabView.selectionBinding` / `AppRouter.garageTabResetTrigger`.
+        // Back to the primary Cars tab, scrolled to top, with a visible
+        // refresh — `viewModel.load()` already drives `showContentReload` /
+        // `contentReloadOverlay` (an `AppSpinner`), so no new spinner UI is
+        // needed here, just triggering the same reload pull-to-refresh uses.
+        .onChange(of: router.garageTabResetTrigger) { _, _ in
+            selectedMainTab = .cars
+            withAnimation { carsScrollProxy?.scrollTo(Self.carsTopAnchorID, anchor: .top) }
+            // A load already in flight (initial fetch, pull-to-refresh, or a
+            // previous re-tap) means a second `load()` here would just be
+            // redundant API load — ignore the refresh half of this re-tap,
+            // but still reset the tab/scroll position.
+            guard !viewModel.isLoading else { return }
+            Task { await viewModel.load() }
+        }
         .sheet(item: $editorMode) { mode in
             GarageCarEditorView(mode: mode) { savedCar in
                 viewModel.upsertCar(savedCar)
@@ -413,30 +436,34 @@ struct GarageView: View {
     }
 
     private var carsTab: some View {
-        ScrollView {
-            CarCarouselSection(
-                cars: viewModel.ownedCars,
-                modifications: viewModel.modifications,
-                silhouetteType: viewModel.silhouetteType(for:),
-                onAdd: { editorMode = .add(category: .owned) },
-                onTap: { detailCar = $0 },
-                onEdit: { editorMode = .edit($0) },
-                onDelete: { pendingDeleteCar = $0 },
-                onCommitReorder: { reordered in
-                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
-                        viewModel.applyReorder(reordered)
-                    }
-                    Task { await viewModel.saveReorder() }
-                },
-                allowAdd: viewModel.isCurrentUser,
-                allowEdit: viewModel.isCurrentUser,
-                isCurrentUser: viewModel.isCurrentUser
-            )
-            .padding(.top, 16)
-            .padding(.bottom, 40)
+        ScrollViewReader { proxy in
+            ScrollView {
+                CarCarouselSection(
+                    cars: viewModel.ownedCars,
+                    modifications: viewModel.modifications,
+                    silhouetteType: viewModel.silhouetteType(for:),
+                    onAdd: { editorMode = .add(category: .owned) },
+                    onTap: { detailCar = $0 },
+                    onEdit: { editorMode = .edit($0) },
+                    onDelete: { pendingDeleteCar = $0 },
+                    onCommitReorder: { reordered in
+                        withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                            viewModel.applyReorder(reordered)
+                        }
+                        Task { await viewModel.saveReorder() }
+                    },
+                    allowAdd: viewModel.isCurrentUser,
+                    allowEdit: viewModel.isCurrentUser,
+                    isCurrentUser: viewModel.isCurrentUser
+                )
+                .id(Self.carsTopAnchorID)
+                .padding(.top, 16)
+                .padding(.bottom, 40)
+            }
+            .scrollIndicators(.hidden)
+            .refreshable { await viewModel.load() }
+            .onAppear { carsScrollProxy = proxy }
         }
-        .scrollIndicators(.hidden)
-        .refreshable { await viewModel.load() }
     }
 
     private var dreamTab: some View {

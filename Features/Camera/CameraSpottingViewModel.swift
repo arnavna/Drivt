@@ -1,6 +1,7 @@
 import Foundation
 import UIKit
 import Combine
+import Supabase
 
 /// One bonus line in the confirmation screen's point build-up preview
 /// (e.g. "Image quality +15") — see `CameraSpottingViewModel.pointPreview`.
@@ -34,6 +35,11 @@ final class CameraSpottingViewModel: ObservableObject {
         case processing(String)
         case cropping
         case confirming
+        /// The network was unreachable, so the photo + whatever metadata is
+        /// available was written to `SpotUploadQueue` instead of uploaded —
+        /// see `saveOfflineDraft`. Shows a confirmation screen with an
+        /// optional make/model entry (`offlineDraft`/`updateOfflineDraft`).
+        case offlineSaved
         case success
     }
 
@@ -82,6 +88,23 @@ final class CameraSpottingViewModel: ObservableObject {
     /// definition for the actual points award, exactly as before.
     @Published private(set) var isFirstTimeSpot = false
 
+    /// Set when `.offlineSaved` is reached — the draft `saveOfflineDraft`
+    /// just wrote to `SpotUploadQueue`. The confirmation screen reads this
+    /// for its optional make/model entry and writes back via
+    /// `updateOfflineDraft`; the queue itself uploads it later, unmodified
+    /// otherwise, once connectivity returns.
+    @Published private(set) var offlineDraft: DraftSpot?
+
+    /// True from the moment `reviewOfflineDraft` hands a queued draft into
+    /// this view model until that draft either posts or the user backs out
+    /// — distinguishes "reviewing a queued draft" from an ordinary fresh
+    /// capture so `submit()` knows to return straight to the live lens
+    /// afterward (see `submit()`) instead of resting on the success screen
+    /// waiting for a "Spot another" tap. One review at a time, deliberately
+    /// not a carousel — the user comes back to Notification Center
+    /// themselves for the next queued draft, whenever they're ready.
+    private var isReviewingQueuedDraft = false
+
     @Published var year = ""
     @Published var make = ""
     @Published var model = ""
@@ -107,7 +130,14 @@ final class CameraSpottingViewModel: ObservableObject {
     /// Model options for the currently entered make, for the Model
     /// searchable picker. Empty (falls back to free-typed entry in the UI)
     /// if the make hasn't matched anything in the catalog yet.
-    var modelOptions: [String] {
+    var modelOptions: [String] { modelOptions(forMake: make) }
+
+    /// Same lookup as `modelOptions`, parameterized on an arbitrary make
+    /// rather than always `self.make` — used by `OfflineSpotSavedView`,
+    /// whose make/model fields are local `@State`, independent of this
+    /// view model's own `make`/`model` (the offline draft being annotated
+    /// isn't the in-progress `submit()` flow's spot).
+    func modelOptions(forMake make: String) -> [String] {
         guard !make.isEmpty else { return [] }
         let models = makeModelPairs
             .filter { $0.make.lowercased() == make.lowercased() }
@@ -138,9 +168,17 @@ final class CameraSpottingViewModel: ObservableObject {
     private let gameProgressService = GameProgressService()
     private let gameService        = GameService()
     private let userService        = UserService()
+    private let spotUploadQueue    = SpotUploadQueue.shared
 
     // Populated at init so the camera submit can tag the spot to the active challenge.
     private var activeChallengeID: UUID?
+
+    /// Fast-fail deadline for the spot photo upload — longer than
+    /// `HomeViewModel.revalidationTimeout` since a full-resolution image is
+    /// a much bigger payload than a JSON feed page, but still short enough
+    /// to catch a dead-but-connected link before the user's stuck staring
+    /// at the posting spinner. See `withTimeout`.
+    private static let uploadTimeout: TimeInterval = 20
 
     /// The user's current spotting streak going into this spot (i.e. not
     /// counting this one — it hasn't been posted yet). Drives the streak
@@ -301,7 +339,9 @@ final class CameraSpottingViewModel: ObservableObject {
         Task { await uploadAndRecognize(fullImage: processedImage, recognitionImage: recognitionImage) }
     }
 
-    private func uploadAndRecognize(fullImage: UIImage, recognitionImage: UIImage) async {
+    private func uploadAndRecognize(
+        fullImage: UIImage, recognitionImage: UIImage, resolveLocation: Bool = true
+    ) async {
         debugLog(
             "fullImage size=\(Int(fullImage.size.width))x\(Int(fullImage.size.height))" +
             " recognitionImage size=\(Int(recognitionImage.size.width))x\(Int(recognitionImage.size.height))" +
@@ -315,17 +355,45 @@ final class CameraSpottingViewModel: ObservableObject {
         debugLog("localQualityScore=\(localQualityScore.map { String(format: "%.2f", $0) } ?? "nil")")
 
         stage = .processing("Uploading photo…")
+
+        guard NetworkMonitor.shared.isConnected else {
+            debugLog("offline at upload time — saving draft locally")
+            await saveOfflineDraft(fullImage: fullImage)
+            return
+        }
+
         let imageURL: String
         do {
-            imageURL = try await storageService.upload(
-                fullImage, to: .spotImages, filename: "\(UUID().uuidString).jpg"
-            )
+            // A full-resolution photo needs more runway than the Home
+            // feed's small JSON payloads (see `HomeViewModel.revalidationTimeout`),
+            // but still needs a firm ceiling: a "dead-but-connected" link
+            // (bars showing, 0 bytes actually moving) would otherwise ride
+            // out URLSession's much longer default timeout with the user
+            // stuck on the posting spinner the whole time.
+            imageURL = try await withTimeout(seconds: Self.uploadTimeout) { [storageService] in
+                try await storageService.upload(
+                    fullImage, to: .spotImages, filename: "\(UUID().uuidString).jpg"
+                )
+            }
             uploadedImageURL = imageURL
             debugLog("upload succeeded, url=\(imageURL)")
         } catch is CancellationError {
             return
         } catch {
             debugLog("upload FAILED: \(error.localizedDescription)")
+            // The connectivity guard above can race a path change mid-
+            // request — a connection-shaped failure (timeout, host
+            // unreachable, dropped mid-flight), OR this call's own
+            // `withTimeout` firing on a dead-but-connected link, both get
+            // the offline fallback instead of a dead-end error alert.
+            // Anything else (e.g. a real storage/server error) surfaces
+            // normally.
+            if !NetworkMonitor.shared.isConnected
+                || (error as? URLError)?.isConnectivityFailure == true
+                || error is TimeoutError {
+                await saveOfflineDraft(fullImage: fullImage)
+                return
+            }
             errorMessage = error.localizedDescription
             stage = .idle
             return
@@ -367,16 +435,127 @@ final class CameraSpottingViewModel: ObservableObject {
         }
 
         // Location isn't needed until submit — resolve it in the background
-        // so a slow GPS fix never blocks the confirmation screen.
-        Task { [weak self] in
-            guard let self else { return }
-            let vague = await locationService.currentVagueLocation()
-            self.locationLabel = vague.label
-            self.latitude = vague.latitude
-            self.longitude = vague.longitude
+        // so a slow GPS fix never blocks the confirmation screen. Skipped
+        // when reviewing a previously queued offline draft
+        // (`reviewOfflineDraft`): `latitude`/`longitude`/`locationLabel`
+        // are already seeded from where the car actually *was* when it was
+        // spotted — resolving "now" here would silently relocate the spot
+        // to wherever the user happens to be standing at review time.
+        if resolveLocation {
+            Task { [weak self] in
+                guard let self else { return }
+                let vague = await locationService.currentVagueLocation()
+                self.locationLabel = vague.label
+                self.latitude = vague.latitude
+                self.longitude = vague.longitude
+            }
         }
 
         stage = .confirming
+    }
+
+    /// Called when the network is unreachable at the moment the photo would
+    /// otherwise be uploaded (see `uploadAndRecognize`). Resolves whatever
+    /// device metadata is available on-device — GPS is local-only, so it
+    /// still resolves with no network; only the reverse-geocode label
+    /// degrades to "Unknown area" (see `LocationService.currentVagueLocation`)
+    /// — then hands the full-resolution image to `SpotUploadQueue` for
+    /// background upload once connectivity returns.
+    private func saveOfflineDraft(fullImage: UIImage) async {
+        stage = .processing("Saving offline…")
+
+        let vague = await locationService.currentVagueLocation()
+        latitude = vague.latitude
+        longitude = vague.longitude
+        locationLabel = vague.label
+
+        guard let userID = try? await supabase.auth.session.user.id else {
+            errorMessage = "Couldn't save this spot — try again."
+            stage = .idle
+            return
+        }
+
+        offlineDraft = spotUploadQueue.enqueue(
+            image: fullImage,
+            latitude: latitude,
+            longitude: longitude,
+            locationLabel: locationLabel,
+            userID: userID,
+            make: nil,
+            model: nil
+        )
+        stage = .offlineSaved
+    }
+
+    /// Called by the offline confirmation screen if the user optionally
+    /// types in a make/model guess after the draft's already queued — an
+    /// empty field is saved as `nil` (unverified draft, no guess), matching
+    /// `saveOfflineDraft`'s initial `nil, nil`.
+    func updateOfflineDraft(make: String, model: String) {
+        guard let offlineDraft else { return }
+        let trimmedMake = make.trimmingCharacters(in: .whitespaces)
+        let trimmedModel = model.trimmingCharacters(in: .whitespaces)
+        spotUploadQueue.updateDraft(
+            id: offlineDraft.id,
+            make: trimmedMake.isEmpty ? nil : trimmedMake,
+            model: trimmedModel.isEmpty ? nil : trimmedModel
+        )
+    }
+
+    /// Called when the user taps the "You have offline spots ready" banner
+    /// (see `CameraSpottingView`) — pulls one queued draft's saved photo +
+    /// metadata back into this view model and re-runs the normal live
+    /// upload/recognize pipeline on it, exactly as if it had just been
+    /// captured fresh, landing on the standard `.confirming` review screen
+    /// before it's actually posted (via the ordinary `submit()` path, with
+    /// full recognition and points-eligibility — this is the *only* way a
+    /// queued draft ever gets posted; see `SpotUploadQueue`'s doc comment).
+    /// Only valid from `.idle` — a banner tap can't land mid-capture. The
+    /// draft's queued copy is removed as soon as it's
+    /// handed off (`SpotUploadQueue.dequeueForReview`), since this review is
+    /// now the flow that uploads/posts it.
+    func reviewOfflineDraft(_ draft: DraftSpot) {
+        guard stage == .idle, let image = spotUploadQueue.dequeueForReview(draft) else { return }
+        loadDraftIntoReview(draft, image: image)
+    }
+
+    /// `image` is the already-resolved photo (dequeued by the caller);
+    /// this only ever seeds view-model state, never touches the queue.
+    private func loadDraftIntoReview(_ draft: DraftSpot, image: UIImage) {
+        isReviewingQueuedDraft = true
+        processedImage = image
+        latitude = draft.latitude
+        longitude = draft.longitude
+        locationLabel = draft.locationLabel
+        // Seeded from the draft purely so the confirmation screen isn't
+        // blank while recognition runs — a visual placeholder only. Once
+        // `uploadAndRecognize` below reaches `applyRecognition`, the AI's
+        // result unconditionally overwrites both fields (including back to
+        // blank, if the AI has no guess) — structural AI data takes
+        // absolute precedence over whatever was manually typed offline, by
+        // design, so the posted spot is never a stale/inconsistent mix of
+        // "sometimes the manual guess, sometimes the AI's."
+        make = draft.make ?? ""
+        model = draft.model ?? ""
+        isLikelyScreenPhoto = false
+        Task { await uploadAndRecognize(fullImage: image, recognitionImage: image, resolveLocation: false) }
+    }
+
+    /// Bound to the confirmation screen's top-left "Retake" button — see
+    /// `CarConfirmationView`'s `header`. During a queued-draft review,
+    /// "Retake" means "discard this one," not "fix this photo": the draft
+    /// was already removed from `SpotUploadQueue`/disk the moment it was
+    /// pulled in for review (see `SpotUploadQueue.dequeueForReview`), so
+    /// there's nothing left to explicitly delete here — `retake()`'s
+    /// existing reset already drops the only remaining copy (the in-memory
+    /// `processedImage`) and returns to the live lens. No chaining to a next
+    /// draft — one review at a time; the user reopens Notification Center
+    /// themselves when they're ready for another. Kept as its own named
+    /// entry point (distinct from a bare `retake()` call elsewhere) purely
+    /// so the confirmation screen's intent — "discard" vs. a mid-flow
+    /// "retake this photo" — stays legible at the call site.
+    func discardCurrentReviewOrRetake() {
+        retake()
     }
 
     /// A cheap first pass (low detail) is enough for most spots. Only
@@ -486,6 +665,8 @@ final class CameraSpottingViewModel: ObservableObject {
         claimStatus = .notClaimed
         isFirstTimeSpot = false
         uploadedImageURL = nil
+        offlineDraft = nil
+        isReviewingQueuedDraft = false
         year = ""; make = ""; model = ""; color = ""; trim = ""; caption = ""; locationLabel = ""
         latitude = nil; longitude = nil
         errorMessage = nil
@@ -607,6 +788,23 @@ final class CameraSpottingViewModel: ObservableObject {
                 try? await gameProgressService.recordSpotAgainstActiveGames(spot: spot)
 
                 stage = .success
+
+                // One review at a time, not a carousel: a queued draft's
+                // successful post returns straight to the live lens instead
+                // of resting on this screen waiting for a "Spot another"
+                // tap — the queue's own count (and the Notifications badge
+                // it feeds, via `pendingDrafts` having already been
+                // decremented back when this draft was dequeued for review)
+                // updates on its own; there's nothing more to chain into.
+                // An ordinary fresh capture is unaffected — always rests on
+                // the success screen, exactly as before.
+                if isReviewingQueuedDraft {
+                    isReviewingQueuedDraft = false
+                    // Brief pause so "Spot posted" is actually visible for a
+                    // beat before it's replaced by the live camera lens.
+                    try? await Task.sleep(nanoseconds: 900_000_000)
+                    retake()
+                }
             } catch is CancellationError {
                 stage = .confirming
             } catch {
@@ -653,5 +851,21 @@ final class CameraSpottingViewModel: ObservableObject {
             isHighConfidenceExactModel: isHighConfidenceExactModel,
             imageQualityScore: localQualityScore
         )
+    }
+}
+
+private extension URLError {
+    /// True for the specific `URLError` codes that mean "the network
+    /// itself isn't there," as opposed to a real request/server failure —
+    /// used to route an upload failure into `saveOfflineDraft` only when
+    /// it's actually a connectivity problem.
+    var isConnectivityFailure: Bool {
+        switch code {
+        case .notConnectedToInternet, .networkConnectionLost, .timedOut,
+             .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .dataNotAllowed:
+            return true
+        default:
+            return false
+        }
     }
 }

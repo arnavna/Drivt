@@ -67,11 +67,34 @@ struct RootTabView: View {
             set: { newValue in
                 if newValue == router.selectedTab {
                     switch newValue {
-                    case .home: homePath = NavigationPath()
-                    case .crew: crewPath = NavigationPath()
-                    case .camera: cameraPath = NavigationPath()
-                    case .games: gamesPath = NavigationPath()
-                    case .garage: garagePath = NavigationPath()
+                    case .home:
+                        homePath = NavigationPath()
+                        // Standard iOS re-tap: scroll to top + refresh feed
+                        // — see `AppRouter.homeTabResetTrigger`.
+                        router.requestHomeTabReset()
+                    case .crew:
+                        crewPath = NavigationPath()
+                        // Re-center the map on the user's live location —
+                        // see `AppRouter.mapTabResetTrigger`.
+                        router.requestMapTabReset()
+                    case .camera:
+                        cameraPath = NavigationPath()
+                        // Camera has no nav-stack destinations to pop to
+                        // (CameraSpottingView is the root and only screen),
+                        // so re-tapping its icon needs its own signal to mean
+                        // anything — hard-resets the live capture/review
+                        // state instead (see `AppRouter.cameraTabResetTrigger`).
+                        router.requestCameraHardReset()
+                    case .games:
+                        // Games' root dashboard IS `gamesPath`'s root — this
+                        // reset alone already satisfies "pop back to the
+                        // root Games dashboard," no separate trigger needed.
+                        gamesPath = NavigationPath()
+                    case .garage:
+                        garagePath = NavigationPath()
+                        // Reset to the Cars tab, scroll-to-top, visible
+                        // refresh — see `AppRouter.garageTabResetTrigger`.
+                        router.requestGarageTabReset()
                     }
                 }
                 router.selectedTab = newValue

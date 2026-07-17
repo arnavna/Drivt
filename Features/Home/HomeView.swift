@@ -16,23 +16,42 @@ struct HomeView: View {
     @StateObject private var social = HomeSocialViewModel()
     @EnvironmentObject private var auth: AuthService
     @EnvironmentObject private var router: AppRouter
+    // Both external singletons, not owned here — see `SpotUploadQueue.swift`
+    // and `NetworkMonitor.swift`. Folded into the bell badge below (see
+    // `notificationBadgeCount`) so a reconnected user with drafts waiting is
+    // pulled toward Notification Center the same way an unread notification
+    // would, rather than needing a separate badge/indicator of its own.
+    @ObservedObject private var spotUploadQueue = SpotUploadQueue.shared
+    @ObservedObject private var networkMonitor = NetworkMonitor.shared
     @State private var previewedUserID: UUID?
     @State private var showingRequests = false
     @State private var showSettings = false
     @State private var showInviteShareSheet = false
     @State private var isSearching = false
+    /// True only while a re-tap-triggered refresh (see
+    /// `router.homeTabResetTrigger`'s handler) is in flight — drives the
+    /// explicit spinner below, since that path has no pull gesture of its
+    /// own to show `.refreshable`'s native one.
+    @State private var isManualRefreshing = false
     @FocusState private var isSearchFieldFocused: Bool
     /// Shared row height for the search drawer's loading/empty/result states
     /// so the card doesn't visibly resize as the user starts typing.
     private let searchRowHeight: CGFloat = 64
+    /// Scroll anchor for the re-tap-Home-tab reset — see `titleBar`'s `.id`
+    /// and the `router.homeTabResetTrigger` handler.
+    private static let topAnchorID = "home-top"
     var body: some View {
         ZStack {
             // Layer 1: main feed
             AppColor.background.ignoresSafeArea()
 
+            ScrollViewReader { scrollProxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     titleBar
+                        // Re-tap-Home-tab scroll target — see the
+                        // `router.homeTabResetTrigger` handler below.
+                        .id(Self.topAnchorID)
 
                     if let dailyDriverCar = viewModel.dailyDriverCar {
                         CurrentCarStrip(car: dailyDriverCar)
@@ -73,6 +92,42 @@ struct HomeView: View {
             }
             .blur(radius: isSearching ? 2 : 0)
             .allowsHitTesting(!isSearching)
+            // Re-tapping the already-selected Home tab icon — see
+            // `RootTabView.selectionBinding` / `AppRouter.homeTabResetTrigger`.
+            // Standard iOS "tap active tab" behavior: scroll to top and
+            // refresh, same two actions `.refreshable` already triggers
+            // together via pull-to-refresh.
+            .onChange(of: router.homeTabResetTrigger) { _, _ in
+                withAnimation { scrollProxy.scrollTo(Self.topAnchorID, anchor: .top) }
+                // A fetch already in flight (initial load, pull-to-refresh,
+                // or a previous re-tap that hasn't resolved yet) means a
+                // second one here would just be redundant API load —
+                // ignore the refresh half of this re-tap, but still scroll.
+                guard !viewModel.isLoading, !social.isLoading else { return }
+                Task {
+                    isManualRefreshing = true
+                    await viewModel.refresh()
+                    await social.load()
+                    isManualRefreshing = false
+                }
+            }
+            }
+
+            // A re-tap refresh has no pull gesture of its own to show the
+            // system's native `.refreshable` spinner, so it needs an
+            // explicit one — otherwise the tap reads as doing nothing until
+            // the feed content itself visibly changes.
+            if isManualRefreshing {
+                VStack {
+                    AppSpinner(size: 28)
+                        .padding(10)
+                        .background(AppColor.surface, in: Circle())
+                        .padding(.top, 8)
+                    Spacer()
+                }
+                .transition(.opacity)
+                .allowsHitTesting(false)
+            }
 
             // Layer 2: transparent scrim — tap to dismiss search
             if isSearching {
@@ -96,6 +151,7 @@ struct HomeView: View {
         // reads as a mismatched gap above both `titleBar` and the floating
         // `searchDrawer`. Hidden so Layer 1's background shows edge-to-edge.
         .toolbar(.hidden, for: .navigationBar)
+        .animation(.easeInOut(duration: 0.2), value: isManualRefreshing)
         .onChange(of: viewModel.isLoadingData) { _, newValue in
             // Mirrored up to `AppRouter` so `RootView` — which sits above
             // `RootTabView` and has no access to this private `@StateObject`
@@ -163,6 +219,16 @@ struct HomeView: View {
         }
     }
 
+    /// The bell icon's badge number — unread notifications plus, once back
+    /// online, any offline spot drafts still waiting to sync (see
+    /// `NotificationCenterView`'s `OfflineSyncSection`, the actual place
+    /// they get cleared). Excluded while offline: a queued draft isn't
+    /// "actionable" yet if there's no connection to sync it with, so it
+    /// shouldn't inflate the badge only to sit there un-clearable.
+    private var notificationBadgeCount: Int {
+        social.unreadNotificationCount + (networkMonitor.isConnected ? spotUploadQueue.pendingDrafts.count : 0)
+    }
+
     // MARK: - Title bar (scrolls with the feed — not sticky)
 
     private var titleBar: some View {
@@ -206,8 +272,8 @@ struct HomeView: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundColor(AppColor.textMuted)
                     .overlay(alignment: .topTrailing) {
-                        if social.unreadNotificationCount > 0 {
-                            Text(social.unreadNotificationCount > 9 ? "9+" : "\(social.unreadNotificationCount)")
+                        if notificationBadgeCount > 0 {
+                            Text(notificationBadgeCount > 9 ? "9+" : "\(notificationBadgeCount)")
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(.white)
                                 .padding(.horizontal, 4)
