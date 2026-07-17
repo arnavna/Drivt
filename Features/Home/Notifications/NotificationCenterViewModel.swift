@@ -66,9 +66,9 @@ final class NotificationCenterViewModel: ObservableObject {
     /// bespoke empty-state banner rather than the generic "no notifications" text.
     struct Section: Identifiable {
         let title: String
-        /// Calendar start-of-day for this bucket — used as the "Clear older"
-        /// cutoff boundary (see `clearOlderNotifications(before:)`), not just
-        /// for display.
+        /// Calendar start-of-day for this bucket — used as the lower bound
+        /// of the "Clear" range (see `clearNotifications(inRange:)`), not
+        /// just for display.
         let day: Date
         let notifications: [NotificationFeedEntry]
         var id: Date { day }
@@ -266,18 +266,130 @@ final class NotificationCenterViewModel: ObservableObject {
         }
     }
 
-    // MARK: - Delete
+    // MARK: - Delete (queued undo)
+
+    /// Swiped-away rows waiting out `undoWindow` before their DELETE
+    /// actually fires — keyed by notification id so multiple swipes queue
+    /// independently (each with its own timer), and `undoLastDeletions()`
+    /// can restore all of them at once. Deliberately not part of
+    /// `NotificationsSnapshot`/`persistCache()`: this is transient in-flight
+    /// UI state, not durable data — a cold relaunch mid-undo-window should
+    /// just see the row already gone, same as if the window had expired.
+    @Published private(set) var pendingDeletions: [UUID: (entry: NotificationFeedEntry, task: Task<Void, Never>)] = [:]
+
+    /// Non-nil while at least one deletion is pending undo — drives the
+    /// floating toast. Pluralizes with `pendingDeletions.count` so stacking
+    /// multiple swipes reads as "N notifications deleted" rather than the
+    /// banner text silently overwriting itself per swipe.
+    @Published private(set) var undoBannerText: String?
+
+    private static let undoWindow: TimeInterval = 4
 
     /// Swipe-to-delete: removes `notification` locally first (zero
-    /// perceptible lag on swipe), then fires the single-row DELETE in the
-    /// background — same optimistic-first/rollback-on-failure pattern as
-    /// `markRead`.
+    /// perceptible lag on swipe), then queues the actual DELETE behind a
+    /// `undoWindow`-second timer rather than firing it immediately — gives
+    /// `undoLastDeletions()` a window to cancel it and put the row back
+    /// before anything hits the network.
     func deleteNotification(_ notification: NotificationFeedEntry) async {
-        let previous = notifications
+        guard notifications.contains(where: { $0.id == notification.id }) else { return }
         notifications.removeAll { $0.id == notification.id }
         persistCache()
+
+        let id = notification.id
+        let task = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(Self.undoWindow * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await self?.finalizeDeletion(id: id)
+        }
+        pendingDeletions[id] = (notification, task)
+        updateUndoBannerText()
+    }
+
+    /// Fires once a queued deletion's undo window has elapsed uncancelled —
+    /// the actual network DELETE. Never rolls `notifications` back on
+    /// failure: the row already left the visible list when the swipe
+    /// happened, and by this point the undo window is gone too, so there's
+    /// no user-facing action left to retry from; just surface the error.
+    private func finalizeDeletion(id: UUID) async {
+        guard pendingDeletions[id] != nil else { return }
+        pendingDeletions[id] = nil
+        updateUndoBannerText()
         do {
-            try await notificationService.deleteNotification(id: notification.id)
+            try await notificationService.deleteNotification(id: id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func updateUndoBannerText() {
+        switch pendingDeletions.count {
+        case 0:  undoBannerText = nil
+        case 1:  undoBannerText = "Notification deleted"
+        default: undoBannerText = "\(pendingDeletions.count) notifications deleted"
+        }
+    }
+
+    /// Toast "Undo" tap: cancels every queued deletion's timer (so none of
+    /// them reach the network), restores all their rows, and re-sorts by
+    /// `createdAt` since restoring out of removal-order would otherwise
+    /// leave them out of place in the feed.
+    func undoLastDeletions() {
+        guard !pendingDeletions.isEmpty else { return }
+        for (_, pending) in pendingDeletions {
+            pending.task.cancel()
+            notifications.append(pending.entry)
+        }
+        notifications.sort { $0.createdAt > $1.createdAt }
+        pendingDeletions.removeAll()
+        undoBannerText = nil
+        persistCache()
+    }
+
+    /// Swipe-to-dismiss on the toast itself: unlike `undoLastDeletions()`,
+    /// this only hides the banner — the queued deletions' timers keep
+    /// running and still fire once `undoWindow` elapses. Dismissing the
+    /// toast is "stop showing me this," not "undo the delete."
+    func dismissUndoToast() {
+        undoBannerText = nil
+    }
+
+    /// Called from the view's `.onDisappear`: a dismissed sheet shouldn't
+    /// leave deletions hanging for `undoWindow` seconds with no toast left
+    /// to undo them from — cancel the timers and fire their DELETEs right
+    /// away instead. Captures only `notificationService` (a plain struct)
+    /// and the ids, not `self`, so the writes complete even if this view
+    /// model deallocates the instant the view goes away.
+    func onDisappearCleanup() {
+        guard !pendingDeletions.isEmpty else { return }
+        let ids = Array(pendingDeletions.keys)
+        for (_, pending) in pendingDeletions {
+            pending.task.cancel()
+        }
+        pendingDeletions.removeAll()
+        undoBannerText = nil
+
+        let service = notificationService
+        Task {
+            for id in ids {
+                try? await service.deleteNotification(id: id)
+            }
+        }
+    }
+
+    // MARK: - Delete (day-scoped batch)
+
+    /// "Clear" on a section header — scoped strictly to that section's
+    /// calendar day (`[start, end)`), not that day and everything older.
+    /// Drops the matching rows locally first, then fires the one bulk
+    /// DELETE (`NotificationService.deleteNotifications(inDateRange:)`)
+    /// rather than a request per row.
+    func clearNotifications(inRange range: Range<Date>) async {
+        let previous = notifications
+        notifications.removeAll { range.contains($0.createdAt) }
+        persistCache()
+        refillIfSparse()
+        do {
+            try await notificationService.deleteNotifications(inDateRange: range)
         } catch {
             notifications = previous
             persistCache()
@@ -285,20 +397,19 @@ final class NotificationCenterViewModel: ObservableObject {
         }
     }
 
-    /// "Clear older" batch flow: drops every notification older than
-    /// `cutoff` locally first, then fires the one bulk DELETE
-    /// (`NotificationService.deleteNotifications(before:)`) rather than a
-    /// request per row.
-    func clearOlderNotifications(before cutoff: Date) async {
-        let previous = notifications
-        notifications.removeAll { $0.createdAt < cutoff }
-        persistCache()
-        do {
-            try await notificationService.deleteNotifications(before: cutoff)
-        } catch {
-            notifications = previous
-            persistCache()
-            errorMessage = error.localizedDescription
-        }
+    /// Below this many visible rows, a day-scoped "Clear" can leave the feed
+    /// looking sparse/half-empty even though more history exists a page
+    /// away — `refillIfSparse()` tops it back up automatically instead of
+    /// making the user pull-to-refresh or scroll to trigger `loadMoreNotifications()`.
+    private static let pageRefillThreshold = 12
+
+    /// Fire-and-forget: `loadMoreNotifications()` already guards against
+    /// overlapping/duplicate fetches (`isLoadingMore`/`isLoading`/`nextPage`),
+    /// so this is safe to call speculatively without awaiting it here — the
+    /// caller (`clearNotifications(inRange:)`) shouldn't block its own
+    /// optimistic UI update on a background page fetch.
+    private func refillIfSparse() {
+        guard notifications.count < Self.pageRefillThreshold, hasMorePages else { return }
+        Task { await loadMoreNotifications() }
     }
 }

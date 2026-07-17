@@ -100,15 +100,17 @@ struct NotificationService {
             .execute()
     }
 
-    /// "Clear older" bulk DELETE — one query for every row of this user's
-    /// older than `cutoff`, rather than a delete per row.
-    func deleteNotifications(before cutoff: Date) async throws {
+    /// Day-scoped "Clear" bulk DELETE — one query for every row of this
+    /// user's inside `range` (`[start, end)`, e.g. one calendar day),
+    /// rather than a delete per row.
+    func deleteNotifications(inDateRange range: Range<Date>) async throws {
         let userID = try await requireUserID()
         try await supabase
             .from("notifications")
             .delete()
             .eq("user_id", value: userID)
-            .lt("created_at", value: cutoff)
+            .gte("created_at", value: range.lowerBound)
+            .lt("created_at", value: range.upperBound)
             .execute()
     }
 

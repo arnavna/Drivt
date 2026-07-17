@@ -81,7 +81,7 @@ struct NotificationCenterView: View {
                     onMarkAllRead:    { Task { await viewModel.markAllAsRead() } },
                     onLoadMore:       { Task { await viewModel.loadMoreNotifications() } },
                     onDelete:         { notification in Task { await viewModel.deleteNotification(notification) } },
-                    onClearOlder:     { cutoff in Task { await viewModel.clearOlderNotifications(before: cutoff) } }
+                    onClearDay:       { range in Task { await viewModel.clearNotifications(inRange: range) } }
                 )
             }
             .listStyle(.plain)
@@ -100,9 +100,28 @@ struct NotificationCenterView: View {
                     }
                 }
             }
+            // Floating, not part of the List's flow — an `overlay` (rather
+            // than `.safeAreaInset`) so the toast sits on top of the last
+            // row instead of pushing content up/resizing the list on every
+            // swipe.
+            .overlay(alignment: .bottom) {
+                if let text = viewModel.undoBannerText {
+                    UndoToastView(
+                        text: text,
+                        onUndo: { viewModel.undoLastDeletions() },
+                        onDismiss: { viewModel.dismissUndoToast() }
+                    )
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.spring(response: 0.35, dampingFraction: 0.85), value: viewModel.undoBannerText)
             .task { await viewModel.load() }
             .onDisappear {
                 Task { await viewModel.markAllAsRead() }
+                // Don't leave swiped-away rows hanging on the undo timer
+                // with no toast left to undo them from once this sheet is
+                // gone — settle them immediately instead.
+                viewModel.onDisappearCleanup()
             }
             .alert("Error", isPresented: Binding(
                 get: { viewModel.errorMessage != nil },
@@ -259,22 +278,38 @@ private struct FriendRequestsListView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(Array(viewModel.incomingRequests.enumerated()), id: \.element.id) { index, req in
-                        IncomingRow(
-                            request:   req,
-                            onTapAvatar: { onSelectProfile(req.requester.id) },
-                            onAccept:  { Task { await viewModel.acceptRequest(req) } },
-                            onDecline: { Task { await viewModel.declineRequest(req) } }
-                        )
-                        if index < viewModel.incomingRequests.count - 1 {
-                            Divider().background(AppColor.border).padding(.leading, 54)
+            // Branches at the top level — not a conditional nested inside
+            // the ScrollView/VStack below — so the empty state is a plain
+            // standalone view with no leftover List/Section/Divider
+            // machinery around it to draw a stray separator line against
+            // the solid `AppColor.background`.
+            SwiftUI.Group {
+                if viewModel.incomingRequests.isEmpty {
+                    EmptyStateView(
+                        symbolName: "person.badge.plus",
+                        title: "No friend requests for now",
+                        subtitle: "Check back later"
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(Array(viewModel.incomingRequests.enumerated()), id: \.element.id) { index, req in
+                                IncomingRow(
+                                    request:   req,
+                                    onTapAvatar: { onSelectProfile(req.requester.id) },
+                                    onAccept:  { Task { await viewModel.acceptRequest(req) } },
+                                    onDecline: { Task { await viewModel.declineRequest(req) } }
+                                )
+                                if index < viewModel.incomingRequests.count - 1 {
+                                    Divider().background(AppColor.border).padding(.leading, 54)
+                                }
+                            }
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
             }
             .background(AppColor.background)
             .navigationTitle("Friend Requests")
@@ -339,6 +374,35 @@ private struct IncomingRow: View {
     }
 }
 
+// MARK: - Empty state
+
+/// Shared "nothing here yet" layout — proportions mirror `HomeView.feed`'s
+/// "No friends yet" empty state (spacing 10, `.title3.weight(.bold)` title,
+/// `.subheadline`/`AppColor.textFaint` subtitle, `.vertical, 24` padding) so
+/// every empty state in the app reads as the same visual language, just
+/// with a different symbol/copy per call site.
+private struct EmptyStateView: View {
+    let symbolName: String
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: symbolName)
+                .font(.system(size: 48, weight: .light))
+                .foregroundColor(.secondary)
+            Text(title)
+                .font(.title3.weight(.bold))
+                .foregroundColor(.white)
+            Text(subtitle)
+                .font(.subheadline)
+                .foregroundStyle(AppColor.textFaint)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+    }
+}
+
 // MARK: - Notifications feed
 
 private struct NotificationsSection: View {
@@ -353,28 +417,31 @@ private struct NotificationsSection: View {
     let onMarkAllRead: () -> Void
     let onLoadMore: () -> Void
     let onDelete: (NotificationFeedEntry) -> Void
-    let onClearOlder: (Date) -> Void
+    /// Range is `[start, end)` for one calendar day — the tapped section's
+    /// "Clear" button is scoped strictly to that day, not that day and
+    /// everything older.
+    let onClearDay: (Range<Date>) -> Void
 
-    /// Non-nil while the "Clear All Older Notifications?" confirmation is up
-    /// — holds the cutoff date the tapped section's "Clear" button computed,
-    /// applied only if the user confirms.
-    @State private var pendingClearCutoff: Date?
+    /// Non-nil while a section's "Clear" confirmation is up — holds the day
+    /// range that section computed, along with its title for the dialog
+    /// copy. Applied only if the user confirms.
+    @State private var pendingClear: (range: Range<Date>, title: String)?
 
     var body: some View {
         notificationSections
             .confirmationDialog(
-                "Clear All Older Notifications?",
+                pendingClear.map { "Clear all notifications from \($0.title)?" } ?? "",
                 isPresented: Binding(
-                    get: { pendingClearCutoff != nil },
-                    set: { if !$0 { pendingClearCutoff = nil } }
+                    get: { pendingClear != nil },
+                    set: { if !$0 { pendingClear = nil } }
                 ),
                 titleVisibility: .visible
             ) {
-                Button("Clear All Older Notifications", role: .destructive) {
-                    if let cutoff = pendingClearCutoff { onClearOlder(cutoff) }
-                    pendingClearCutoff = nil
+                Button("Clear", role: .destructive) {
+                    if let pendingClear { onClearDay(pendingClear.range) }
+                    pendingClear = nil
                 }
-                Button("Cancel", role: .cancel) { pendingClearCutoff = nil }
+                Button("Cancel", role: .cancel) { pendingClear = nil }
             }
     }
 
@@ -425,6 +492,20 @@ private struct NotificationsSection: View {
                     .listRowInsets(rowInsets)
 
                 notificationRows(newNotifications)
+            } else if readSections.isEmpty {
+                // Truly nothing at all — no new notifications and no read
+                // history either. `minHeight` gives it real presence in the
+                // drawer instead of collapsing to the empty state's own
+                // intrinsic (small) content size.
+                EmptyStateView(
+                    symbolName: "bell.fill",
+                    title: "No notifications for now",
+                    subtitle: "Check back later"
+                )
+                .frame(minHeight: 280)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(rowInsets)
             }
         }
     }
@@ -455,7 +536,7 @@ private struct NotificationsSection: View {
             // (Yesterday, MMM d, …).
             if section.title != "Today" {
                 Button("Clear") {
-                    pendingClearCutoff = clearCutoff(for: section.day)
+                    pendingClear = (dayRange(for: section.day), section.title)
                 }
                 .font(.system(.caption, weight: .semibold))
                 .foregroundColor(AppColor.textFaint)
@@ -506,12 +587,12 @@ private struct NotificationsSection: View {
         }
     }
 
-    /// "Clear" on a day section clears that whole bucket plus everything
-    /// older — the boundary lands one calendar day after `day` (already
-    /// `startOfDay`, see `NotificationCenterViewModel.Section`), so every
-    /// notification from this section on down gets swept in one shot.
-    private func clearCutoff(for day: Date) -> Date {
-        Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day
+    /// `[day, day + 1)` — `day` is already `startOfDay` (see
+    /// `NotificationCenterViewModel.Section`), so this is exactly that one
+    /// calendar day's bounds, strictly scoping "Clear" to that section.
+    private func dayRange(for day: Date) -> Range<Date> {
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day
+        return day..<end
     }
 }
 
@@ -686,6 +767,70 @@ private struct NotificationCardView: View {
         case .spotLiked:                         return AppColor.brakeOrange
         case .spotCommented:                     return AppColor.garageBlue
         }
+    }
+}
+
+// MARK: - Undo toast
+
+/// Floating "N deleted — Undo" pill shown while at least one swipe-deleted
+/// notification is still inside its undo window (see
+/// `NotificationCenterViewModel.pendingDeletions`). Deliberately styled with
+/// fixed `AppColor` tokens rather than anything system/adaptive — this app's
+/// palette (`AppColor.swift`) is a single unconditional dark theme, so
+/// there's no light-mode variant to account for here.
+private struct UndoToastView: View {
+    let text: String
+    let onUndo: () -> Void
+    let onDismiss: () -> Void
+
+    /// Vertical drag distance while the toast is being swiped down — only
+    /// tracks downward motion (see `onChanged` below), so an accidental
+    /// upward drag doesn't move it at all.
+    @State private var dragOffset: CGFloat = 0
+
+    private static let dismissThreshold: CGFloat = 30
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(text)
+                .font(.system(.subheadline, weight: .medium))
+                .foregroundColor(AppColor.textMain)
+                .lineLimit(1)
+
+            Spacer(minLength: 8)
+
+            Button("Undo", action: onUndo)
+                .font(.system(.subheadline, weight: .bold))
+                .foregroundColor(AppColor.amber)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(AppColor.background)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(AppColor.border, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.45), radius: 16, y: 8)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 12)
+        .offset(y: dragOffset)
+        .gesture(
+            DragGesture()
+                .onChanged { value in
+                    guard value.translation.height > 0 else { return }
+                    dragOffset = value.translation.height
+                }
+                .onEnded { value in
+                    if value.translation.height > Self.dismissThreshold {
+                        withAnimation(.spring()) { onDismiss() }
+                    } else {
+                        withAnimation(.spring()) { dragOffset = 0 }
+                    }
+                }
+        )
     }
 }
 
