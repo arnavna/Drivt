@@ -17,6 +17,13 @@ import Nuke
 struct MySpotsView: View {
     @StateObject private var viewModel: MySpotsViewModel
     private let title = "Game Spots"
+    @State private var previewedSpot: SpotActivity?
+    /// Tier-section titles currently expanded past the default preview
+    /// count — see `visibleEntries(for:)`. Keyed by the group's own
+    /// `title` string (not `RarityTier`, since the "Unrated" group isn't
+    /// one), consistent with `groupedByRarity`'s own `id: \.title`.
+    @State private var expandedTiers: Set<String> = []
+    private let sectionPreviewCount = 4
 
     init(gameID: UUID) {
         _viewModel = StateObject(wrappedValue: MySpotsViewModel(gameID: gameID))
@@ -46,6 +53,9 @@ struct MySpotsView: View {
         // initial load — no separate `.task { }` needed.
         .task(id: viewModel.scope) { await viewModel.load() }
         .refreshable { await viewModel.load() }
+        .sheet(item: $previewedSpot) { spotActivity in
+            GameSpotDetailSheet(spotActivity: spotActivity)
+        }
     }
 
     // MARK: - Empty state
@@ -82,13 +92,22 @@ struct MySpotsView: View {
 
                 ForEach(viewModel.groupedByRarity, id: \.title) { group in
                     Section {
-                        ForEach(group.entries) { entry in
+                        ForEach(visibleEntries(for: group)) { entry in
                             spotRow(entry)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 6)
                         }
+                        if group.entries.count > sectionPreviewCount {
+                            showAllButton(for: group)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 6)
+                        }
                     } header: {
-                        sectionHeader(group.title)
+                        // All entries in a group share one tier by
+                        // construction (grouped by tier upstream in
+                        // `groupedByRarity`) — `nil` for "Unrated", where
+                        // every entry's own `rarityTier` is also `nil`.
+                        sectionHeader(group.title, tier: group.entries.first?.rarityTier)
                     }
                 }
 
@@ -135,10 +154,13 @@ struct MySpotsView: View {
         .pickerStyle(.segmented)
     }
 
-    private func sectionHeader(_ title: String) -> some View {
+    /// Header text renders directly in the tier's own color — combined
+    /// with each row's rarity stripe/thumbnail border (see `spotRow`),
+    /// that's now enough to communicate tier without a per-row pill badge.
+    private func sectionHeader(_ title: String, tier: RarityTier?) -> some View {
         Text(title.uppercased())
             .font(.caption.weight(.bold))
-            .foregroundColor(GC.textFaint)
+            .foregroundColor(tier?.badgeColor ?? GC.textFaint)
             .kerning(0.4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
@@ -146,29 +168,54 @@ struct MySpotsView: View {
             .background(GC.bg)
     }
 
+    /// The first `sectionPreviewCount` entries, or every entry once this
+    /// group's title has been expanded — keeps a tier section with 14+
+    /// cars from turning the whole page into one unbroken scroll.
+    private func visibleEntries(for group: (title: String, entries: [MyGameSpotEntry])) -> [MyGameSpotEntry] {
+        expandedTiers.contains(group.title) ? group.entries : Array(group.entries.prefix(sectionPreviewCount))
+    }
+
+    private func showAllButton(for group: (title: String, entries: [MyGameSpotEntry])) -> some View {
+        let isExpanded = expandedTiers.contains(group.title)
+        return Button {
+            if isExpanded {
+                expandedTiers.remove(group.title)
+            } else {
+                expandedTiers.insert(group.title)
+            }
+        } label: {
+            HStack {
+                Text(isExpanded ? "Show less" : "Show all in \(group.title) (\(group.entries.count))")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(GC.textMuted)
+                Spacer()
+                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(GC.textFaint)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: - Row
 
+    /// Same left-edge rarity stripe + thumbnail border treatment as
+    /// `ActiveGameView.qualifyingSpotRow` (`RarityStripe`) — the tier pill
+    /// badge is dropped here since the section header already renders in
+    /// the tier's color and the stripe/border repeat the cue per-row.
     private func spotRow(_ entry: MyGameSpotEntry) -> some View {
-        HStack(spacing: 12) {
-            thumbnail(entry)
+        Button {
+            previewedSpot = spotActivity(for: entry)
+        } label: {
+            HStack(spacing: 12) {
+                thumbnail(entry)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(entry.displayTitle)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(GC.textMain)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(entry.displayTitle)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(GC.textMain)
+                        .lineLimit(1)
 
-                HStack(spacing: 6) {
-                    if let tier = entry.rarityTier {
-                        Text(tier.displayName.uppercased())
-                            .font(.caption2.weight(.bold))
-                            .foregroundColor(tier.badgeColor)
-                            .kerning(0.3)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(tier.badgeColor.opacity(0.16))
-                            .clipShape(Capsule())
-                    }
                     if viewModel.scope == .everyone {
                         Text(entry.spotter.label)
                             .font(.caption)
@@ -176,18 +223,62 @@ struct MySpotsView: View {
                             .lineLimit(1)
                     }
                 }
+
+                Spacer()
+
+                Text("+\(entry.pointsCounted)")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundColor(GC.green)
             }
-
-            Spacer()
-
-            Text("+\(entry.pointsCounted)")
-                .font(.subheadline.weight(.bold))
-                .foregroundColor(GC.green)
+            .padding(10)
+            .padding(.leading, 4)
+            .background(GC.raised)
+            .overlay(alignment: .leading) { RarityStripe(tier: entry.rarityTier) }
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
         }
-        .padding(10)
-        .background(GC.raised)
-        .cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(GC.border, lineWidth: 1))
+        .buttonStyle(.plain)
+    }
+
+    /// Builds a `SpotActivity` from `MyGameSpotEntry`'s own fields, for
+    /// `ActivityCarSpotCard`'s detail sheet — same reasoning as
+    /// `ActiveGameView.spotActivity(for:)`. `id` must be the spot's real
+    /// `activities.id` (via `viewModel.activityIDsBySpot`), not `entry.id`
+    /// (a `game_spot_entries.id`) or `entry.spotID` — see that function's
+    /// doc comment for why a fabricated id silently breaks comments. This
+    /// view has no spotter avatar or location for the spot, so the card
+    /// falls back to its own initials badge / omits location for those —
+    /// not a crash risk, see `ActivityCarSpotCard`'s own nil-handling.
+    private func spotActivity(for entry: MyGameSpotEntry) -> SpotActivity {
+        SpotActivity(
+            id: viewModel.activityIDsBySpot[entry.spotID] ?? entry.spotID,
+            spot: Spot(
+                id: entry.spotID, spotterID: entry.userID, make: entry.spot.make, model: entry.spot.model,
+                imageURL: entry.spot.imageURL, note: entry.spot.note, spottedAt: entry.createdAt,
+                carDefinition: entry.carDefinition.map {
+                    SpotCarDefinitionSummary(
+                        rarityTier: $0.rarityTier,
+                        productionStartYear: $0.productionStartYear,
+                        topSpeedMph: $0.topSpeedMph
+                    )
+                }
+            ),
+            actorID: entry.userID,
+            personName: entry.spotter.label,
+            avatarURL: nil,
+            timeAgo: timeAgoLabel(entry.createdAt)
+        )
+    }
+
+    private func timeAgoLabel(_ date: Date) -> String {
+        let seconds = max(0, Date().timeIntervalSince(date))
+        let minutes = Int(seconds / 60)
+        let hours = minutes / 60
+        let days = hours / 24
+        if days > 0 { return "\(days)d ago" }
+        if hours > 0 { return "\(hours)h ago" }
+        if minutes > 0 { return "\(minutes)m ago" }
+        return "just now"
     }
 
     private func thumbnail(_ entry: MyGameSpotEntry) -> some View {
@@ -215,6 +306,10 @@ struct MySpotsView: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: 9))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9)
+                .stroke(entry.rarityTier?.badgeColor ?? GC.border, lineWidth: entry.rarityTier != nil ? 1.5 : 1)
+        )
     }
 }
 

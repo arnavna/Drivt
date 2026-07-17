@@ -17,8 +17,16 @@ final class MySpotsViewModel: ObservableObject {
     /// `GameService.fetchClaimedSpots`), so this is always `false` there.
     @Published private(set) var hasMorePages = false
 
+    /// Keyed by `car_spots.id` → its `car_spotted` activity row id, same
+    /// purpose and fallback-to-spot-id-on-miss reasoning as
+    /// `ActiveGameViewModel.activityIDsBySpot` / `GarageViewModel
+    /// .activityIDsBySpot`. Rows need this to open a real, commentable
+    /// detail sheet.
+    @Published private(set) var activityIDsBySpot: [UUID: UUID] = [:]
+
     let gameID: UUID
     private let gameService = GameService()
+    private let activityService = ActivityService()
 
     /// Next page of the "Everyone" scope to fetch — `0`-indexed, matching
     /// `GameService.fetchClaimedSpots(page:)`. Reset on every fresh `load()`.
@@ -47,6 +55,7 @@ final class MySpotsViewModel: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
         }
+        await resolveActivityIDs(for: entries)
     }
 
     /// Fetches the next page of the "Everyone" scope and appends it —
@@ -62,9 +71,22 @@ final class MySpotsViewModel: ObservableObject {
             entries.append(contentsOf: newEntries)
             nextPage += 1
             hasMorePages = newEntries.count == GameService.claimedSpotsPageSize
+            await resolveActivityIDs(for: newEntries)
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Best-effort, same reasoning as `ActiveGameViewModel`'s own version of
+    /// this fetch — a hiccup here just leaves the affected spots falling
+    /// back to their own spot id (comments show 0 / can't post) rather than
+    /// blocking the rest of the list. Merges into the existing dictionary
+    /// rather than replacing it, so paged-in entries don't drop ids
+    /// resolved for earlier pages.
+    private func resolveActivityIDs(for newEntries: [MyGameSpotEntry]) async {
+        guard !newEntries.isEmpty else { return }
+        let resolved = (try? await activityService.fetchActivityIDs(forSpotIDs: newEntries.map(\.spotID))) ?? [:]
+        activityIDsBySpot.merge(resolved) { _, new in new }
     }
 
     /// Rarity groups, ultra rare first — an "Unrated" group (no catalog

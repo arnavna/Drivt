@@ -24,6 +24,11 @@ enum GC {
     static let teal     = Color(hex: "2DD9C4")
     static let blue     = Color(hex: "4A8DFF")
     static let green    = Color(hex: "4CC96F")
+    /// The one red in this palette — reserved for destructive actions
+    /// (Delete/Leave Game) and the countdown ring's under-1-hour state.
+    /// Never used for rank or rarity, which stay orange/`RarityTier
+    /// .badgeColor` respectively.
+    static let red      = Color(hex: "FF5A52")
 
     // Rank-1 leaderboard badge — gold, distinct from every other accent.
     static let gold     = Color(hex: "FFC94A")
