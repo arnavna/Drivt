@@ -24,6 +24,7 @@ struct MySpotsView: View {
     /// one), consistent with `groupedByRarity`'s own `id: \.title`.
     @State private var expandedTiers: Set<String> = []
     private let sectionPreviewCount = 4
+    @Environment(\.dismiss) private var dismiss
 
     init(gameID: UUID) {
         _viewModel = StateObject(wrappedValue: MySpotsViewModel(gameID: gameID))
@@ -41,8 +42,10 @@ struct MySpotsView: View {
                 content
             }
         }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        // Whole nav bar hidden, not just the title — see `ActiveGameView`'s
+        // matching comment. `headerRow` below is the in-content
+        // replacement, and scrolls away with everything else.
+        .toolbar(.hidden, for: .navigationBar)
         // `.task(id:)`, not a plain `.task` + `.onChange(of: scope)` pair
         // — the old version spawned a detached, uncancelled `Task` per
         // scope change, so rapidly flipping Mine/Everyone could race and
@@ -58,10 +61,40 @@ struct MySpotsView: View {
         }
     }
 
+    // MARK: - Back button + title
+
+    /// In-content replacement for the hidden system nav bar (title + back
+    /// button) — see the `.toolbar(.hidden, for: .navigationBar)` comment
+    /// in `body`.
+    private var headerRow: some View {
+        HStack {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(GC.textMain)
+                    .frame(width: 36, height: 36)
+                    .background(.thinMaterial, in: Circle())
+            }
+            .buttonStyle(.plain)
+            Spacer()
+            Text(title)
+                .font(.headline.weight(.bold))
+                .foregroundColor(GC.textMain)
+            Spacer()
+            Color.clear.frame(width: 36, height: 36)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+    }
+
     // MARK: - Empty state
 
     private var emptyState: some View {
         VStack(spacing: 14) {
+            headerRow
+
             scopePicker
                 .padding(.horizontal, 16)
 
@@ -90,9 +123,11 @@ struct MySpotsView: View {
     private var content: some View {
         ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                headerRow
+                    .padding(.bottom, 8)
+
                 scopePicker
                     .padding(.horizontal, 16)
-                    .padding(.top, 12)
                     .padding(.bottom, 4)
                     .background(GC.bg)
 

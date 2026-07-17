@@ -38,6 +38,8 @@ struct ActiveGameView: View {
             } else if let details = viewModel.details {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 20) {
+                        backButton
+
                         header(details.game)
 
                         if details.game.status == .completed {
@@ -81,12 +83,14 @@ struct ActiveGameView: View {
                     .padding(24)
             }
         }
-        // No nav-bar title text — the big in-content `header(_:)` already
-        // shows the game's name and scrolls normally; a nav-bar title would
-        // just be a second, permanently-fixed copy of the same text sitting
-        // above it, which read as "the header follows you as you scroll."
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
+        // The entire nav bar is hidden, not just its title — the system
+        // back chevron is fixed chrome too (iOS 26's own circular glass
+        // button, not custom code here), and the whole point of this pass
+        // was nothing stays pinned while scrolling. `backButton` below is
+        // the in-content replacement — it scrolls away like everything
+        // else. Edge-swipe-to-go-back still works either way; that gesture
+        // belongs to the navigation controller, not the bar's visibility.
+        .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
         .refreshable { await viewModel.load() }
         .sheet(item: $previewedUserID) { userID in
@@ -116,6 +120,26 @@ struct ActiveGameView: View {
         }
     }
 
+    // MARK: - Back button
+
+    /// In-content replacement for the hidden system back button — see the
+    /// `.toolbar(.hidden, for: .navigationBar)` comment in `body`.
+    /// Approximates iOS 26's own circular glass back-button look so it
+    /// reads as "the same button, just not pinned" rather than a different
+    /// control.
+    private var backButton: some View {
+        Button {
+            dismiss()
+        } label: {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(GC.textMain)
+                .frame(width: 36, height: 36)
+                .background(.thinMaterial, in: Circle())
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: - Header
 
     private func header(_ game: Game) -> some View {
@@ -132,7 +156,7 @@ struct ActiveGameView: View {
                 if game.winCondition == .mostPointsByEndTime {
                     Text("\(game.repeatPolicy.displayName) Mode")
                         .font(.caption.weight(.semibold))
-                        .foregroundColor(GC.textFaint)
+                        .foregroundColor(GC.orangeText)
                 }
             }
             Spacer()
@@ -243,8 +267,8 @@ struct ActiveGameView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text("Your progress")
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(GC.textFaint)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(GC.green)
                     .textCase(.uppercase)
                     .kerning(0.4)
                 Spacer()
@@ -329,7 +353,7 @@ struct ActiveGameView: View {
             .foregroundColor(GC.bg)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
-            .background(LinearGradient(colors: [GC.orange, GC.orangeText], startPoint: .leading, endPoint: .trailing))
+            .background(GC.orange.opacity(0.85))
             .cornerRadius(12)
         }
         .buttonStyle(.plain)
@@ -440,6 +464,17 @@ struct ActiveGameView: View {
                     .stroke(GC.orange.opacity(ringOpacity), lineWidth: ringWidth)
                     .frame(width: 38, height: 38)
             )
+            // Kills `AvatarView`'s own internal image-load crossfade
+            // (`.animation(.easeInOut(duration: 0.25))` on its `LazyImage`)
+            // for just this instance, without touching that shared
+            // component. Without this, an avatar whose photo hadn't
+            // finished loading yet would slide in as the initials badge and
+            // then separately crossfade to the real photo moments later —
+            // reading as "the photo pops into the slot" instead of
+            // traveling with the row. Scoped to this subtree only, so the
+            // row's own `.offset`/`.opacity` slide (applied further down
+            // this same chain) is unaffected.
+            .transaction { $0.animation = nil }
             HStack(spacing: 4) {
                 Text(entry.displayLabel)
                     .font(.subheadline.weight(.semibold))
@@ -457,9 +492,17 @@ struct ActiveGameView: View {
             }
             Spacer()
             HStack(spacing: 4) {
-                Text("\(entry.totalPoints)")
-                    .font(.title3.weight(.bold))
-                    .foregroundColor(isFlashing ? GC.orange : GC.textMain)
+                // `isRevealed ? entry.totalPoints : 0` — `CountUpNumberText`
+                // already animates on `value` changes, so flipping 0→real
+                // value the instant `isRevealed` goes true (via
+                // `revealedRanks`'s stagger) starts the count-up in lockstep
+                // with the slide-in, no separate trigger needed.
+                CountUpNumberText(
+                    value: isRevealed ? entry.totalPoints : 0,
+                    font: .title3.weight(.bold),
+                    color: isFlashing ? GC.orange : GC.textMain,
+                    duration: 0.4
+                )
                 if isFlashing {
                     Image(systemName: "arrow.up")
                         .font(.caption.weight(.bold))
@@ -505,14 +548,22 @@ struct ActiveGameView: View {
 
     // MARK: - Recent qualifying spots
 
+    /// Spots with no known location ("Unknown area" in `qualifyingSpotRow`'s
+    /// own text) are filtered out here specifically — display-only, not a
+    /// data change: the spot still exists, still counts for points, and
+    /// still shows up in the Game Spots collection page. Filtering *before*
+    /// `.prefix(5)`, not after, so an unknown-location spot never silently
+    /// shrinks this list below 5 rows when more known-location ones exist
+    /// further back in the already-fetched buffer.
     private func recentSpotsSection(_ spots: [GameQualifyingSpot]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let knownLocationSpots = spots.filter { !($0.locationLabel?.isEmpty ?? true) }
+        return VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Recent qualifying spots")
-            if spots.isEmpty {
+            if knownLocationSpots.isEmpty {
                 emptySpotsCard("No qualifying spots yet. Go spot something!")
             } else {
                 VStack(spacing: 10) {
-                    ForEach(spots.prefix(5)) { spot in
+                    ForEach(knownLocationSpots.prefix(5)) { spot in
                         qualifyingSpotRow(spot)
                     }
                 }
