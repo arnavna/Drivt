@@ -216,10 +216,16 @@ struct GameQualifyingSpot: Codable, Sendable, Equatable, Identifiable {
     var username: String?
     /// `nil` when the spot never matched a catalog entry — same "nothing
     /// to rate" exemption as everywhere else this app deals with
-    /// `car_definition_id`. Deliberately just rarity, not the fuller
-    /// "Rarity / Introduced / Top Speed" trio `SpotStatsView` shows
-    /// elsewhere — not needed for this list.
+    /// `car_definition_id`. Just rarity for this row's own display (tier
+    /// badge); `note`/`productionStartYear`/`topSpeedMph` below exist
+    /// solely to feed `ActiveGameView.spotActivity(for:)`'s synthesized
+    /// `Spot`, so the tap-through detail sheet (`ActivityCarSpotCard` +
+    /// `SpotStatsView`) has real data instead of rendering blank.
     var rarityTier: RarityTier?
+    /// Spotter-authored caption — same field as `Spot.note`. See above.
+    var note: String?
+    var productionStartYear: Int?
+    var topSpeedMph: Int?
 
     var id: UUID { entryID }
 
@@ -244,6 +250,9 @@ struct GameQualifyingSpot: Codable, Sendable, Equatable, Identifiable {
         case displayName = "display_name"
         case username
         case rarityTier = "rarity_tier"
+        case note
+        case productionStartYear = "production_start_year"
+        case topSpeedMph = "top_speed_mph"
     }
 }
 
@@ -262,6 +271,15 @@ struct MyGameSpotEntry: Decodable, Sendable, Equatable, Identifiable {
     let id: UUID
     let pointsCounted: Int
     let createdAt: Date
+    /// The underlying `car_spots.id` — distinct from `id` above (this row's
+    /// own `game_spot_entries.id`). Needed to resolve the real
+    /// `activities.id` for the tap-through detail sheet's comment thread,
+    /// same reasoning as `ActiveGameView.spotActivity(for:)`'s doc comment.
+    let spotID: UUID
+    /// The spotter's user id — `spotter` below only carries their display
+    /// name/username, not an id, but the detail sheet's avatar-tap-to-
+    /// profile needs one.
+    let userID: UUID
     let spot: SpotSummary
     /// `nil` when the spot never matched a catalog entry — still earns a
     /// flat point and is exempt from repeat-prevention (see
@@ -274,18 +292,27 @@ struct MyGameSpotEntry: Decodable, Sendable, Equatable, Identifiable {
         let make: String
         let model: String
         let imageURL: String?
+        /// Spotter-authored caption — feeds the tap-through detail sheet's
+        /// synthesized `Spot`, same purpose as `GameQualifyingSpot.note`.
+        /// Not shown on this row itself.
+        let note: String?
 
         enum CodingKeys: String, CodingKey {
             case make, model
             case imageURL = "image_url"
+            case note
         }
     }
 
     struct CarDefinitionSummary: Decodable, Sendable, Equatable {
         let rarityTier: RarityTier
+        let productionStartYear: Int?
+        let topSpeedMph: Int?
 
         enum CodingKeys: String, CodingKey {
             case rarityTier = "rarity_tier"
+            case productionStartYear = "production_start_year"
+            case topSpeedMph = "top_speed_mph"
         }
     }
 
@@ -305,6 +332,8 @@ struct MyGameSpotEntry: Decodable, Sendable, Equatable, Identifiable {
         case id
         case pointsCounted = "points_counted"
         case createdAt = "created_at"
+        case spotID = "spot_id"
+        case userID = "user_id"
         case spot
         case carDefinition = "car_definition"
         case spotter
@@ -312,6 +341,28 @@ struct MyGameSpotEntry: Decodable, Sendable, Equatable, Identifiable {
 
     var displayTitle: String { "\(spot.make) \(spot.model)" }
     var rarityTier: RarityTier? { carDefinition?.rarityTier }
+}
+
+/// A single scoring event from `game_spot_entries` — deliberately just
+/// enough to build a cumulative points-over-time trajectory per
+/// participant (the progress card's sparkline/expanded chart) and link a
+/// step back to the spot that caused it: no make/model/image/profile
+/// joins, unlike `GameQualifyingSpot`/`MyGameSpotEntry`. See
+/// `GameService.fetchGamePointsHistory`.
+struct GamePointsHistoryEntry: Codable, Sendable, Equatable, Identifiable {
+    let id: UUID
+    let userID: UUID
+    let spotID: UUID
+    let pointsCounted: Int
+    let createdAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case userID = "user_id"
+        case spotID = "spot_id"
+        case pointsCounted = "points_counted"
+        case createdAt = "created_at"
+    }
 }
 
 /// A lighter row than the full `Game`, for the Games page's "Past Games"

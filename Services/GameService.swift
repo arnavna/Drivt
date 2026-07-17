@@ -439,9 +439,9 @@ struct GameService {
         let baseQuery = supabase
             .from("game_spot_entries")
             .select("""
-                id, points_counted, created_at,
-                spot:car_spots(make, model, image_url),
-                car_definition:car_definitions(rarity_tier),
+                id, points_counted, created_at, spot_id, user_id,
+                spot:car_spots(make, model, image_url, note),
+                car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph),
                 spotter:profiles(display_name, username)
             """)
             .eq("game_id", value: gameID)
@@ -463,6 +463,25 @@ struct GameService {
                 .execute()
                 .value
         }
+    }
+
+    /// Every scoring event in `gameID`, oldest first — feeds the progress
+    /// card's sparkline/expanded chart (`GameSparklineSection`). No joins
+    /// (no make/model/image/profile) — just `user_id`/`points_counted`/
+    /// `created_at` per row, so a per-user cumulative sum reproduces
+    /// `game_leaderboard.total_points` exactly (that view is an
+    /// unconditional `sum(points_counted)`, no `qualifies_for_win_condition`
+    /// filter). A few dozen rows at maybe 150 bytes each even for a long-
+    /// running game — this is the cheapest query on this screen by far,
+    /// nowhere near the egress cost of a single thumbnail image.
+    func fetchGamePointsHistory(gameID: UUID) async throws -> [GamePointsHistoryEntry] {
+        try await supabase
+            .from("game_spot_entries")
+            .select("id, user_id, spot_id, points_counted, created_at")
+            .eq("game_id", value: gameID)
+            .order("created_at", ascending: true)
+            .execute()
+            .value
     }
 
     func fetchRecentQualifyingSpots(gameID: UUID, limit: Int = 25) async throws -> [GameQualifyingSpot] {
