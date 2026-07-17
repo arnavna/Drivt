@@ -280,8 +280,15 @@ struct CrewMapView: View {
     /// user's location/bounding-region computation in `load()`) or the
     /// first fetch of pins/feed is still in flight. Drives the top-60%
     /// warmup spinner in `body` below.
+    ///
+    /// `viewModel.isLoading` alone would also re-trigger this on every
+    /// background revalidation — including the one right after a cache hit
+    /// (see `MapActivityViewModel.hydrateFromCache()`), blanking the pins it
+    /// just painted on frame 1. Once there's already something to show
+    /// (`mapMarkers` non-empty), a background reload no longer counts as
+    /// "loading" for this spinner's purposes.
     private var isMapLoading: Bool {
-        viewModel.initialRegion == nil || viewModel.isLoading
+        viewModel.initialRegion == nil || (viewModel.isLoading && viewModel.mapMarkers.isEmpty)
     }
 
     var body: some View {

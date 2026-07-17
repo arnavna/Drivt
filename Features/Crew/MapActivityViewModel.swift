@@ -3,6 +3,7 @@ import MapKit
 import Combine
 import Auth
 import Supabase
+import Nuke
 
 // MARK: - Pin model
 
@@ -173,6 +174,61 @@ final class MapActivityViewModel: ObservableObject {
     /// gesture on the map, so `load()` is the only path this gates.
     private var lastFetchTime: Date?
     private static let appearRefreshCooldown: TimeInterval = 5 * 60
+
+    /// Warms Nuke's cache for pin/drawer avatars and spot photos — same
+    /// purpose as `HomeViewModel.imagePrefetcher`.
+    private let imagePrefetcher = ImagePrefetcher()
+
+    init() {
+        // Off the main thread and non-blocking — see `hydrateFromCache()`.
+        Task { [weak self] in
+            await self?.hydrateFromCache()
+        }
+    }
+
+    /// Reads the last-saved `MapPinsSnapshot` (25 most recent pins) and
+    /// `MapDrawerSnapshot` (page 0, 5 items) — same stale-while-revalidate
+    /// pattern as `HomeViewModel.hydrateFromCache()`. `load()` (via
+    /// `CrewView`'s `.task`) may race ahead of these disk reads and finish
+    /// first; each snapshot only applies if its corresponding state is still
+    /// empty, so a faster network load always wins.
+    ///
+    /// Also seeds `initialRegion` from the cached pins' bounding box (rather
+    /// than leaving it nil for `load()`'s location-based computation) so
+    /// `CrewMapView`'s full-screen warmup spinner — gated on
+    /// `initialRegion == nil` — clears immediately instead of blanking the
+    /// pins this just painted; `load()`'s own region computation only runs
+    /// when `initialRegion` is still nil, so a real location/pin update
+    /// still reframes the camera once that resolves.
+    private func hydrateFromCache() async {
+        guard let userID = try? await supabase.auth.session.user.id else { return }
+
+        if let pinsSnapshot = await MapPinsSnapshot.load(userID: userID), mapMarkers.isEmpty {
+            mapMarkers = pinsSnapshot.pins.map { $0.toMarker() }
+            if initialRegion == nil, let bounding = Self.boundingRegion(for: mapMarkers) {
+                initialRegion = bounding
+                updateVisibleItems(region: bounding)
+            }
+            isLoading = false
+            hasFetchedOnce = true
+        }
+
+        if let drawerSnapshot = await MapDrawerSnapshot.load(userID: userID), feedActivities.isEmpty {
+            feedActivities = drawerSnapshot.pins.map { $0.toPin() }
+        }
+
+        preheatImages()
+    }
+
+    /// Warms the image pipeline for every pin avatar and drawer spot photo/
+    /// avatar currently loaded — called after both a cache hydration and a
+    /// fresh `loadMapPins()`/`loadFeedActivities()`.
+    private func preheatImages() {
+        let pinURLs = mapMarkers.compactMap(\.avatarURL)
+        let drawerURLs = feedActivities.flatMap { [$0.spotActivity.spot.imageURL, $0.avatarURL] }.compactMap { $0 }
+        let urls = (pinURLs + drawerURLs).compactMap(URL.init)
+        imagePrefetcher.startPrefetching(with: urls)
+    }
 
     private let activityService = ActivityService()
     private let userService = UserService()
@@ -393,6 +449,14 @@ final class MapActivityViewModel: ObservableObject {
                     isCurrentUser: meID != nil && entry.actorID == meID
                 )
             }
+            if let userID = currentUserID {
+                // Newest-first (see `ActivityService.fetchMapPins`'s
+                // `order("created_at", ascending: false)`), so `prefix`
+                // keeps the most recent — see `MapPinsSnapshot.cachedPinCount`.
+                let cached = mapMarkers.prefix(MapPinsSnapshot.cachedPinCount).map(MapPinsSnapshot.CachedPin.init)
+                MapPinsSnapshot(pins: Array(cached)).save(userID: userID)
+            }
+            preheatImages()
         } onError: { message in
             self.errorMessage = message
         }
@@ -433,6 +497,11 @@ final class MapActivityViewModel: ObservableObject {
             nextPage = 1
             hasMorePages = page.hasMorePages
             errorMessage = nil
+
+            if let userID = currentUserID {
+                MapDrawerSnapshot(pins: feedActivities.map(MapDrawerSnapshot.CachedPin.init)).save(userID: userID)
+            }
+            preheatImages()
         } onError: { message in
             self.errorMessage = message
         }

@@ -2,6 +2,7 @@ import Foundation
 import Realtime
 import Combine
 import Supabase
+import Nuke
 
 @MainActor
 final class HomeViewModel: ObservableObject {
@@ -87,6 +88,22 @@ final class HomeViewModel: ObservableObject {
     /// (an explicit gesture) bypasses this gate and always reloads.
     private var lastFetchTime: Date?
     private static let appearRefreshCooldown: TimeInterval = 5 * 60
+
+    /// Warms Nuke's memory + disk cache for feed/avatar images as soon as
+    /// their URLs are known (cache hydration or a fresh network load) so the
+    /// images are already local by the time the feed scrolls into view —
+    /// see `preheatImages(for:)`.
+    private let imagePrefetcher = ImagePrefetcher()
+
+    init() {
+        // Off the main thread and non-blocking — see `hydrateFromCache()`.
+        // `start()` (via `HomeView`'s `.task`) races this independently;
+        // the emptiness guard inside `hydrateFromCache()` makes the order
+        // safe either way.
+        Task { [weak self] in
+            await self?.hydrateFromCache()
+        }
+    }
 
     deinit {
         if let channel = activitiesChannel {
@@ -194,9 +211,58 @@ final class HomeViewModel: ObservableObject {
                 activeGameLeaderboard = []
             }
             errorMessage = nil
+
+            if let userID = try? await supabase.auth.session.user.id {
+                HomeFeedSnapshot(
+                    activities: friendActivities.map(HomeFeedSnapshot.CachedActivityItem.init),
+                    profile: profile,
+                    dailyDriverCar: dailyDriverCar,
+                    activeGame: activeGame,
+                    activeGameLeaderboard: activeGameLeaderboard.map(HomeFeedSnapshot.CachedLeaderboardEntry.init)
+                ).save(userID: userID)
+            }
+            preheatImages(for: friendActivities)
         } onError: { message in
             self.errorMessage = message
         }
+    }
+
+    /// Reads the last-saved `HomeFeedSnapshot` (if any) synchronously at
+    /// init, so `HomeView`/`RootView` can paint last-known feed content on
+    /// frame 1 instead of holding the startup splash for a full network
+    /// round-trip — see `isLoadingData`. `performLoadHomeFeed()` still runs
+    /// immediately after via `HomeView`'s `.task`/`start()` and overwrites
+    /// this with fresh data once it resolves (stale-while-revalidate).
+    private func hydrateFromCache() async {
+        guard let userID = try? await supabase.auth.session.user.id,
+              let snapshot = await HomeFeedSnapshot.load(userID: userID)
+        else { return }
+        // `start()`'s network load may have already resolved (or be about
+        // to, faster than this disk read) — never stomp real data with a
+        // stale cache read that lands late.
+        guard friendActivities.isEmpty else { return }
+        friendActivities = snapshot.activities.map { $0.toActivityItem() }
+        profile = snapshot.profile
+        dailyDriverCar = snapshot.dailyDriverCar
+        activeGame = snapshot.activeGame
+        activeGameLeaderboard = snapshot.activeGameLeaderboard.map { $0.toLeaderboardEntry() }
+        isLoadingData = false
+        preheatImages(for: friendActivities)
+    }
+
+    /// Warms `ImagePipeline.shared`'s memory + disk cache for every spot
+    /// photo and actor avatar in `items` — called after both a cache
+    /// hydration and a fresh network load, so images are already local by
+    /// the time the feed scrolls into view. No-op for URLs already cached
+    /// (Nuke's `DataCache` de-dupes by URL — see `ImagePipelineConfig`).
+    private func preheatImages(for items: [ActivityItem]) {
+        let urls: [URL] = items.flatMap { item -> [String?] in
+            switch item {
+            case .spot(let activity): return [activity.spot.imageURL, activity.avatarURL]
+            case .gameWin(let activity): return [activity.winner.avatarURL] + activity.otherPlayers.map(\.avatarURL)
+            }
+        }.compactMap { $0 }.compactMap(URL.init)
+        imagePrefetcher.startPrefetching(with: urls)
     }
 
     func refresh() async {

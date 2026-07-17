@@ -1,5 +1,6 @@
 import SwiftUI
 import Auth
+import Supabase
 
 /// Settings screen, reached from Garage's gear icon. Account-level
 /// controls (privacy, notifications, log out) live here rather than
@@ -267,16 +268,36 @@ struct SettingsView: View {
         }
     }
 
+    /// Was 5 sequential `await`s (profile, stats privacy, activity
+    /// location, location sharing, notification prefs) — each its own
+    /// network round-trip, run one after another, stacking their latencies
+    /// on top of each other on every open. That's what made this screen
+    /// "awfully slow": nothing here was blocking the main thread, there was
+    /// just no reason to wait for `fetchProfile()` before starting the
+    /// other four, since only `fetchStatsPrivacy` actually needs anything
+    /// from the profile (its `id`, which is just the signed-in user's id —
+    /// already resolvable up front without waiting on the profile fetch).
+    /// Fanning all five out with `async let` collapses this to roughly one
+    /// round-trip's worth of latency, same pattern as `HomeViewModel
+    /// .performLoadHomeFeed`.
     private func load() async {
         isLoading = true
         defer { isLoading = false }
         await runCatchingCancellation {
-            let fetchedProfile = try await userService.fetchProfile()
+            let userID = try await supabase.auth.session.user.id
+            async let profileTask = userService.fetchProfile()
+            async let statsPrivateTask = userService.fetchStatsPrivacy(id: userID)
+            async let activityLocationTask = userService.fetchActivityLocationEnabled()
+            async let locationSharingTask = userService.fetchLocationSharing()
+            async let notificationPreferencesTask = userService.fetchNotificationPreferences()
+
+            let (fetchedProfile, statsPrivateValue, activityLocationValue, locationSharingValue, notificationPreferences) = try await (
+                profileTask, statsPrivateTask, activityLocationTask, locationSharingTask, notificationPreferencesTask
+            )
             profile = fetchedProfile
-            statsPrivate = try await userService.fetchStatsPrivacy(id: fetchedProfile.id)
-            activityLocationEnabled = try await userService.fetchActivityLocationEnabled()
-            locationSharingEnabled = try await userService.fetchLocationSharing()
-            let notificationPreferences = try await userService.fetchNotificationPreferences()
+            statsPrivate = statsPrivateValue
+            activityLocationEnabled = activityLocationValue
+            locationSharingEnabled = locationSharingValue
             gameNotificationsEnabled = notificationPreferences.gameNotificationsEnabled
             friendNotificationsEnabled = notificationPreferences.friendNotificationsEnabled
             spotEngagementNotificationsEnabled = notificationPreferences.spotEngagementNotificationsEnabled

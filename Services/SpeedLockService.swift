@@ -1,5 +1,6 @@
 import Foundation
 import CoreLocation
+import Combine
 
 /// Pure state for the speed lock — no CoreLocation, no `Task`, no wall-clock
 /// waiting. Kept separate from `SpeedLockService` so the threshold/countdown/

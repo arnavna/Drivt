@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import Auth
 import Supabase
+import Nuke
 
 @MainActor
 final class GarageViewModel: ObservableObject {
@@ -100,9 +101,91 @@ final class GarageViewModel: ObservableObject {
     private var lastFetchTime: Date?
     private static let appearRefreshCooldown: TimeInterval = 5 * 60
 
+    /// Same purpose as `lastFetchTime`, but for the Spotted tab's own lazy
+    /// load — see `loadSpottedCarsIfNeeded()`. `nil` until the Spotted tab
+    /// has been opened at least once.
+    private var spotsLastFetchTime: Date?
+    /// Set the first time `loadSpottedCarsIfNeeded()` runs, so the cache
+    /// read only happens once per view-model lifetime instead of on every
+    /// tab re-visit (a real network reload past the cooldown should never
+    /// re-paint over already-fresher in-memory state with a stale cache read).
+    private var hasHydratedSpotsFromCache = false
+
+    /// Warms Nuke's cache for car thumbnails as soon as their URLs are
+    /// known — same purpose as `HomeViewModel.imagePrefetcher`. Spot photos
+    /// are preheated separately by `preheatSpotImages()`, since they now
+    /// load on their own lazy schedule (see `loadSpottedCars()`).
+    private let imagePrefetcher = ImagePrefetcher()
+
     init(targetUserID: UUID? = nil) {
         self.targetUserID = targetUserID
         self.isCurrentUser = targetUserID == nil
+        // Only the signed-in user's own garage is cached — see
+        // `GarageFeedSnapshot`'s doc for why the profile-preview path
+        // (targetUserID != nil) always fetches fresh instead. Off the main
+        // thread and non-blocking — see `hydrateFromCache()`.
+        if targetUserID == nil {
+            Task { [weak self] in
+                await self?.hydrateFromCache()
+            }
+        }
+    }
+
+    /// Reads the last-saved `GarageFeedSnapshot` (if any) — same stale-
+    /// while-revalidate pattern as `HomeViewModel.hydrateFromCache()`.
+    /// `loadIfStale()`/`load()` still run via `GarageView`'s `.task`
+    /// immediately after (and may race ahead of this disk read) and
+    /// overwrite this once the network call resolves.
+    private func hydrateFromCache() async {
+        guard let userID = try? await supabase.auth.session.user.id,
+              let snapshot = await GarageFeedSnapshot.load(userID: userID)
+        else { return }
+        // Never stomp a network load that already landed — see
+        // `HomeViewModel.hydrateFromCache()`'s same guard.
+        guard ownedCars.isEmpty, dreamCars.isEmpty else { return }
+        profile = snapshot.profile
+        ownedCars = snapshot.ownedCars
+        dreamCars = snapshot.dreamCars
+        spotsCount = snapshot.spotsCount
+        friendsCount = snapshot.friendsCount
+        preheatCarImages()
+    }
+
+    /// Warms the image pipeline for every owned/dream car currently loaded
+    /// — called after both a cache hydration and a fresh `loadOwnGarage()`.
+    private func preheatCarImages() {
+        let urls = (ownedCars.map(\.imageURL) + dreamCars.map(\.imageURL))
+            .compactMap { $0 }
+            .compactMap(URL.init)
+        imagePrefetcher.startPrefetching(with: urls)
+    }
+
+    /// Warms the image pipeline for every spot photo currently loaded in the
+    /// Spotted grid — called after both a Spotted-tab cache hydration and a
+    /// fresh `loadSpottedCars()`. Kept separate from `preheatCarImages()`
+    /// since spot photos now load on their own lazy schedule.
+    private func preheatSpotImages() {
+        let urls = spots.compactMap(\.imageURL).compactMap(URL.init)
+        imagePrefetcher.startPrefetching(with: urls)
+    }
+
+    /// Reads the last-saved `GarageSpotsSnapshot` (if any) — same stale-
+    /// while-revalidate pattern as `hydrateFromCache()`, scoped to the
+    /// Spotted tab's own lazy load. `loadSpottedCarsIfNeeded()` calls this
+    /// once, then `loadSpottedCars()` (network) immediately after, which may
+    /// resolve first; the emptiness guard makes that safe either way.
+    private func hydrateSpotsFromCache() async {
+        guard let userID = try? await supabase.auth.session.user.id,
+              let snapshot = await GarageSpotsSnapshot.load(userID: userID)
+        else { return }
+        guard spots.isEmpty else { return }
+        spots = snapshot.spots
+        likeSummaries = snapshot.likeSummaries
+        activityIDsBySpot = snapshot.activityIDsBySpot
+        commentCounts = snapshot.commentCounts
+        nextSpotsPage = 1
+        hasMorePages = snapshot.spots.count == GarageService.spotsPageSize
+        preheatSpotImages()
     }
 
     /// The catalog silhouette to render for this car, matched by
@@ -165,41 +248,112 @@ final class GarageViewModel: ObservableObject {
         let userID = try await supabase.auth.session.user.id
         async let profileTask = userService.fetchProfile()
         async let carsTask = garageService.fetchCars()
-        async let spotsTask = garageService.fetchSpots(page: 0)
+        // Just the total count (a `head`-only query) for the "Spotted" stat
+        // — the actual Spotted grid (`spots`) is loaded lazily, only once
+        // the user opens that tab. See `loadSpottedCarsIfNeeded()`.
         async let spotsCountTask = garageService.fetchSpotsCount(spotterID: userID)
         async let friendsTask = garageService.fetchFriendsCount()
         // Best-effort: a hiccup here should never block loading the
         // garage itself, just leave cards on the neutral placeholder icon.
         async let silhouettesTask = (try? await carDefinitionService.fetchSilhouetteLookup()) ?? []
 
-        let (profile, cars, spots, spotsCount, friendsCount, silhouettes) = try await (
-            profileTask, carsTask, spotsTask, spotsCountTask, friendsTask, silhouettesTask
+        let (profile, cars, spotsCount, friendsCount, silhouettes) = try await (
+            profileTask, carsTask, spotsCountTask, friendsTask, silhouettesTask
         )
         try Task.checkCancellation()
         self.profile = profile
         self.ownedCars = cars.filter { $0.carType == .owned }
         self.dreamCars = cars.filter { $0.carType == .dream }
-        self.spots = spots
         self.spotsCount = spotsCount
         self.friendsCount = friendsCount
         self.isPrivate = false
         self.isFriends = false
         self.hasPendingFriendRequest = false
-        nextSpotsPage = 1
-        hasMorePages = spots.count == GarageService.spotsPageSize
         applySilhouettes(silhouettes)
         loadErrorMessage = nil
 
         if let mods = try? await garageService.fetchModifications(carIDs: cars.map(\.id)) {
             modifications = Dictionary(grouping: mods, by: \.carID)
         }
-        // Best-effort, same reasoning as modifications above — a hiccup
-        // here should just leave like badges at "0, not liked" rather
-        // than blocking the rest of the garage from loading.
-        if let summaries = try? await spotLikeService.fetchLikeSummaries(spotIDs: spots.map(\.id)) {
-            likeSummaries = summaries
+
+        GarageFeedSnapshot(
+            profile: profile,
+            ownedCars: ownedCars,
+            dreamCars: dreamCars,
+            spotsCount: spotsCount,
+            friendsCount: friendsCount
+        ).save(userID: userID)
+        preheatCarImages()
+    }
+
+    /// Appear/tab-switch entry point (called by `SpottedCarsSection` via
+    /// `GarageView`'s Spotted tab `.onAppear`) — the Spotted grid is no
+    /// longer fetched as part of `loadOwnGarage()`'s launch-time load, so
+    /// this is what actually populates it the first time the tab is opened.
+    /// Only meaningful for the signed-in user's own garage: the other-user
+    /// profile-preview path (`loadOtherGarage`) already fetches its spots
+    /// eagerly as a one-off, uncached view, so there's nothing lazy to do
+    /// there. Same cooldown-skip pattern as `loadIfStale()`, just scoped to
+    /// this tab's own fetch instead of the whole-screen load.
+    func loadSpottedCarsIfNeeded() async {
+        guard isCurrentUser else { return }
+        if !hasHydratedSpotsFromCache {
+            hasHydratedSpotsFromCache = true
+            await hydrateSpotsFromCache()
         }
-        await loadCommentData(for: spots)
+        let withinCooldown = spotsLastFetchTime.map { Date().timeIntervalSince($0) < Self.appearRefreshCooldown } ?? false
+        guard !withinCooldown else { return }
+        await loadSpottedCars()
+    }
+
+    /// Fetches the first page of the signed-in user's own spots plus their
+    /// like/comment state, and caches the result — the actual network half
+    /// of `loadSpottedCarsIfNeeded()`.
+    private func loadSpottedCars() async {
+        guard let userID = try? await supabase.auth.session.user.id else { return }
+        // Stamped up front, same reasoning as `lastFetchTime` in `performLoad`.
+        spotsLastFetchTime = Date()
+        do {
+            let fetchedSpots = try await garageService.fetchSpots(page: 0)
+            try Task.checkCancellation()
+            spots = fetchedSpots
+            nextSpotsPage = 1
+            hasMorePages = fetchedSpots.count == GarageService.spotsPageSize
+
+            // Best-effort, same reasoning as modifications in
+            // `loadOwnGarage()` — a hiccup here should just leave like
+            // badges at "0, not liked" rather than blocking the grid itself.
+            if let summaries = try? await spotLikeService.fetchLikeSummaries(spotIDs: fetchedSpots.map(\.id)) {
+                likeSummaries = summaries
+            }
+            await loadCommentData(for: fetchedSpots)
+
+            GarageSpotsSnapshot(
+                spots: spots,
+                likeSummaries: likeSummaries,
+                activityIDsBySpot: activityIDsBySpot,
+                commentCounts: commentCounts
+            ).save(userID: userID)
+            preheatSpotImages()
+        } catch is CancellationError {
+            // Superseded by a newer load — expected, not a user-facing failure.
+        } catch {
+            loadErrorMessage = error.localizedDescription
+        }
+    }
+
+    /// Pull-to-refresh entry point for the Spotted tab (`SpottedCarsSection`'s
+    /// `.refreshable`) — always reloads, ignoring `loadSpottedCarsIfNeeded()`'s
+    /// cooldown, same as `load()` does for the Cars/Dream tabs. Falls back to
+    /// the full `load()` for the other-user profile-preview path, which has
+    /// no separate lazy spots fetch of its own — `loadOtherGarage()` always
+    /// loads everything together.
+    func refreshSpottedCars() async {
+        if isCurrentUser {
+            await loadSpottedCars()
+        } else {
+            await load()
+        }
     }
 
     /// Loads `userID`'s garage for the unified profile-preview screen. Cars/

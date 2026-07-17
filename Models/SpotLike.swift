@@ -20,7 +20,7 @@ struct SpotLike: Codable, Identifiable, Sendable, Equatable {
 /// Aggregated like state for one spot — the shape the Garage UI actually
 /// needs (total count + whether the signed-in user is one of the likers),
 /// rather than the raw row list.
-struct SpotLikeSummary: Sendable, Equatable {
+struct SpotLikeSummary: Sendable, Equatable, Codable {
     var count: Int
     var likedByMe: Bool
 }

@@ -408,9 +408,23 @@ final class AuthService: ObservableObject {
     // MARK: - Sign out
 
     func signOut() async throws {
+        let signedOutUserID = session?.user.id
         try await supabase.auth.signOut()
         GIDSignIn.sharedInstance.signOut()
         isRecoveringPassword = false
+        // Disk-cached text data (Home feed, etc.) is keyed by user id — wipe
+        // it so a different account signing in on this device never reads
+        // back another user's cached content. Best-effort: a miss here just
+        // means a stale file lingers in Caches/, which the OS can evict.
+        if let signedOutUserID {
+            HomeFeedSnapshot.clear(userID: signedOutUserID)
+            GarageFeedSnapshot.clear(userID: signedOutUserID)
+            GarageSpotsSnapshot.clear(userID: signedOutUserID)
+            GroupsFeedSnapshot.clear(userID: signedOutUserID)
+            MapPinsSnapshot.clear(userID: signedOutUserID)
+            MapDrawerSnapshot.clear(userID: signedOutUserID)
+            FeaturedGameSnapshot.clear(userID: signedOutUserID)
+        }
     }
 
     // MARK: - Helpers
