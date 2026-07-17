@@ -408,7 +408,7 @@
 				GCC_DYNAMIC_NO_PIC = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = StealthStartup/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "$(APP_DISPLAY_NAME)";
+				INFOPLIST_KEY_CFBundleDisplayName = "Drivt Dev";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Apex needs your camera to spot cars.";
 				INFOPLIST_KEY_NSContactsUsageDescription = "Find friends from your contacts";
@@ -453,7 +453,7 @@
 				GCC_DYNAMIC_NO_PIC = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = StealthStartup/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "$(APP_DISPLAY_NAME)";
+				INFOPLIST_KEY_CFBundleDisplayName = "Drivt Dev";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Apex needs your camera to spot cars.";
 				INFOPLIST_KEY_NSContactsUsageDescription = "Find friends from your contacts";

@@ -101,8 +101,8 @@ struct GamesView: View {
         }
         .task {
             currentUserID = try? await supabase.auth.session.user.id
-            async let gamesTask: () = gamesViewModel.load()
-            async let groupsTask: () = groupsViewModel.load()
+            async let gamesTask: () = gamesViewModel.loadIfStale()
+            async let groupsTask: () = groupsViewModel.loadIfStale()
             _ = await (gamesTask, groupsTask)
         }
         .onChange(of: router.pendingGameID) { _, gameID in

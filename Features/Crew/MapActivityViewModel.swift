@@ -36,6 +36,43 @@ struct MapActivityPin: Identifiable {
     var imageURL: String? { spotActivity.spot.imageURL }
 }
 
+// MARK: - Map pin marker (lightweight, drives the map layer)
+
+/// What actually gets rendered on the map — built from `ActivityService.
+/// fetchMapPins`'s minimal `MapPinEntry` rows, not the full `MapActivityPin`
+/// model. Deliberately carries no spot/media data: just enough to place and
+/// badge a pin (`avatarURL`/`displayName` are the two pieces of "user" data
+/// kept, by product decision — car-spotting is social, and a face or
+/// initials on the map matters more than the egress of two extra string
+/// columns). Full card content for a given pin is fetched on demand only
+/// once the user taps it — see `MapActivityViewModel.loadClusterDetails(ids:)`.
+struct MapPinMarker: Identifiable {
+    let id: UUID
+    let actorID: UUID
+    let coordinate: CLLocationCoordinate2D
+    let activityType: ActivityType
+    let avatarURL: String?
+    /// Used only for the initials fallback when `avatarURL` is nil or fails
+    /// to load — see `initials`/`ActivityMapPin.initialsView`.
+    let displayName: String?
+    let isCurrentUser: Bool
+
+    /// Up to two letters from `displayName` — "Suian Poudel" → "SP",
+    /// "Arnav" → "A". Always returns something renderable ("?" if there's no
+    /// usable name at all), so `ActivityMapPin` never needs a separate
+    /// generic-icon fallback path.
+    var initials: String {
+        guard let name = displayName, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return "?"
+        }
+        let components = name.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
+        let first = components.first?.first.map(String.init) ?? ""
+        let last = components.count > 1 ? components.last?.first.map(String.init) ?? "" : ""
+        let result = (first + last).uppercased()
+        return result.isEmpty ? "?" : result
+    }
+}
+
 // MARK: - Map item (data-driven clustering)
 
 /// Replaces MapKit's native `clusteringIdentifier`-based clustering, which
@@ -45,19 +82,19 @@ struct MapActivityPin: Identifiable {
 /// reflects the current viewport instead of depending on MapKit's internal
 /// cluster-tree state.
 enum MapItem: Identifiable {
-    case single(MapActivityPin)
-    case cluster(id: String, count: Int, coordinate: CLLocationCoordinate2D, pins: [MapActivityPin])
+    case single(MapPinMarker)
+    case cluster(id: String, count: Int, coordinate: CLLocationCoordinate2D, markers: [MapPinMarker])
 
     var id: String {
         switch self {
-        case .single(let pin): return pin.id.uuidString
+        case .single(let marker): return marker.id.uuidString
         case .cluster(let id, _, _, _): return id
         }
     }
 
     var coordinate: CLLocationCoordinate2D {
         switch self {
-        case .single(let pin): return pin.coordinate
+        case .single(let marker): return marker.coordinate
         case .cluster(_, _, let coordinate, _): return coordinate
         }
     }
@@ -67,15 +104,30 @@ enum MapItem: Identifiable {
 
 @MainActor
 final class MapActivityViewModel: ObservableObject {
-    @Published var pins: [MapActivityPin] = []
+    /// Full-metadata activities backing the drawer's default (unfiltered)
+    /// list — paged `ActivityService.mapActivityPageSize` (5) at a time via
+    /// `loadMoreMapActivities()`. Deliberately decoupled from the map's own
+    /// pins (`mapMarkers`): the drawer feed no longer drives what's plotted
+    /// on the map, so paging it further never needs to touch clustering.
+    @Published var feedActivities: [MapActivityPin] = []
+    /// Every pin the map itself renders, for the full 7-day window, fetched
+    /// via the lightweight `ActivityService.fetchMapPins` — see
+    /// `MapPinMarker`'s doc for why this can safely be un-paginated.
+    @Published var mapMarkers: [MapPinMarker] = []
+    /// Full card metadata fetched on demand for pins the user has actually
+    /// opened (a cluster tap, or a single pin's card) — keyed by activity id
+    /// so repeat taps on an already-opened cluster/pin don't refetch. See
+    /// `loadClusterDetails(ids:)`.
+    @Published var clusterDetailPins: [UUID: MapActivityPin] = [:]
+    @Published var isLoadingClusterDetails = false
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published var locationSharingEnabled = false
     @Published var locationPermissionDenied = false
     /// The region the map should frame on first appearance — the user's
     /// (vague) current location if available, else a bounding box around
-    /// `pins`, else `fallbackRegion`. Computed once per `load()`; nil until
-    /// then so the map bridge knows not to move the camera yet.
+    /// `mapMarkers`, else `fallbackRegion`. Computed once per `load()`; nil
+    /// until then so the map bridge knows not to move the camera yet.
     @Published var initialRegion: MKCoordinateRegion?
     /// Grouped/single items for whatever the map's camera currently frames —
     /// see `updateVisibleItems(region:)`.
@@ -96,21 +148,15 @@ final class MapActivityViewModel: ObservableObject {
     /// re-run the friendship queries on every "load more".
     private var mapActivityActorIDs: [UUID] = []
 
-    /// The region `updateVisibleItems(region:)` was last called with —
-    /// re-applied after `loadMoreMapActivities()` appends new pins so the
-    /// currently-framed viewport's clustering reflects the newly loaded rows
-    /// without waiting for the next camera settle.
-    private var lastVisibleRegion: MKCoordinateRegion?
-
     /// Egress + layout guard for the appear/tab-switch path — same rationale
     /// as `HomeViewModel.lastFetchTime`. `load()` re-fires every time the Map
     /// tab is re-selected (`.task` re-runs), but this `@StateObject` instance
     /// (and thus this timestamp) survives across switches. A quick tab
     /// round-trip within `appearRefreshCooldown` skips the reload entirely,
-    /// leaving `pins`, `visibleItems`, the loaded pages, and the map camera
-    /// untouched. First appearance (`lastFetchTime == nil`) always loads.
-    /// There's no pull-to-refresh gesture on the map, so `load()` is the only
-    /// path this gates.
+    /// leaving `mapMarkers`, `feedActivities`, `visibleItems`, the loaded
+    /// pages, and the map camera untouched. First appearance
+    /// (`lastFetchTime == nil`) always loads. There's no pull-to-refresh
+    /// gesture on the map, so `load()` is the only path this gates.
     private var lastFetchTime: Date?
     private static let appearRefreshCooldown: TimeInterval = 5 * 60
 
@@ -121,9 +167,8 @@ final class MapActivityViewModel: ObservableObject {
     private let commentService = CommentService()
     private var currentUserID: UUID?
     /// The signed-in user's own display name, fetched once in `load()` so
-    /// `loadPins()` can label the user's own pins with their real initials
-    /// instead of the generic "You" placeholder (which reads as a literal
-    /// "Y" in `ActivityMapPin`'s initials fallback).
+    /// `loadFeedActivities()` can label the user's own pins with their real
+    /// initials instead of the generic "You" placeholder.
     private var currentUserDisplayName: String?
 
     /// Generic last-resort center (Olney, MD) used only when there are no
@@ -148,7 +193,17 @@ final class MapActivityViewModel: ObservableObject {
         if let enabled = try? await userService.fetchLocationSharing() {
             locationSharingEnabled = enabled
         }
-        await loadPins()
+
+        // Resolved once, shared by both the lightweight map-pin fetch and the
+        // full-metadata feed fetch — each used to re-run this friendship
+        // query independently.
+        let actorIDs = (try? await activityService.fetchMapActivityActorIDs()) ?? []
+        mapActivityActorIDs = actorIDs
+
+        async let markersLoad: Void = loadMapPins(actorIDs: actorIDs)
+        async let feedLoad: Void = loadFeedActivities(actorIDs: actorIDs)
+        _ = await (markersLoad, feedLoad)
+
         if initialRegion == nil {
             initialRegion = await computeInitialRegion()
         }
@@ -157,34 +212,33 @@ final class MapActivityViewModel: ObservableObject {
         }
     }
 
-    /// Data-driven clustering: buckets `pins` currently within `region` into
-    /// a coordinate grid sized proportionally to the visible span (so
+    /// Data-driven clustering: buckets `mapMarkers` currently within `region`
+    /// into a coordinate grid sized proportionally to the visible span (so
     /// grouping naturally gets coarser as the user zooms out), then collapses
     /// each bucket into a `.single` or `.cluster` item. Call this whenever
     /// the map's camera settles — see `CrewMapView`'s `.onMapCameraChange`.
     func updateVisibleItems(region: MKCoordinateRegion) {
-        lastVisibleRegion = region
         // Padded past the strict viewport so pins just outside it don't pop
         // in/out abruptly while panning.
         let latPad = region.span.latitudeDelta * 0.6
         let lngPad = region.span.longitudeDelta * 0.6
-        let visible = pins.filter { pin in
-            abs(pin.coordinate.latitude - region.center.latitude) <= latPad &&
-            abs(pin.coordinate.longitude - region.center.longitude) <= lngPad
+        let visible = mapMarkers.filter { marker in
+            abs(marker.coordinate.latitude - region.center.latitude) <= latPad &&
+            abs(marker.coordinate.longitude - region.center.longitude) <= lngPad
         }
 
         let cellSize = max(region.span.latitudeDelta / 12, 0.001)
-        var buckets: [String: [MapActivityPin]] = [:]
-        for pin in visible {
-            let latBucket = (pin.coordinate.latitude / cellSize).rounded(.down)
-            let lngBucket = (pin.coordinate.longitude / cellSize).rounded(.down)
-            buckets["\(latBucket)_\(lngBucket)", default: []].append(pin)
+        var buckets: [String: [MapPinMarker]] = [:]
+        for marker in visible {
+            let latBucket = (marker.coordinate.latitude / cellSize).rounded(.down)
+            let lngBucket = (marker.coordinate.longitude / cellSize).rounded(.down)
+            buckets["\(latBucket)_\(lngBucket)", default: []].append(marker)
         }
 
-        visibleItems = buckets.map { _, groupPins in
-            guard groupPins.count > 1 else { return .single(groupPins[0]) }
-            let avgLat = groupPins.map(\.coordinate.latitude).reduce(0, +) / Double(groupPins.count)
-            let avgLng = groupPins.map(\.coordinate.longitude).reduce(0, +) / Double(groupPins.count)
+        visibleItems = buckets.map { _, groupMarkers in
+            guard groupMarkers.count > 1 else { return .single(groupMarkers[0]) }
+            let avgLat = groupMarkers.map(\.coordinate.latitude).reduce(0, +) / Double(groupMarkers.count)
+            let avgLng = groupMarkers.map(\.coordinate.longitude).reduce(0, +) / Double(groupMarkers.count)
             // Derived from the cluster's *membership*, not the grid-bucket
             // key — the bucket key depends on `cellSize`, which is a
             // function of `region.span`, so it shifts on nearly every camera
@@ -196,12 +250,12 @@ final class MapActivityViewModel: ObservableObject {
             // sorted member IDs keeps the identity stable across settles as
             // long as the same pins are grouped, and only changes when the
             // grouping itself actually changes.
-            let memberKey = groupPins.map(\.id.uuidString).sorted().joined(separator: "-")
+            let memberKey = groupMarkers.map(\.id.uuidString).sorted().joined(separator: "-")
             return .cluster(
                 id: "cluster-\(memberKey)",
-                count: groupPins.count,
+                count: groupMarkers.count,
                 coordinate: CLLocationCoordinate2D(latitude: avgLat, longitude: avgLng),
-                pins: groupPins
+                markers: groupMarkers
             )
         }
     }
@@ -209,11 +263,11 @@ final class MapActivityViewModel: ObservableObject {
     /// A bounding region around every pin, padded so none sit flush against
     /// the map edge, with a minimum span so a single (or tightly clustered)
     /// pin doesn't zoom in absurdly close.
-    private static func boundingRegion(for pins: [MapActivityPin]) -> MKCoordinateRegion? {
-        guard !pins.isEmpty else { return nil }
+    private static func boundingRegion(for markers: [MapPinMarker]) -> MKCoordinateRegion? {
+        guard !markers.isEmpty else { return nil }
 
-        let lats = pins.map(\.coordinate.latitude)
-        let lngs = pins.map(\.coordinate.longitude)
+        let lats = markers.map(\.coordinate.latitude)
+        let lngs = markers.map(\.coordinate.longitude)
         guard let minLat = lats.min(), let maxLat = lats.max(),
               let minLng = lngs.min(), let maxLng = lngs.max() else { return nil }
 
@@ -238,7 +292,7 @@ final class MapActivityViewModel: ObservableObject {
             )
         }
 
-        if let bounding = Self.boundingRegion(for: pins) {
+        if let bounding = Self.boundingRegion(for: mapMarkers) {
             return bounding
         }
 
@@ -266,7 +320,8 @@ final class MapActivityViewModel: ObservableObject {
 
     /// Maps raw `MapActivityEntry` rows (already privacy/coordinate-filtered
     /// by `ActivityService.fetchMapActivities`) into the pin-building tuple
-    /// `loadPins()`/`loadMoreMapActivities()` both turn into `MapActivityPin`s.
+    /// `loadFeedActivities()`/`loadMoreMapActivities()`/`loadClusterDetails(ids:)`
+    /// all turn into `MapActivityPin`s.
     private func buildPinComponents(from entries: [MapActivityEntry]) -> [(id: UUID, coordinate: CLLocationCoordinate2D, isOwn: Bool, spotActivity: SpotActivity)] {
         let meID = currentUserID
         return entries.compactMap { entry in
@@ -305,19 +360,41 @@ final class MapActivityViewModel: ObservableObject {
         }
     }
 
-    private func loadPins() async {
+    /// Fills `mapMarkers` with the full 7-day window in one un-paginated,
+    /// lightweight call — this is what the map layer actually renders/
+    /// clusters. Independent of `feedActivities`'s paging.
+    private func loadMapPins(actorIDs: [UUID]) async {
+        await runCatchingCancellation {
+            let entries = try await activityService.fetchMapPins(actorIDs: actorIDs)
+            let meID = currentUserID
+            mapMarkers = entries.compactMap { entry -> MapPinMarker? in
+                guard let lat = entry.spot?.latitude, let lng = entry.spot?.longitude else { return nil }
+                return MapPinMarker(
+                    id: entry.id,
+                    actorID: entry.actorID,
+                    coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lng),
+                    activityType: entry.type,
+                    avatarURL: entry.actor?.avatarURL,
+                    displayName: entry.actor?.name,
+                    isCurrentUser: meID != nil && entry.actorID == meID
+                )
+            }
+        } onError: { message in
+            self.errorMessage = message
+        }
+    }
+
+    /// Fills `feedActivities` with page 0 of the full-metadata drawer feed —
+    /// unrelated to what the map itself plots (see `loadMapPins`).
+    private func loadFeedActivities(actorIDs: [UUID]) async {
         isLoading = true
         defer { isLoading = false }
         await runCatchingCancellation {
-            let actorIDs = try await activityService.fetchMapActivityActorIDs()
-            try Task.checkCancellation()
-            mapActivityActorIDs = actorIDs
-
             let page = try await activityService.fetchMapActivities(actorIDs: actorIDs, page: 0)
             let built = buildPinComponents(from: page.entries)
 
             // Best-effort — same reasoning as `HomeViewModel.performLoadHomeFeed`:
-            // a like/comment-count hiccup shouldn't fail the whole map load,
+            // a like/comment-count hiccup shouldn't fail the whole feed load,
             // pins just start at an untouched 0/unliked state until the next
             // load (still fully tappable — see `toggleLike`).
             let spotIDs = built.map { $0.spotActivity.spotID }
@@ -326,7 +403,7 @@ final class MapActivityViewModel: ObservableObject {
             async let countsTask: [UUID: Int] = (try? await commentService.fetchCommentCounts(activityIDs: activityIDs)) ?? [:]
             let (likeSummaries, commentCounts) = await (likesTask, countsTask)
 
-            pins = built.map { item in
+            feedActivities = built.map { item in
                 MapActivityPin(
                     id: item.id,
                     coordinate: item.coordinate,
@@ -346,11 +423,10 @@ final class MapActivityViewModel: ObservableObject {
 
     /// Fetches the next page (`ActivityService.mapActivityPageSize` raw rows)
     /// and appends the resulting pins — called from the drawer's trailing
-    /// loader row while browsing the full feed. The drawer only wires this up
-    /// when no cluster filter (or post-detail) is active — a cluster's pins
-    /// are a fixed snapshot of whatever was already loaded when it was
-    /// tapped (see `CrewMapView.focusMap(onCluster:)`), so there's no
-    /// separate per-cluster fetch to conflict with base-feed paging.
+    /// loader row while browsing the full feed. Purely additive to
+    /// `feedActivities`; the map's own pins/clustering (`mapMarkers`,
+    /// `visibleItems`) are unaffected, since feed paging no longer drives
+    /// what's plotted on the map.
     func loadMoreMapActivities() async {
         guard hasMorePages, !isLoadingMore, !isLoading, nextPage > 0 else { return }
         isLoadingMore = true
@@ -377,23 +453,64 @@ final class MapActivityViewModel: ObservableObject {
                     commentCount: newCounts[item.spotActivity.id] ?? 0
                 )
             }
-            pins.append(contentsOf: newPins)
-            if let lastVisibleRegion {
-                updateVisibleItems(region: lastVisibleRegion)
+            feedActivities.append(contentsOf: newPins)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Cluster / pin on-demand detail
+
+    /// Fetches full card metadata (name, avatar, spot photo, note, rarity,
+    /// likes, comments) for a set of activity ids the user just tapped into —
+    /// a cluster badge's members. Results are cached in `clusterDetailPins`
+    /// keyed by id, so re-tapping an already-opened cluster (or a pin whose
+    /// detail was already fetched via another cluster) costs nothing.
+    func loadClusterDetails(ids: [UUID]) async {
+        let missing = ids.filter { clusterDetailPins[$0] == nil }
+        guard !missing.isEmpty else { return }
+        isLoadingClusterDetails = true
+        defer { isLoadingClusterDetails = false }
+        do {
+            let entries = try await activityService.fetchMapActivities(activityIDs: missing)
+            let built = buildPinComponents(from: entries)
+            guard !built.isEmpty else { return }
+
+            let spotIDs = built.map { $0.spotActivity.spotID }
+            let activityIDs = built.map { $0.spotActivity.id }
+            let likes = (try? await spotLikeService.fetchLikeSummaries(spotIDs: spotIDs)) ?? [:]
+            let counts = (try? await commentService.fetchCommentCounts(activityIDs: activityIDs)) ?? [:]
+
+            for item in built {
+                clusterDetailPins[item.id] = MapActivityPin(
+                    id: item.id,
+                    coordinate: item.coordinate,
+                    isCurrentUser: item.isOwn,
+                    spotActivity: item.spotActivity,
+                    likeSummary: likes[item.spotActivity.spotID] ?? SpotLikeSummary(count: 0, likedByMe: false),
+                    commentCount: counts[item.spotActivity.id] ?? 0
+                )
             }
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
+    /// Unified lookup for a full-metadata pin regardless of where it was
+    /// loaded from — the paged feed, or an on-demand cluster/pin detail
+    /// fetch. Used by `CrewMapView` to resolve `.postDetail`'s target pin.
+    func pin(for id: UUID) -> MapActivityPin? {
+        feedActivities.first(where: { $0.id == id }) ?? clusterDetailPins[id]
+    }
+
     // MARK: - Likes & comments (postDetail)
 
     /// Optimistic flip of one pin's like state, reverted if the write fails —
-    /// same pattern as `HomeViewModel.toggleLike`. Updates both `pins` and
-    /// `visibleItems` in place so the change is visible immediately whether
-    /// the pin is currently rendered standalone or inside a cluster.
+    /// same pattern as `HomeViewModel.toggleLike`. Updates wherever the pin
+    /// is currently held (`feedActivities` and/or `clusterDetailPins`) so the
+    /// change is visible immediately regardless of which loaded it.
     func toggleLike(spotID: UUID) async {
-        guard let pin = pins.first(where: { $0.spotActivity.spotID == spotID }) else { return }
+        guard let pin = pin(forSpotID: spotID) else { return }
         let previous = pin.likeSummary
         let wasLiked = previous.likedByMe
         let optimistic = SpotLikeSummary(count: previous.count + (wasLiked ? -1 : 1), likedByMe: !wasLiked)
@@ -409,6 +526,11 @@ final class MapActivityViewModel: ObservableObject {
         }
     }
 
+    private func pin(forSpotID spotID: UUID) -> MapActivityPin? {
+        feedActivities.first(where: { $0.spotActivity.spotID == spotID })
+            ?? clusterDetailPins.values.first(where: { $0.spotActivity.spotID == spotID })
+    }
+
     /// Called by `InlineCommentsSection` (via `ActivityCarSpotCard`)
     /// whenever the `.postDetail` pin's comment thread changes — same
     /// purpose as `HomeViewModel.setCommentCount`.
@@ -417,20 +539,12 @@ final class MapActivityViewModel: ObservableObject {
     }
 
     private func updatePin(id: UUID, _ transform: (inout MapActivityPin) -> Void) {
-        if let index = pins.firstIndex(where: { $0.id == id }) {
-            transform(&pins[index])
+        if let index = feedActivities.firstIndex(where: { $0.id == id }) {
+            transform(&feedActivities[index])
         }
-        visibleItems = visibleItems.map { item in
-            switch item {
-            case .single(var pin):
-                guard pin.id == id else { return item }
-                transform(&pin)
-                return .single(pin)
-            case .cluster(let clusterID, let count, let coordinate, var groupPins):
-                guard let index = groupPins.firstIndex(where: { $0.id == id }) else { return item }
-                transform(&groupPins[index])
-                return .cluster(id: clusterID, count: count, coordinate: coordinate, pins: groupPins)
-            }
+        if var cached = clusterDetailPins[id] {
+            transform(&cached)
+            clusterDetailPins[id] = cached
         }
     }
 }

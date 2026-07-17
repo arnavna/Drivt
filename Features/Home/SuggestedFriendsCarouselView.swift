@@ -32,6 +32,8 @@ struct SuggestedFriendsCarouselView: View {
     let onAdd: (SuggestedFriendSuggestion) -> Void
     let onInviteOthers: () -> Void
     var onTapAvatar: (UUID) -> Void = { _ in }
+    var onSearchTapped: () -> Void = {}
+    var onBuildGarage: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -39,13 +41,14 @@ struct SuggestedFriendsCarouselView: View {
                 .font(.system(.headline, weight: .semibold))
                 .foregroundColor(AppColor.textMain)
 
-            if suggestions.isEmpty {
-                NoSuggestionsBanner(onInviteOthers: onInviteOthers)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        InviteFriendsCard(onInviteOthers: onInviteOthers)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    InviteFriendsCard(onInviteOthers: onInviteOthers)
 
+                    if suggestions.isEmpty {
+                        AddByUsernameCard(onSearchTapped: onSearchTapped)
+                        BuildGarageCard(onBuildGarage: onBuildGarage)
+                    } else {
                         ForEach(suggestions) { suggestion in
                             SuggestedFriendCard(
                                 suggestion: suggestion,
@@ -55,8 +58,8 @@ struct SuggestedFriendsCarouselView: View {
                             )
                         }
                     }
-                    .padding(.vertical, 2)
                 }
+                .padding(.vertical, 2)
             }
         }
     }
@@ -166,6 +169,102 @@ private struct InviteFriendsCard: View {
     }
 }
 
+// MARK: - Fallback cards (empty state)
+
+/// Shown alongside `InviteFriendsCard` when there are no suggestions —
+/// jumps straight to username search via the parent's `searchDrawer`.
+private struct AddByUsernameCard: View {
+    let onSearchTapped: () -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ZStack {
+                Circle().fill(AppColor.raised).frame(width: 52, height: 52)
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundColor(AppColor.textMuted)
+            }
+            .frame(height: 60)
+
+            VStack(spacing: 2) {
+                Text("Add by\nusername")
+                    .font(.system(.subheadline, weight: .medium))
+                    .foregroundColor(AppColor.textMain)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(height: 40, alignment: .top)
+
+            Spacer(minLength: 0)
+
+            Button(action: onSearchTapped) {
+                Text("Search")
+                    .font(.system(.caption, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .background(AppColor.garageBlue)
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(.top, 14)
+        .padding(.bottom, 14)
+        .padding(.horizontal, 8)
+        .frame(width: 120, height: 174)
+        .background(AppColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
+    }
+}
+
+/// Shown alongside `InviteFriendsCard` when there are no suggestions —
+/// permanent shortcut into the Garage tab, never dismissed.
+private struct BuildGarageCard: View {
+    let onBuildGarage: () -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ZStack {
+                Circle().fill(AppColor.raised).frame(width: 52, height: 52)
+                Image(systemName: "car.side")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundColor(AppColor.textMuted)
+            }
+            .frame(height: 60)
+
+            VStack(spacing: 2) {
+                Text("Build your\nGarage")
+                    .font(.system(.subheadline, weight: .medium))
+                    .foregroundColor(AppColor.textMain)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(height: 40, alignment: .top)
+
+            Spacer(minLength: 0)
+
+            Button(action: onBuildGarage) {
+                Text("Add Cars")
+                    .font(.system(.caption, weight: .semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .background(AppColor.garageBlue)
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(.top, 14)
+        .padding(.bottom, 14)
+        .padding(.horizontal, 8)
+        .frame(width: 120, height: 174)
+        .background(AppColor.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.border, lineWidth: 1))
+    }
+}
+
 private struct SuggestedAvatarView: View {
     let name: String
     let url: URL?
@@ -195,76 +294,6 @@ private struct SuggestedAvatarView: View {
                     .foregroundColor(AppColor.textMuted)
             }
         }
-    }
-}
-
-// MARK: - Empty state banner
-
-private struct NoSuggestionsBanner: View {
-    let onInviteOthers: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                ZStack {
-                    LinearGradient(
-                        colors: [AppColor.garageBlue, Color(hex: 0x1F3E8C)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    )
-                    Image(systemName: "person.2.fill")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(.white)
-                }
-                .frame(width: 44, height: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Find your crew")
-                        .font(.system(size: 17, weight: .heavy))
-                        .foregroundStyle(AppColor.textMain)
-                    Text("Share your invite link to get your friends on the app.")
-                        .font(.caption)
-                        .foregroundStyle(AppColor.textMuted)
-                }
-                Spacer()
-            }
-
-            Button(action: onInviteOthers) {
-                HStack(spacing: 8) {
-                    Text("Share Link")
-                        .font(.system(size: 15, weight: .heavy))
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .bold))
-                }
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 13)
-                .background(AppColor.garageBlue)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(16)
-        .background {
-            ZStack {
-                Color(hex: 0x0C1420)
-                LinearGradient(
-                    colors: [AppColor.garageBlue.opacity(0.22), Color.white.opacity(0.02)],
-                    startPoint: .topLeading, endPoint: .bottom
-                )
-                Circle()
-                    .fill(AppColor.garageBlue)
-                    .frame(width: 160, height: 160)
-                    .blur(radius: 46)
-                    .opacity(0.3)
-                    .offset(x: 90, y: -60)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(AppColor.border, lineWidth: 1)
-        )
     }
 }
 

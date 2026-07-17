@@ -39,7 +39,32 @@ final class GamesViewModel: ObservableObject {
     /// site can't race and interleave.
     private var loadTask: Task<Void, Never>?
 
+    /// Egress + layout guard for the appear/tab-switch path — same rationale
+    /// as `HomeViewModel.lastFetchTime` / `GarageViewModel.lastFetchTime`.
+    /// The Games tab's `.task` re-fires every time the tab is re-selected,
+    /// but this `@StateObject` instance (and thus this timestamp) survives
+    /// across switches. `loadIfStale()` (the appear path) skips the reload
+    /// within `appearRefreshCooldown`, leaving the featured game, leaderboard,
+    /// and past games untouched instead of flashing the "Loading…" spinner
+    /// over the card on every tab round-trip. Stamped by `performLoad` on
+    /// every fetch, so the invite-accept/settings-dismiss/post-game-creation
+    /// call sites (which call `load()` directly, ungated) also reset the
+    /// clock. First appearance (`lastFetchTime == nil`) always loads.
+    private var lastFetchTime: Date?
+    private static let appearRefreshCooldown: TimeInterval = 5 * 60
+
     var featuredGame: Game? { activeGames.first }
+
+    /// Appear/tab-switch entry point (called by `GamesView`'s `.task`).
+    /// Skips the reload on a quick tab round-trip within `appearRefreshCooldown`
+    /// so the featured card and leaderboard stay untouched — see
+    /// `lastFetchTime`. Every other call site calls `load()` directly instead,
+    /// so those explicit triggers always reload.
+    func loadIfStale() async {
+        let withinCooldown = lastFetchTime.map { Date().timeIntervalSince($0) < Self.appearRefreshCooldown } ?? false
+        guard !withinCooldown else { return }
+        await load()
+    }
 
     func load() async {
         loadTask?.cancel()
@@ -53,6 +78,10 @@ final class GamesViewModel: ObservableObject {
 
     private func performLoad() async {
         isLoading = true
+        // Stamped up front (like `GarageViewModel.performLoad`) so the appear
+        // cooldown measures from when a fetch starts, and repeated failed
+        // reloads can't hammer the backend — see `lastFetchTime`.
+        lastFetchTime = Date()
         defer { isLoading = false }
         await runCatchingCancellation {
             async let gamesTask   = gameService.fetchActiveGamesForCurrentUser()

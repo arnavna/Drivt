@@ -20,11 +20,6 @@ struct NotificationCenterView: View {
     @State private var showInviteShareSheet = false
     @State private var showIncomingRequests = false
 
-    /// Fired whenever the local unread count changes (a row read, mark-all,
-    /// a fresh load) so `HomeView` can mirror it onto the bell badge without
-    /// re-querying the count itself when this sheet dismisses.
-    var onUnreadCountChange: ((Int) -> Void)? = nil
-
     var body: some View {
         NavigationStack {
             ScrollView(.vertical, showsIndicators: false) {
@@ -70,8 +65,8 @@ struct NotificationCenterView: View {
                 }
             }
             .task { await viewModel.load() }
-            .onChange(of: viewModel.unreadCount) { _, newValue in
-                onUnreadCountChange?(newValue)
+            .onDisappear {
+                Task { await viewModel.markAllAsRead() }
             }
             .alert("Error", isPresented: Binding(
                 get: { viewModel.errorMessage != nil },

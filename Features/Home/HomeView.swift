@@ -25,12 +25,6 @@ struct HomeView: View {
     /// Shared row height for the search drawer's loading/empty/result states
     /// so the card doesn't visibly resize as the user starts typing.
     private let searchRowHeight: CGFloat = 64
-    /// Kept in sync via `NotificationCenterView`'s `onUnreadCountChange` while
-    /// the sheet is open, so its dismissal can hand the exact final count
-    /// back to `HomeSocialViewModel` without an extra count query — see
-    /// `HomeSocialViewModel.syncAfterNotificationCenterClose`.
-    @State private var latestUnreadNotificationCount = 0
-
     var body: some View {
         ZStack {
             // Layer 1: main feed
@@ -53,7 +47,14 @@ struct HomeView: View {
                         pendingIDs:      social.pendingIDs,
                         onAdd:           { suggestion in Task { await social.sendFriendRequest(toSuggestionID: suggestion.id) } },
                         onInviteOthers:  { showInviteShareSheet = true },
-                        onTapAvatar:     { previewedUserID = $0 }
+                        onTapAvatar:     { previewedUserID = $0 },
+                        onSearchTapped:  {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+                                isSearching = true
+                            }
+                            isSearchFieldFocused = true
+                        },
+                        onBuildGarage:   { router.selectedTab = .garage }
                     )
 
                     Text("Friend activity")
@@ -90,6 +91,11 @@ struct HomeView: View {
                 }
             }
         }
+        // Default NavigationStack bar area (empty, no title set here) shows
+        // the system's own material rather than AppColor.background, which
+        // reads as a mismatched gap above both `titleBar` and the floating
+        // `searchDrawer`. Hidden so Layer 1's background shows edge-to-edge.
+        .toolbar(.hidden, for: .navigationBar)
         .onChange(of: viewModel.isLoadingData) { _, newValue in
             // Mirrored up to `AppRouter` so `RootView` — which sits above
             // `RootTabView` and has no access to this private `@StateObject`
@@ -104,9 +110,6 @@ struct HomeView: View {
             async let homeTask: () = viewModel.start()
             async let socialTask: () = social.start()
             _ = await (homeTask, socialTask)
-        }
-        .onChange(of: social.unreadNotificationCount) { _, newValue in
-            router.unreadNotificationCount = newValue
         }
         // Set by PushNotificationAppDelegate.didReceive(response:) when a
         // tapped push has no more specific destination (see AppRouter.showNotificationCenter).
@@ -138,9 +141,13 @@ struct HomeView: View {
             ProfilePreviewView(userID: userID)
         }
         .sheet(isPresented: $showingRequests) {
-            NotificationCenterView(onUnreadCountChange: { latestUnreadNotificationCount = $0 })
+            // NotificationCenterView.onDisappear always marks every row read
+            // before this sheet finishes dismissing, so the resulting count
+            // is deterministically 0 — no need to race its async mark-all
+            // write against this view's own dismissal to capture a live value.
+            NotificationCenterView()
                 .onDisappear {
-                    Task { await social.syncAfterNotificationCenterClose(unreadCount: latestUnreadNotificationCount) }
+                    Task { await social.syncAfterNotificationCenterClose(unreadCount: 0) }
                 }
         }
         .sheet(isPresented: $showInviteShareSheet) {
