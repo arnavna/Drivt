@@ -24,7 +24,13 @@ struct CameraSpottingView: View {
             case .idle:
                 CustomCameraView(onCapture: viewModel.didCapture, sessionManager: sessionManager, speedLock: speedLock)
             case .processing(let message):
-                ProcessingOverlay(message: message)
+                // `processedImage` is nil only during the very first
+                // "Blurring plate…" step (set right after it finishes) —
+                // every later processing stage (upload/recognize/post) has
+                // it available, so the overlay shows the actual photo
+                // dimmed behind the spinner rather than a flat background
+                // for most of the flow.
+                ProcessingOverlay(message: message, backgroundImage: viewModel.processedImage)
             case .cropping:
                 if let image = viewModel.processedImage {
                     CarCropView(image: image, onConfirm: viewModel.confirmCrop, onRetake: viewModel.retake)
@@ -113,15 +119,30 @@ struct CameraSpottingView: View {
 
 private struct ProcessingOverlay: View {
     let message: String
+    /// The in-progress spot's photo, shown dimmed behind the spinner so
+    /// the screen doesn't go flat/dead during blur → upload → recognize →
+    /// post — nil only during the very first blur step, before this image
+    /// exists yet. See the call site's doc comment.
+    let backgroundImage: UIImage?
 
     var body: some View {
-        VStack(spacing: 14) {
-            ProgressView()
-                .tint(AppColor.brakeOrange)
-                .scaleEffect(1.2)
-            Text(message)
-                .font(.subheadline.weight(.medium))
-                .foregroundColor(AppColor.textMuted)
+        ZStack {
+            if let backgroundImage {
+                Image(uiImage: backgroundImage)
+                    .resizable()
+                    .scaledToFill()
+                    .ignoresSafeArea()
+                    .clipped()
+            }
+
+            // Semi-transparent, not opaque — keeps the photo "subtly
+            // visible" per the design direction, while still giving the
+            // spinner/message enough contrast to read clearly over any
+            // photo content.
+            Color.black.opacity(0.55)
+                .ignoresSafeArea()
+
+            AppSpinner(size: 56, message: message)
         }
     }
 }

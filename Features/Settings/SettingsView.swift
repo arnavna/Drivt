@@ -27,7 +27,15 @@ struct SettingsView: View {
                 AppColor.background.ignoresSafeArea()
 
                 if isLoading {
-                    ProgressView().tint(AppColor.textFaint)
+                    AppSpinner(size: 44)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // Settings usually loads fast enough that a bare
+                        // spinner would just flash for a frame or two —
+                        // fading it in (rather than popping in instantly)
+                        // reads as intentional either way, whether it's
+                        // gone in an instant or sticks around on a slow
+                        // connection.
+                        .transition(.opacity)
                 } else {
                     Form {
                         if let profile {
@@ -150,8 +158,10 @@ struct SettingsView: View {
                         }
                     }
                     .scrollContentBackground(.hidden)
+                    .transition(.opacity)
                 }
             }
+            .animation(.easeIn(duration: 0.2), value: isLoading)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

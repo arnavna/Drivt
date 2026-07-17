@@ -32,6 +32,13 @@ struct CustomCameraView: View {
     /// Where to draw the focus reticle, in this view's own coordinate
     /// space — `nil` when no tap-to-focus is currently showing.
     @State private var focusReticlePosition: CGPoint?
+    /// Shown as a small in-viewfinder spinner while the session warms up,
+    /// so the brief gap AVFoundation takes on first start (or after a
+    /// retake resumes the session) reads as "loading" rather than a
+    /// freeze — without covering the whole screen and making the app look
+    /// unresponsive. Starts opaque and fades out once frames are actually
+    /// flowing (`isSessionRunning`), not merely once permission is granted.
+    @State private var warmupSpinnerOpacity: Double = 1
 
     private var showRetryFallback: Bool {
         sessionManager.permissionState == .authorized
@@ -113,6 +120,7 @@ struct CustomCameraView: View {
             // below starts it once actually safe.
             guard !speedLock.isLocked else { return }
             startupGracePeriodPassed = false
+            warmupSpinnerOpacity = 1
             sessionManager.requestAccessAndStart()
             Task {
                 try? await Task.sleep(for: .seconds(2))
@@ -126,6 +134,16 @@ struct CustomCameraView: View {
         // gesture's base in sync so the next pinch starts from there too.
         .onChange(of: sessionManager.isFrontCamera) { _, _ in
             pinchBaseZoom = 1.0
+        }
+        // Fades the warmup spinner away only once frames are actually
+        // flowing — tracks `isSessionRunning` rather than
+        // `permissionState` so the reveal lines up with real video, not
+        // just the moment `startRunning()` was requested.
+        .onChange(of: sessionManager.isSessionRunning) { _, isRunning in
+            guard isRunning else { return }
+            withAnimation(.easeOut(duration: 0.35)) {
+                warmupSpinnerOpacity = 0
+            }
         }
         // Actually stops the hardware session while locked — not just
         // hiding the preview UI — and resumes it once safely unlocked
@@ -185,7 +203,13 @@ struct CustomCameraView: View {
             captureButton
 
             HStack {
+                AppSpinner(size: 24)
+                    .opacity(warmupSpinnerOpacity)
+                    .allowsHitTesting(false)
+                    .padding(.leading, 28)
+
                 Spacer()
+
                 iconButton(
                     system: "arrow.triangle.2.circlepath.camera.fill",
                     tint: AppColor.textMain,

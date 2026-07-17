@@ -17,7 +17,10 @@ struct CameraPreviewView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
+        let startTime = CACurrentMediaTime()
         view.videoPreviewLayer.session = session
+        let duration = (CACurrentMediaTime() - startTime) * 1000
+        print("⏱️ CameraPreviewView session assignment took: \(duration) ms")
         view.videoPreviewLayer.videoGravity = .resizeAspectFill
 
         let tapGesture = UITapGestureRecognizer(

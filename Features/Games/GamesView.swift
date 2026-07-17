@@ -174,13 +174,9 @@ struct GamesView: View {
     @ViewBuilder
     private var nowPlayingSection: some View {
         if gamesViewModel.isLoading {
-            HStack(spacing: 10) {
-                ProgressView().tint(GC.textOnDark(0.5))
-                Text("Loading…")
-                    .font(.subheadline)
-                    .foregroundColor(GC.textOnDark(0.5))
-            }
-            .padding(.vertical, 20)
+            AppSpinner(size: 44, message: "Loading…")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 20)
 
         } else if let featured = gamesViewModel.featuredGame {
             // 26pt gap — "Most Recent Spot" label's own margin-top in the reference.

@@ -18,7 +18,7 @@ struct ActiveGameView: View {
             GC.bg.ignoresSafeArea()
 
             if viewModel.isLoading && viewModel.details == nil {
-                ProgressView().tint(GC.textFaint)
+                loadingOverlay
             } else if let details = viewModel.details {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
@@ -79,6 +79,22 @@ struct ActiveGameView: View {
         }
         .onChange(of: viewModel.didLeaveOrDeleteGame) { _, didLeaveOrDelete in
             if didLeaveOrDelete { dismiss() }
+        }
+    }
+
+    /// Shown while the initial `fetchGameDetails` round-trip (players,
+    /// leaderboard, recent qualifying spots) is still in flight — joining
+    /// a lobby fetches noticeably more than a typical screen, so this
+    /// leans on a full-screen dark blur + a labeled spinner rather than a
+    /// bare `ProgressView`, to read as "working on it" instead of a stall.
+    private var loadingOverlay: some View {
+        ZStack {
+            Rectangle()
+                .fill(.thinMaterial)
+                .ignoresSafeArea()
+            Color.black.opacity(0.35)
+                .ignoresSafeArea()
+            AppSpinner(size: 52, message: "Syncing lobby details…")
         }
     }
 

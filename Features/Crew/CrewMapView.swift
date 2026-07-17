@@ -275,11 +275,33 @@ struct CrewMapView: View {
         Task { await viewModel.loadClusterDetails(ids: [marker.id]) }
     }
 
+    /// True while the map has nothing meaningful to show yet — either the
+    /// initial camera target hasn't resolved (`initialRegion == nil`, the
+    /// user's location/bounding-region computation in `load()`) or the
+    /// first fetch of pins/feed is still in flight. Drives the top-60%
+    /// warmup spinner in `body` below.
+    private var isMapLoading: Bool {
+        viewModel.initialRegion == nil || viewModel.isLoading
+    }
+
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .bottom) {
                 mapLayer
                 drawer(in: proxy)
+
+                if isMapLoading {
+                    // Vertically centered within the top 60% of the
+                    // screen — the drawer's default `.compact` detent
+                    // covers the bottom 40%, so this keeps the spinner
+                    // clear of it rather than centering on the whole
+                    // screen (which would sit half-hidden behind the
+                    // drawer on appear).
+                    AppSpinner()
+                        .frame(width: proxy.size.width, height: proxy.size.height * 0.6)
+                        .position(x: proxy.size.width / 2, y: proxy.size.height * 0.3)
+                        .allowsHitTesting(false)
+                }
             }
         }
     }
@@ -620,7 +642,22 @@ struct CrewMapView: View {
                 // whenever `isDrawerBackButtonActive` already is.
                 hasMorePages: !isDrawerBackButtonActive && viewModel.hasMorePages,
                 isLoadingMore: viewModel.isLoadingMore,
-                onLoadMore: { Task { await viewModel.loadMoreMapActivities() } }
+                onLoadMore: { Task { await viewModel.loadMoreMapActivities() } },
+                // The base feed's own loading state only applies to the
+                // unfiltered `.feed` view — a single-pin/cluster filter's
+                // "still fetching" state is `isLoadingClusterDetails`
+                // instead (see below), never this. Also true before
+                // `hasFetchedOnce` flips — `isLoading` already starts
+                // `true` on the view model itself, but folding
+                // `!hasFetchedOnce` in here too means this can never read
+                // as "not loading" before a fetch has genuinely completed
+                // at least once, however that state ever got reached.
+                isLoading: !isDrawerBackButtonActive && (viewModel.isLoading || !viewModel.hasFetchedOnce),
+                // `isDrawerBackButtonActive` is true for `.singlePin`/
+                // `.clusterFiltered` here — `.postDetail` never reaches
+                // this branch of `drawerContent`, it renders
+                // `postDetailContent` instead.
+                isLoadingDetails: isDrawerBackButtonActive && viewModel.isLoadingClusterDetails
             )
         }
     }

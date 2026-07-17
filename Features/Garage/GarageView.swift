@@ -29,6 +29,26 @@ struct GarageView: View {
         !viewModel.isCurrentUser && viewModel.isPrivate && !viewModel.isFriends
     }
 
+    /// True only before anything has ever loaded — the profile header,
+    /// stats, and all three tabs' content (`ownedCars`/`dreamCars`/`spots`)
+    /// are all fetched together in one `GarageViewModel.performLoad()` call
+    /// (there's no per-tab fetch triggered by switching `selectedMainTab`),
+    /// so this is the one moment nothing on screen is real yet. Drives the
+    /// full-screen cover — see `initialLoadingOverlay`.
+    private var showInitialLoading: Bool {
+        viewModel.isLoading && viewModel.profile == nil
+    }
+
+    /// True while a *re*-load is in flight after the profile has already
+    /// loaded once (pull-to-refresh, or the load-error alert's Retry) —
+    /// the header/stats stay exactly as they are (still valid, just
+    /// possibly stale) while this dims/covers only the tab content below
+    /// the picker. Since tab switches themselves never trigger a fetch,
+    /// this is the only "sub-view" loading state that actually exists.
+    private var showContentReload: Bool {
+        viewModel.isLoading && viewModel.profile != nil
+    }
+
     var body: some View {
         ZStack {
             GAC.bg.ignoresSafeArea()
@@ -82,20 +102,30 @@ struct GarageView: View {
                     GarageTabSelector(selection: $selectedMainTab)
                         .padding(.horizontal, 16)
 
-                    TabView(selection: $selectedMainTab) {
-                        carsTab.tag(GarageMainTab.cars)
-                        dreamTab.tag(GarageMainTab.dream)
-                        spottedTab.tag(GarageMainTab.spotted)
+                    ZStack {
+                        TabView(selection: $selectedMainTab) {
+                            carsTab.tag(GarageMainTab.cars)
+                            dreamTab.tag(GarageMainTab.dream)
+                            spottedTab.tag(GarageMainTab.spotted)
+                        }
+                        .tabViewStyle(.page(indexDisplayMode: .never))
+
+                        if showContentReload {
+                            contentReloadOverlay
+                                .transition(.opacity)
+                        }
                     }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    .animation(.easeInOut(duration: 0.25), value: showContentReload)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
-            if viewModel.isLoading && viewModel.profile == nil {
-                ProgressView().tint(GAC.textMuted)
+            if showInitialLoading {
+                initialLoadingOverlay
+                    .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.25), value: showInitialLoading)
         .task { await viewModel.loadIfStale() }
         .sheet(item: $editorMode) { mode in
             GarageCarEditorView(mode: mode) { savedCar in
@@ -340,6 +370,28 @@ struct GarageView: View {
             Text(title)
                 .font(.caption)
                 .foregroundColor(GAC.textFaint)
+        }
+    }
+
+    /// Covers the entire screen (including the "Garage" title row, which
+    /// otherwise renders regardless of `profile`) while the very first
+    /// load is in flight — prevents a blank header or "0" stats from
+    /// flashing before real data lands. See `showInitialLoading`.
+    private var initialLoadingOverlay: some View {
+        ZStack {
+            GAC.bg.ignoresSafeArea()
+            AppSpinner(size: 52)
+        }
+    }
+
+    /// Covers only the tab content area (below the header/picker, which
+    /// both stay put and fully visible) during a reload that happens
+    /// after the profile already loaded once — pull-to-refresh or the
+    /// load-error alert's Retry. See `showContentReload`.
+    private var contentReloadOverlay: some View {
+        ZStack {
+            GAC.bg.opacity(0.9).ignoresSafeArea()
+            AppSpinner(size: 44)
         }
     }
 
