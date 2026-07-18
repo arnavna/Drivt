@@ -114,48 +114,64 @@ struct MySpotsView: View {
 
     // MARK: - Content
 
-    /// `.id(viewModel.scope)` forces SwiftUI to treat a Mine↔Everyone
-    /// switch as a brand-new view tree instead of trying to diff/reuse
-    /// already-laid-out `LazyVStack` rows — without it, flipping the
-    /// picker updated `viewModel.entries` correctly but the list itself
-    /// stayed visually stuck on the old scope's rows until a scroll forced
-    /// lazy content to re-materialize.
+    /// A Mine↔Everyone switch is handled by diffing, not by tearing the
+    /// tree down: entries carry stable, unique ids (`groupedByRarity` keys
+    /// by `\.title`, rows are `Identifiable` by `game_spot_entries.id`), so
+    /// SwiftUI reconciles the two scopes correctly on its own. An earlier
+    /// version forced a rebuild with `.id(viewModel.scope)` on the
+    /// `ScrollView`, but destroying and recreating the whole scroll tree
+    /// while the content height changed collapsed SwiftUI's scroll anchors
+    /// and sent the view into an infinite scroll-offset oscillation. Instead
+    /// the `ScrollViewReader` below keeps the container (and its offset
+    /// machinery) alive and just resets to the top on scope change — see the
+    /// `.onChange(of: viewModel.scope)`.
     private var content: some View {
-        ScrollView(showsIndicators: false) {
-            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                headerRow
-                    .padding(.bottom, 8)
+        ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    headerRow
+                        .id("top")
+                        .padding(.bottom, 8)
 
-                scopePicker
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 4)
-                    .background(GC.bg)
+                    scopePicker
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 4)
+                        .background(GC.bg)
 
-                ForEach(viewModel.groupedByRarity, id: \.title) { group in
-                    Section {
-                        ForEach(visibleEntries(for: group)) { entry in
-                            spotRow(entry)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 6)
+                    ForEach(viewModel.groupedByRarity, id: \.title) { group in
+                        Section {
+                            ForEach(visibleEntries(for: group)) { entry in
+                                spotRow(entry)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 6)
+                            }
+                            if group.entries.count > sectionPreviewCount {
+                                showAllButton(for: group)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 6)
+                            }
+                        } header: {
+                            // All entries in a group share one tier by
+                            // construction (grouped by tier upstream in
+                            // `groupedByRarity`) — `nil` for "Unrated", where
+                            // every entry's own `rarityTier` is also `nil`.
+                            sectionHeader(group.title, tier: group.entries.first?.rarityTier)
                         }
-                        if group.entries.count > sectionPreviewCount {
-                            showAllButton(for: group)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 6)
-                        }
-                    } header: {
-                        // All entries in a group share one tier by
-                        // construction (grouped by tier upstream in
-                        // `groupedByRarity`) — `nil` for "Unrated", where
-                        // every entry's own `rarityTier` is also `nil`.
-                        sectionHeader(group.title, tier: group.entries.first?.rarityTier)
                     }
-                }
 
-                Spacer(minLength: 24)
+                    Spacer(minLength: 24)
+                }
+            }
+            // Reset expand state and scroll position together on a scope
+            // switch — collapses every section back to its preview count and
+            // returns to the top, so the incoming scope always starts from a
+            // clean, short layout instead of inheriting the other scope's
+            // deep offset.
+            .onChange(of: viewModel.scope) { _, _ in
+                expandedTiers.removeAll()
+                proxy.scrollTo("top", anchor: .top)
             }
         }
-        .id(viewModel.scope)
     }
 
     private var scopePicker: some View {
@@ -310,7 +326,6 @@ struct MySpotsView: View {
                     }
                 }
                 .processors([ImageProcessors.Resize(size: CGSize(width: size * 2, height: size * 2))])
-                .animation(.easeInOut(duration: 0.2))
             } else {
                 Image(systemName: "car.fill")
                     .foregroundColor(GC.textFaint)

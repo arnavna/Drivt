@@ -70,7 +70,7 @@ struct GarageCarGridCell: View {
                     }
                     if !modifications.isEmpty {
                         Spacer(minLength: 0)
-                        ModificationBadgeRow(modifications: modifications, compact: true, maxVisible: 3)
+                        ModificationBadgeRow(modifications: modifications, maxVisible: 3, compact: true)
                     }
                 }
             }
