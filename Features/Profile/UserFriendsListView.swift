@@ -132,7 +132,7 @@ struct UserFriendsListView: View {
             Button {
                 Task { await performInvite(profile) }
             } label: {
-                Text("Invite")
+                Text("Add")
                     .font(.caption.weight(.semibold))
                     .foregroundColor(.white)
                     .padding(.horizontal, 14)
