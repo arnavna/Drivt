@@ -220,6 +220,7 @@ struct GamesView: View {
                     game: featured,
                     leaderboardEntries: gamesViewModel.asLeaderboardEntries(currentUserID: currentUserID),
                     onTapAvatar: { previewedUserID = $0 },
+                    onTapCard: { navigationPath.append(featured.id) },
                     onSeeFullLeaderboard: { navigationPath.append(LeaderboardRoute(gameID: featured.id)) }
                 )
                 if let latestSpot = gamesViewModel.latestKnownLocationSpot {
