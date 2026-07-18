@@ -1,4 +1,6 @@
 import SwiftUI
+import NukeUI
+import Nuke
 
 /// Small 2-col grid card for the "Garage" (owned) and "Also chasing"
 /// (dream) grids below each tab's hero card. Tap opens the full detail
@@ -17,14 +19,39 @@ struct GarageCarGridCell: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Silhouette section — ZStack so the view can claim all
+            // Image section — ZStack so the view can claim all
             // remaining vertical space after the text block takes its
             // natural height, matching the hero card's proportion.
             ZStack {
-                CarSilhouetteView(silhouetteType: silhouetteType)
+                if let urlString = car.imageURL,
+                   let url = URL(string: urlString) {
+                    LazyImage(url: url) { state in
+                        if let image = state.image {
+                            image.resizable()
+                                .scaledToFill()
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else if state.error != nil {
+                            CarSilhouetteView(silhouetteType: silhouetteType)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                        } else {
+                            CarSilhouetteView(silhouetteType: silhouetteType)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .shimmer()
+                        }
+                    }
+                    .processors([ImageProcessors.Resize(size: CGSize(width: 300, height: 130))])
+                    .animation(.easeInOut(duration: 0.35))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
+                } else {
+                    CarSilhouetteView(silhouetteType: silhouetteType)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                }
             }
 
             // Text block — takes its natural height; the ZStack above

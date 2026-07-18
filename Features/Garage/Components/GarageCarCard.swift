@@ -1,4 +1,6 @@
 import SwiftUI
+import NukeUI
+import Nuke
 
 /// Renders whichever car is at index 0 of the owned-cars list — "Daily
 /// driver" status is purely positional (see `CarCarouselSection.heroCar`),
@@ -32,9 +34,32 @@ struct GarageCarCard: View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack {
                 if let car {
-                    CarSilhouetteView(silhouetteType: silhouetteType)
+                    if let urlString = car.imageURL,
+                       let url = URL(string: urlString) {
+                        LazyImage(url: url) { state in
+                            if let image = state.image {
+                                image.resizable()
+                                    .scaledToFill()
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            } else if state.error != nil {
+                                CarSilhouetteView(silhouetteType: silhouetteType)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .padding(12)
+                            } else {
+                                CarSilhouetteView(silhouetteType: silhouetteType)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .padding(12)
+                                    .shimmer()
+                            }
+                        }
+                        .processors([ImageProcessors.Resize(size: CGSize(width: 600, height: 280))])
+                        .animation(.easeInOut(duration: 0.35))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(12)
+                    } else {
+                        CarSilhouetteView(silhouetteType: silhouetteType)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .padding(12)
+                    }
                 } else {
                     // `.frame(height:)` alone only constrains height — in
                     // the leading-aligned outer VStack, the icon's small
