@@ -60,6 +60,9 @@ private struct AddCarWizardView: View {
     // Step 1
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var selectedImage: UIImage?
+    @State private var rawImageForCropping: UIImage?
+    @State private var showImageCropper = false
+    @State private var cropperID = UUID()
 
     // Step 2
     @State private var make = ""
@@ -210,8 +213,28 @@ private struct AddCarWizardView: View {
             Task {
                 if let data = try? await newItem?.loadTransferable(type: Data.self),
                    let image = UIImage(data: data) {
-                    selectedImage = image
+                    rawImageForCropping = image
+                    cropperID = UUID()
+                    showImageCropper = true
                 }
+            }
+        }
+        .fullScreenCover(isPresented: $showImageCropper) {
+            if let rawImageForCropping {
+                CarImageCropperView(
+                    image: rawImageForCropping,
+                    onCancel: {
+                        showImageCropper = false
+                        self.rawImageForCropping = nil
+                        selectedPhotoItem = nil
+                    },
+                    onConfirm: { cropped in
+                        selectedImage = cropped
+                        showImageCropper = false
+                        self.rawImageForCropping = nil
+                    }
+                )
+                .id(cropperID)
             }
         }
         .onChange(of: make) { _, _ in
@@ -265,7 +288,7 @@ private struct AddCarWizardView: View {
                             .scaledToFill()
                             .clipShape(RoundedRectangle(cornerRadius: 16))
                     } else if let urlString = existingImageURL,
-                              let url = URL(string: urlString)?.supabaseThumbnail(width: 400, height: 260) {
+                              let url = URL(string: urlString)?.supabaseThumbnail(width: 400, height: 170) {
                         LazyImage(url: url) { state in
                             if let image = state.image {
                                 image.resizable().scaledToFill()
@@ -274,7 +297,7 @@ private struct AddCarWizardView: View {
                                 ProgressView().tint(GAC.textFaint)
                             }
                         }
-                        .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 260))])
+                        .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 170))])
                         .animation(.easeInOut(duration: 0.25))
                     } else {
                         VStack(spacing: 12) {
@@ -287,7 +310,7 @@ private struct AddCarWizardView: View {
                         }
                     }
                 }
-                .frame(height: 260)
+                .aspectRatio(2.35, contentMode: .fit)
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.plain)

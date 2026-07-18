@@ -145,7 +145,7 @@ struct GarageCarDetailView: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(GAC.border, lineWidth: 1))
 
             if let urlString = displayCar.imageURL,
-               let url = URL(string: urlString)?.supabaseThumbnail(width: 400, height: 180) {
+               let url = URL(string: urlString)?.supabaseThumbnail(width: 400, height: 145) {
                 LazyImage(url: url) { state in
                     if let image = state.image {
                         image.resizable().scaledToFill()
@@ -153,7 +153,7 @@ struct GarageCarDetailView: View {
                         ProgressView().tint(GAC.textFaint)
                     }
                 }
-                .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 180))])
+                .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 145))])
                 .animation(.easeInOut(duration: 0.25))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             } else {
@@ -162,7 +162,7 @@ struct GarageCarDetailView: View {
                     .padding(20)
             }
         }
-        .frame(height: 180)
+        .frame(height: 145)
         .clipped()
     }
 
