@@ -29,7 +29,6 @@ struct GarageCarGridCell: View {
                         if let image = state.image {
                             image.resizable()
                                 .scaledToFill()
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else if state.error != nil {
                             CarSilhouetteView(silhouetteType: silhouetteType)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -46,6 +45,7 @@ struct GarageCarGridCell: View {
                     .processors([ImageProcessors.Resize(size: CGSize(width: 300, height: 130))])
                     .animation(.easeInOut(duration: 0.35))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
                 } else {
                     CarSilhouetteView(silhouetteType: silhouetteType)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
