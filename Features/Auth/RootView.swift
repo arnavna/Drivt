@@ -24,6 +24,16 @@ struct RootView: View {
     @EnvironmentObject private var router: AppRouter
     @State private var profile: Profile?
 
+    /// Persists across launches. Flipped to `true` once the user taps
+    /// "I Agree" on `CommunityRulesView`. Not user-keyed (rules are
+    /// app-wide); clear this via `UserDefaults` if rules change and re-
+    /// acceptance is required.
+    ///
+    /// Supabase sync: when `user_settings.has_agreed_to_rules` migration
+    /// lands, write to the DB inside `CommunityRulesView.onAgree` before
+    /// this flag flips, using `UserSettingsService.syncRulesAgreement()`.
+    @AppStorage("hasAgreedToRules") private var hasAgreedToRules = false
+
     // Presentation for ResetPasswordView is its own state rather than a
     // direct branch on `auth.isRecoveringPassword`. `handlePasswordRecoveryLink`
     // flips that flag on *before* the deep link's code is exchanged for a
@@ -147,6 +157,11 @@ struct RootView: View {
                 OnboardingView(profile: profile) { updated in
                     self.profile = updated
                 }
+            } else if !hasAgreedToRules {
+                CommunityRulesView {
+                    hasAgreedToRules = true
+                }
+                .transition(.opacity)
             } else {
                 ZStack {
                     RootTabView()
