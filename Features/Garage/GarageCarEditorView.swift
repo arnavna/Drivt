@@ -211,12 +211,19 @@ private struct AddCarWizardView: View {
         .task { await loadCatalog() }
         .onChange(of: selectedPhotoItem) { _, newItem in
             Task {
-                if let data = try? await newItem?.loadTransferable(type: Data.self),
-                   let image = UIImage(data: data) {
-                    rawImageForCropping = image
-                    cropperID = UUID()
-                    showImageCropper = true
-                }
+                guard let data = try? await newItem?.loadTransferable(type: Data.self),
+                      let image = UIImage(data: data) else { return }
+                let prepared = await Task.detached(priority: .userInitiated) {
+                    let maxDimension: CGFloat = 2000
+                    let size = image.size
+                    let scale = min(1, maxDimension / max(size.width, size.height))
+                    let targetSize = CGSize(width: size.width * scale, height: size.height * scale)
+                    let renderer = UIGraphicsImageRenderer(size: targetSize)
+                    return renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: targetSize)) }
+                }.value
+                rawImageForCropping = prepared
+                cropperID = UUID()
+                showImageCropper = true
             }
         }
         .fullScreenCover(isPresented: $showImageCropper) {
