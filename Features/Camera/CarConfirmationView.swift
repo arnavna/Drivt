@@ -560,9 +560,14 @@ private struct ShineOverlay: View {
 /// The rarity-colored trace-in animation around the photo — plays once on
 /// appear (~1s), then settles into a continuously rotating highlight
 /// (medium speed, forever) traveling around the perimeter, plus an ambient
-/// shadow pulse. Uncommon-tier-and-above cars get a bigger, faster pulse
-/// "burst" — common stays calmer. Only the gradient's shading rotates, not
-/// the shape itself, so the rounded rect never visually distorts.
+/// shadow pulse and (once that entrance trace is done) `RotatingGlowBorder`
+/// — the same rotating-glow technique the leaderboard chart's box uses,
+/// tinted to this spot's rarity color instead of orange, layered in behind
+/// everything else so this reads at the same vibrancy as the chart rather
+/// than the calmer native `.shadow` alone. Uncommon-tier-and-above cars get
+/// a bigger, faster shadow pulse "burst" — common stays calmer. Only the
+/// gradient's shading rotates, not the shape itself, so the rounded rect
+/// never visually distorts.
 private struct PhotoBezelGlow: View {
     let tier: RarityTier
     let cornerRadius: CGFloat
@@ -572,6 +577,7 @@ private struct PhotoBezelGlow: View {
     @State private var shadowOpacity: Double
     @State private var rotation: Double = 0
     @State private var highlightOpacity: Double = 0
+    @State private var glowOpacity: Double = 0
 
     private var color: Color { tier.badgeColor }
     private var isHighTier: Bool { tier >= .uncommon }
@@ -608,6 +614,9 @@ private struct PhotoBezelGlow: View {
 
     var body: some View {
         ZStack {
+            RotatingGlowBorder(color: color, cornerRadius: cornerRadius)
+                .opacity(glowOpacity)
+
             RoundedRectHalfOutline(cornerRadius: cornerRadius, leading: true)
                 .trim(from: 0, to: traceProgress)
                 .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
@@ -636,6 +645,7 @@ private struct PhotoBezelGlow: View {
             guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.3)) {
                 highlightOpacity = 1
+                glowOpacity = 1
             }
             withAnimation(.linear(duration: 4.5).repeatForever(autoreverses: false)) {
                 rotation = 360

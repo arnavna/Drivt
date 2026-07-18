@@ -117,7 +117,9 @@ struct GameLeaderboardView: View {
     /// that person's profile (existing `ProfilePreviewView` convention),
     /// but tapping the rest of the row selects their line on the chart,
     /// with a haptic tick. The "You" tag stays independent of selection so
-    /// you can always tell which row is actually yours.
+    /// you can always tell which row is actually yours. The selected row's
+    /// name gets a slow, soft white glint (`ShineEffect`) as a secondary
+    /// "this one" cue.
     private func fullLeaderboardRow(_ entry: GameLeaderboardEntry, rank: Int) -> some View {
         let isMe = entry.userID == viewModel.currentUserID
         let isSelected = entry.userID == effectiveSelectedID
@@ -142,9 +144,18 @@ struct GameLeaderboardView: View {
             )
 
             HStack(spacing: 4) {
-                Text(entry.displayLabel)
-                    .font(isTopThree ? .subheadline.weight(.bold) : .subheadline.weight(.medium))
-                    .foregroundColor(GC.textMain)
+                SwiftUI.Group {
+                    if isSelected {
+                        Text(entry.displayLabel)
+                            .font(isTopThree ? .subheadline.weight(.bold) : .subheadline.weight(.medium))
+                            .foregroundColor(GC.textMain)
+                            .shineEffect(duration: 1.0)
+                    } else {
+                        Text(entry.displayLabel)
+                            .font(isTopThree ? .subheadline.weight(.bold) : .subheadline.weight(.medium))
+                            .foregroundColor(GC.textMain)
+                    }
+                }
                 if isMe {
                     Text("You")
                         .font(.caption.weight(.semibold))
@@ -180,13 +191,22 @@ struct GameLeaderboardView: View {
 
 // MARK: - Chart
 
-/// Every participant's step-line trajectory, both axes visible (time /
-/// points), encased in a glowing bordered box. Drag-to-scrub shows a small
-/// rectangular popout (avatar + points at that timestamp) for whoever was
-/// actually leading at that exact moment — independent of `selectedUserID`,
-/// which instead controls which line renders as the bold "highlighted"
-/// orange one. The top 3 always show a small avatar riding their line's
-/// current end, ranked by orange ring opacity like the main page's podium.
+/// Every participant's step-line trajectory, encased in a glowing bordered
+/// box, replayable from t=0 via "Replay Game." No x-axis (time is implied
+/// by the animation itself); the y-axis auto-expands with the data.
+///
+/// Both the one-time entrance and Replay Game are driven by
+/// `TimelineView(.animation)`, not by asking Swift Charts to interpolate
+/// between two `withAnimation` snapshots — that's what the *previous*
+/// version of this file did, and it produced the wrong animation (lines
+/// growing upward from flat, since only the *y-values* were being scaled
+/// while every point's real timestamp stayed fixed the whole time — the
+/// full time range was visible from frame one, just squashed vertically).
+/// `TimelineView` re-invokes on every tick, so `trajectory(forUser:upTo:)`
+/// is recomputed fresh each time with the *actual* set of points that
+/// exist as of the current animated "playhead" timestamp — a genuine
+/// left-to-right reveal, with each line's leading tip (and its avatar
+/// marker, for the top 3) landing exactly where the playhead is.
 private struct FullLeaderboardChart: View {
     let game: Game
     let leaderboard: [GameLeaderboardEntry]
@@ -196,21 +216,22 @@ private struct FullLeaderboardChart: View {
     /// parent always resolves this to at least the current user).
     let selectedUserID: UUID?
 
-    /// Scales every plotted cumulative value (0...1) — drives both the
-    /// one-time entrance ("sprouting up") and the Replay Game replay.
-    /// Swift Charts animates mark data changes made under `withAnimation`
-    /// on its own, so animating this alone is enough for both.
-    @State private var growProgress: Double = 0
+    @State private var isAnimating = false
+    @State private var animationStartWallClock: Date = .now
+    @State private var animationDuration: Double = 1.0
     @State private var hasTriggeredEntrance = false
-    @State private var isPlayingAnimation = false
+    /// Captured once per animation (entrance or replay) rather than re-read
+    /// every tick, so the target end-of-timeline doesn't drift while a
+    /// multi-second replay is mid-flight. Also what the *static*, at-rest
+    /// chart renders up to — see `chartBox`.
+    @State private var snapshotNow: Date = .now
+
     @State private var scrubX: CGFloat?
     @State private var scrubDate: Date?
-    @State private var scrubLeaderID: UUID?
     /// Brief highlight on the box's glow + the #1 avatar marker right when
     /// Replay Game finishes — a small "moment" instead of the replay just
-    /// stopping. See `replayAnimation`.
+    /// stopping. See `startAnimation`.
     @State private var celebrationPulse = false
-    @State private var glowRotation: Double = 0
 
     private var topThreeIDs: [UUID] { Array(leaderboard.prefix(3).map(\.userID)) }
 
@@ -272,52 +293,47 @@ private struct FullLeaderboardChart: View {
             if loaded { triggerEntrance() }
         }
         .onAppear {
+            snapshotNow = Date()
             if hasLoadedOnce { triggerEntrance() }
         }
     }
 
     // MARK: - Box + glow
 
+    /// While animating, a `TimelineView` drives frequent recomputation of
+    /// exactly where the "playhead" is and re-renders the chart for that
+    /// instant; at rest, a single static render (up to `snapshotNow`) is
+    /// used instead, so an idle screen isn't spending anything on ticks.
+    @ViewBuilder
     private var chartBox: some View {
-        chart
+        if isAnimating {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                let elapsed = context.date.timeIntervalSince(animationStartWallClock)
+                let fraction = min(max(elapsed / max(animationDuration, 0.001), 0), 1)
+                let totalSpan = max(snapshotNow.timeIntervalSince(game.startsAt), 0)
+                let playheadDate = game.startsAt.addingTimeInterval(totalSpan * fraction)
+                chartFrame(playheadDate: playheadDate)
+            }
+        } else {
+            chartFrame(playheadDate: snapshotNow)
+        }
+    }
+
+    private func chartFrame(playheadDate: Date) -> some View {
+        chart(playheadDate: playheadDate)
             .frame(height: 220)
             .padding(16)
             .background(GC.bg)
             .clipShape(RoundedRectangle(cornerRadius: 20))
-            .background(
-                RoundedRectangle(cornerRadius: 20)
-                    .stroke(glowGradient, lineWidth: celebrationPulse ? 12 : 8)
-                    .blur(radius: 10)
-                    .opacity(celebrationPulse ? 0.9 : 0.55)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 20)
-                    .stroke(glowGradient, lineWidth: celebrationPulse ? 2.5 : 1.5)
-            )
-            .onAppear {
-                withAnimation(.linear(duration: 6).repeatForever(autoreverses: false)) {
-                    glowRotation = 360
-                }
-            }
-    }
-
-    private var glowGradient: AngularGradient {
-        AngularGradient(
-            colors: [
-                GC.orange.opacity(0.2), GC.orange, GC.orange.opacity(0.2),
-                GC.orange.opacity(0.6), GC.orange.opacity(0.2),
-            ],
-            center: .center,
-            angle: .degrees(glowRotation)
-        )
+            .overlay(RotatingGlowBorder(color: GC.orange, cornerRadius: 20, isPulsing: celebrationPulse))
     }
 
     // MARK: - Chart
 
-    private var chart: some View {
+    private func chart(playheadDate: Date) -> some View {
         Chart {
             ForEach(orderedIDs, id: \.self) { userID in
-                ForEach(trajectory(forUser: userID, scale: growProgress)) { point in
+                ForEach(trajectory(forUser: userID, upTo: playheadDate)) { point in
                     LineMark(
                         x: .value("Time", point.date),
                         y: .value("Points", point.cumulative),
@@ -329,12 +345,10 @@ private struct FullLeaderboardChart: View {
                 }
             }
         }
-        .chartXAxis {
-            AxisMarks { _ in
-                AxisGridLine().foregroundStyle(GC.orange.opacity(0.08))
-                AxisValueLabel().foregroundStyle(GC.textFaint)
-            }
-        }
+        // No time labels — "kind of inferred" from the animation itself.
+        // The point axis stays, and auto-expands with the data on its own
+        // (no fixed domain set here).
+        .chartXAxis(.hidden)
         .chartYAxis {
             AxisMarks { _ in
                 AxisGridLine().foregroundStyle(GC.orange.opacity(0.08))
@@ -345,7 +359,7 @@ private struct FullLeaderboardChart: View {
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 ZStack(alignment: .topLeading) {
-                    topThreeAvatarMarkers(proxy: proxy, geometry: geometry)
+                    topThreeAvatarMarkers(playheadDate: playheadDate, proxy: proxy, geometry: geometry)
                         .allowsHitTesting(false)
 
                     Rectangle()
@@ -360,7 +374,6 @@ private struct FullLeaderboardChart: View {
                                     withAnimation(.easeOut(duration: 0.2)) {
                                         scrubX = nil
                                         scrubDate = nil
-                                        scrubLeaderID = nil
                                     }
                                 }
                         )
@@ -371,19 +384,23 @@ private struct FullLeaderboardChart: View {
         }
     }
 
-    /// Small avatar riding the current end of each top-3 line, ranked by
-    /// ring opacity like the main page's podium (rank 1 brightest). Always
-    /// visible (not just during Replay Game), independent of
-    /// `selectedUserID` — so selecting a non-top-3 player's line doesn't
-    /// move or hide these. Non-interactive: these are reference points, not
-    /// a second tap target competing with the full-leaderboard list below.
+    /// Small avatar riding the current leading tip of each top-3 line,
+    /// ranked by ring opacity like the main page's podium (rank 1
+    /// brightest). Always visible (not just during Replay Game),
+    /// independent of `selectedUserID` — so selecting a non-top-3 player's
+    /// line doesn't move or hide these. Non-interactive: these are
+    /// reference points, not a second tap target competing with the
+    /// full-leaderboard list below. Position comes directly from
+    /// `trajectory(...).last`, which is always exactly at `playheadDate` —
+    /// that's what makes these glide smoothly along both axes as the
+    /// playhead advances, rather than jumping straight to a final spot.
     @ViewBuilder
-    private func topThreeAvatarMarkers(proxy: ChartProxy, geometry: GeometryProxy) -> some View {
+    private func topThreeAvatarMarkers(playheadDate: Date, proxy: ChartProxy, geometry: GeometryProxy) -> some View {
         let origin = geometry[proxy.plotAreaFrame].origin
         ForEach(Array(topThreeIDs.enumerated()), id: \.element) { index, userID in
-            if let last = trajectory(forUser: userID, scale: 1).last,
+            if let last = trajectory(forUser: userID, upTo: playheadDate).last,
                let xPos = proxy.position(forX: last.date),
-               let yPos = proxy.position(forY: Int(Double(last.cumulative) * growProgress)),
+               let yPos = proxy.position(forY: last.cumulative),
                let entry = leaderboard.first(where: { $0.userID == userID }) {
                 let ringOpacity: Double = index == 0 ? 1 : (index == 1 ? 0.55 : 0.3)
                 let isFirst = index == 0
@@ -404,18 +421,18 @@ private struct FullLeaderboardChart: View {
         }
     }
 
-    /// Small rectangular popout — avatar on the left half, that player's
-    /// cumulative points at the scrubbed timestamp on the right half.
-    /// Shows whoever was actually *leading* at that moment (independent of
-    /// `selectedUserID`) — scrubbing back through a game where the lead
-    /// flipped shows the flip. Not tappable: it only exists mid-drag and
+    /// Small rectangular popout — avatar on the left half, the *selected*
+    /// player's cumulative points at the scrubbed timestamp on the right
+    /// half. Always the selected player (not "whoever was leading then") —
+    /// this is what lets you scrub through anyone's trajectory, not just
+    /// track lead changes. Not tappable: it only exists mid-drag and
     /// disappears the instant you lift your finger, so there's no stable
     /// window to tap into it the way there is with the full-leaderboard
     /// list rows.
     @ViewBuilder
     private func scrubPopout(geometry: GeometryProxy) -> some View {
-        if let scrubX, let scrubDate, let scrubLeaderID,
-           let entry = leaderboard.first(where: { $0.userID == scrubLeaderID }) {
+        if let scrubX, let scrubDate, let selectedUserID,
+           let entry = leaderboard.first(where: { $0.userID == selectedUserID }) {
             HStack(spacing: 0) {
                 AvatarView(
                     displayName: entry.displayName,
@@ -427,7 +444,7 @@ private struct FullLeaderboardChart: View {
                 Rectangle()
                     .fill(GC.orange.opacity(0.3))
                     .frame(width: 1, height: 26)
-                Text("\(cumulativePoints(forUser: scrubLeaderID, at: scrubDate))")
+                Text("\(cumulativePoints(forUser: selectedUserID, at: scrubDate))")
                     .font(.subheadline.weight(.bold))
                     .foregroundColor(GC.orange)
                     .padding(.horizontal, 12)
@@ -456,7 +473,7 @@ private struct FullLeaderboardChart: View {
             .overlay(Capsule().stroke(GC.orange.opacity(0.4), lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .disabled(isPlayingAnimation)
+        .disabled(isAnimating)
     }
 
     // MARK: - Scrub
@@ -467,59 +484,52 @@ private struct FullLeaderboardChart: View {
         let xInPlot = location.x - origin.x
         guard let date: Date = proxy.value(atX: xInPlot) else { return }
         scrubDate = date
-        scrubLeaderID = leaderAtTime(date)
     }
 
     private func cumulativePoints(forUser userID: UUID, at date: Date) -> Int {
         history.filter { $0.userID == userID && $0.createdAt <= date }.reduce(0) { $0 + $1.pointsCounted }
     }
 
-    /// Whoever had the most cumulative points at `date` — recomputed on
-    /// every drag position so the popout reflects lead changes over the
-    /// course of the game, not just today's final #1.
-    private func leaderAtTime(_ date: Date) -> UUID? {
-        var best: (userID: UUID, points: Int)?
-        for userID in Set(history.map(\.userID)) {
-            let points = cumulativePoints(forUser: userID, at: date)
-            if best == nil || points > best!.points {
-                best = (userID, points)
-            }
-        }
-        return best?.userID
-    }
-
     // MARK: - Animation
 
-    /// Plays once, right after data loads — every line grows from 0 up to
-    /// its real height together over ~1s.
+    /// Plays once, right after data loads — the graph draws itself from
+    /// t=0 up to now over ~1.1s.
     private func triggerEntrance() {
         guard !hasTriggeredEntrance else { return }
         hasTriggeredEntrance = true
-        growProgress = 0
-        withAnimation(.easeOut(duration: 1.0)) {
-            growProgress = 1
-        }
+        startAnimation(duration: 1.1, isReplay: false)
     }
 
-    /// Replays the whole game as a short animated race — duration scaled to
-    /// how long the game has actually run (constant seconds-of-animation
-    /// per real day elapsed), clamped to a 3-10s window, linear timing so
-    /// the sweep moves at one constant speed rather than easing in/out.
-    /// Finishes with a brief celebratory glow pulse + haptic — see
-    /// `celebrationPulse`.
+    /// Replays the whole game as a short animated race, from t=0 up to
+    /// right now — duration scaled to how long the game has actually run
+    /// (constant seconds-of-animation per real day elapsed), clamped to a
+    /// ~2-10s window so the "speed" the sweep moves at reads consistent
+    /// across games of very different lengths (near-instant for a
+    /// brand-new game, capped at 10s for a long-running one).
     private func replayAnimation() {
-        guard !isPlayingAnimation else { return }
-        isPlayingAnimation = true
+        guard !isAnimating else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         let elapsedDays = max(Date().timeIntervalSince(game.startsAt) / 86400, 0)
-        let duration = min(max(elapsedDays * 2, 3), 10)
-        growProgress = 0
-        withAnimation(.linear(duration: duration)) {
-            growProgress = 1
-        }
+        let duration = min(max(elapsedDays * 2, 2), 10)
+        startAnimation(duration: duration, isReplay: true)
+    }
+
+    /// Shared driver for both the entrance and Replay Game. `chartBox`'s
+    /// `TimelineView` is what actually recomputes the chart every tick
+    /// while `isAnimating` is true — this just captures the timing window
+    /// it reads from (`snapshotNow`/`animationStartWallClock`/
+    /// `animationDuration`) and schedules the completion side-effects via
+    /// a plain `Task.sleep` timed to match, decoupled from the tick loop
+    /// itself (no "mutate state during view render" hazard).
+    private func startAnimation(duration: Double, isReplay: Bool) {
+        snapshotNow = Date()
+        animationDuration = duration
+        animationStartWallClock = Date()
+        isAnimating = true
         Task {
             try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
-            isPlayingAnimation = false
+            isAnimating = false
+            guard isReplay else { return }
             withAnimation(.easeOut(duration: 0.15)) { celebrationPulse = true }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             try? await Task.sleep(nanoseconds: 500_000_000)
@@ -529,16 +539,25 @@ private struct FullLeaderboardChart: View {
 
     // MARK: - Trajectory
 
-    /// Cumulative running sum ordered by time, with a synthetic `(startsAt,
-    /// 0)` leading point so the step line reads as flat-at-zero from the
-    /// game's start. `scale` multiplies every cumulative value (0...1) —
-    /// see `growProgress`.
-    private func trajectory(forUser userID: UUID, scale: Double) -> [TrajectoryPoint] {
+    /// Cumulative running sum ordered by time, up to and including a
+    /// synthetic point exactly *at* `upTo` (`playheadDate`, or
+    /// `snapshotNow` at rest) holding the running value flat. This is what
+    /// makes every participant's line always reach the same right edge
+    /// together, whether or not they've scored recently — a line that
+    /// stopped at its last real event (the old behavior) looked broken
+    /// next to one that kept going — and it's also exactly what the
+    /// leading-edge avatar markers key off, so they always have a real
+    /// (x, y) to sit at as the playhead advances.
+    private func trajectory(forUser userID: UUID, upTo playheadDate: Date) -> [TrajectoryPoint] {
         var running = 0
         var points = [TrajectoryPoint(date: game.startsAt, cumulative: 0)]
         for entry in history.filter({ $0.userID == userID }).sorted(by: { $0.createdAt < $1.createdAt }) {
+            guard entry.createdAt <= playheadDate else { break }
             running += entry.pointsCounted
-            points.append(TrajectoryPoint(date: entry.createdAt, cumulative: Int(Double(running) * scale)))
+            points.append(TrajectoryPoint(date: entry.createdAt, cumulative: running))
+        }
+        if points.last?.date != playheadDate {
+            points.append(TrajectoryPoint(date: playheadDate, cumulative: running))
         }
         return points
     }

@@ -93,38 +93,6 @@ private struct PressScaleButtonStyle: ButtonStyle {
     }
 }
 
-/// A diagonal highlight band that sweeps left-to-right across a view every
-/// ~1.5s, masked to the view's own shape/pixels — the classic "shimmer
-/// text" recipe: an overlay gradient, masked by a second copy of the same
-/// content so the highlight only shows where the content itself is opaque.
-private struct ShineEffect: ViewModifier {
-    @State private var phase: CGFloat = -1.5
-
-    func body(content: Content) -> some View {
-        content
-            .overlay(
-                GeometryReader { geo in
-                    LinearGradient(
-                        colors: [.clear, Color.white.opacity(0.6), .clear],
-                        startPoint: .leading, endPoint: .trailing
-                    )
-                    .frame(width: geo.size.width * 0.6)
-                    .offset(x: geo.size.width * phase)
-                }
-                .mask(content)
-            )
-            .onAppear {
-                withAnimation(.linear(duration: 1.5).repeatForever(autoreverses: false)) {
-                    phase = 2
-                }
-            }
-    }
-}
-
-private extension View {
-    func shineEffect() -> some View { modifier(ShineEffect()) }
-}
-
 #Preview {
     GameSpotsTile(
         game: Game(
