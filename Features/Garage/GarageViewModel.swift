@@ -55,6 +55,10 @@ final class GarageViewModel: ObservableObject {
     /// friend request — drives the profile header's "Add Friend"/"Pending"
     /// button. Irrelevant (`false`) when `isCurrentUser`.
     @Published private(set) var hasPendingFriendRequest = false
+    /// The `friendships` row id for the accepted friendship with
+    /// `targetUserID` — populated alongside `isFriends`, used by
+    /// `removeFriend()`. `nil` when not friends or when `isCurrentUser`.
+    @Published private(set) var activeFriendshipID: UUID?
 
     @Published var isLoading = false
     @Published var isLoadingMore = false
@@ -379,18 +383,20 @@ final class GarageViewModel: ObservableObject {
         async let profileTask = userService.fetchProfile(id: userID)
         async let statsPrivateTask = userService.fetchStatsPrivacy(id: userID)
         async let isFriendsTask = friendService.areFriends(with: userID)
+        async let friendshipIDTask = friendService.friendshipID(with: userID)
         // Fetched regardless of privacy/friend access — sending (or having
         // already sent) a friend request doesn't depend on being able to
         // view the target's garage.
         async let pendingTask = friendService.hasPendingRequest(to: userID)
 
-        let (profile, statsPrivate, friends, pending) = try await (
-            profileTask, statsPrivateTask, isFriendsTask, pendingTask
+        let (profile, statsPrivate, friends, friendshipID, pending) = try await (
+            profileTask, statsPrivateTask, isFriendsTask, friendshipIDTask, pendingTask
         )
         try Task.checkCancellation()
         self.profile = profile
         self.isPrivate = statsPrivate
         self.isFriends = friends
+        self.activeFriendshipID = friendshipID
         self.hasPendingFriendRequest = pending
         loadErrorMessage = nil
 
@@ -628,6 +634,25 @@ final class GarageViewModel: ObservableObject {
             actionErrorMessage = nil
         } catch {
             hasPendingFriendRequest = false
+            actionErrorMessage = error.localizedDescription
+        }
+    }
+
+    /// Removes the accepted friendship with the profile being viewed.
+    /// Optimistic: clears `isFriends`/`activeFriendshipID` immediately and
+    /// reverts on failure.
+    func removeFriend() async {
+        guard let friendshipID = activeFriendshipID else { return }
+        isFriends = false
+        activeFriendshipID = nil
+        friendsCount = max(0, friendsCount - 1)
+        do {
+            try await friendService.removeFriendship(friendshipID: friendshipID)
+            actionErrorMessage = nil
+        } catch {
+            isFriends = true
+            activeFriendshipID = friendshipID
+            friendsCount += 1
             actionErrorMessage = error.localizedDescription
         }
     }

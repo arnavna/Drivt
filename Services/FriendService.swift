@@ -390,6 +390,35 @@ final class FriendService {
         return !sentRows.isEmpty || !receivedRows.isEmpty
     }
 
+    /// Returns the `id` of the accepted friendship row between the current
+    /// user and `userID`, or `nil` if none exists. Used to obtain the ID
+    /// needed by `removeFriendship(friendshipID:)`.
+    func friendshipID(with userID: UUID) async throws -> UUID? {
+        let myID = try await requireUserID()
+        guard myID != userID else { return nil }
+
+        async let sent: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("requester_id", value: myID)
+            .eq("addressee_id", value: userID)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        async let received: [Friendship] = supabase
+            .from("friendships")
+            .select()
+            .eq("requester_id", value: userID)
+            .eq("addressee_id", value: myID)
+            .eq("status", value: FriendshipStatus.accepted.rawValue)
+            .execute()
+            .value
+
+        let (sentRows, receivedRows) = try await (sent, received)
+        return (sentRows + receivedRows).first?.id
+    }
+
     // MARK: - Remove
 
     /// Deletes an accepted friendship row outright (as opposed to

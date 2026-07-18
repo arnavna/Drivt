@@ -326,44 +326,17 @@ struct GarageView: View {
                 }
                 .frame(maxWidth: .infinity)
 
-                // Edit/Share are only meaningful for your own profile; someone
-                // else's profile gets a single Add Friend action in that same
-                // space instead (hidden once already friends — there's
-                // nothing to add). Both size to this column's width, not the
-                // full screen.
-                if viewModel.isCurrentUser {
-                    HStack(spacing: 12) {
-                        Button("Edit Profile") { showEditProfileSheet = true }
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 5)
-                            .background(Color(.systemGray6))
-                            .foregroundColor(.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-
-                        Button("Share Profile") { showShareProfileSheet = true }
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 5)
-                            .background(Color(.systemGray6))
-                            .foregroundColor(.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-                } else if !viewModel.isFriends {
-                    Button {
-                        Task { await viewModel.sendFriendRequest() }
-                    } label: {
-                        Text(viewModel.hasPendingFriendRequest ? "Pending" : "Add Friend")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(viewModel.hasPendingFriendRequest ? Color(.systemGray6) : GAC.blue)
-                            .foregroundColor(.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(viewModel.hasPendingFriendRequest)
+                HStack(spacing: 12) {
+                    leftActionButton
+                    Button("Share Profile") { showShareProfileSheet = true }
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                        .background(Color(.systemGray6))
+                        .foregroundColor(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
+                .buttonStyle(.plain)
             }
             .frame(maxWidth: .infinity, alignment: .center)
         }
@@ -393,6 +366,45 @@ struct GarageView: View {
             Text(title)
                 .font(.caption)
                 .foregroundColor(GAC.textFaint)
+        }
+    }
+
+    @ViewBuilder
+    private var leftActionButton: some View {
+        if viewModel.isCurrentUser {
+            Button("Edit Profile") { showEditProfileSheet = true }
+                .font(.caption.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 5)
+                .background(Color(.systemGray6))
+                .foregroundColor(.white)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+        } else if viewModel.isFriends {
+            Button {
+                Task { await viewModel.removeFriend() }
+            } label: {
+                Text("Remove Friend")
+                    .font(.caption.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 5)
+                    .foregroundColor(.red)
+                    .background(Color.black)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.red.opacity(0.6), lineWidth: 1))
+            }
+        } else {
+            Button {
+                Task { await viewModel.sendFriendRequest() }
+            } label: {
+                Text(viewModel.hasPendingFriendRequest ? "Pending" : "Add Friend")
+                    .font(.caption.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 5)
+                    .background(viewModel.hasPendingFriendRequest ? Color(.systemGray6) : GAC.blue)
+                    .foregroundColor(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .disabled(viewModel.hasPendingFriendRequest)
         }
     }
 
