@@ -71,14 +71,14 @@ struct FriendsListView: View {
             Button {
                 pendingRemoval = entry
             } label: {
-                Text("Friends")
+                Text("Remove")
                     .font(.caption.weight(.semibold))
-                    .foregroundColor(GAC.textMain)
+                    .foregroundColor(.red)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
-                    .background(GAC.raised)
-                    .cornerRadius(8)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(GAC.border, lineWidth: 1))
+                    .background(Color.black)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.red.opacity(0.6), lineWidth: 1))
             }
         }
         .padding(.vertical, 10)

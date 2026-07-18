@@ -159,6 +159,30 @@ final class FriendService {
         return !rows.isEmpty
     }
 
+    /// Returns the set of user IDs to whom the current user has sent a
+    /// still-pending friend request. Used for bulk per-row status lookups
+    /// in friends list views without N+1 individual `hasPendingRequest` calls.
+    func fetchSentPendingRecipientIDs() async throws -> Set<UUID> {
+        let myID = try await requireUserID()
+        struct Row: Decodable { let addresseeID: UUID
+            enum CodingKeys: String, CodingKey { case addresseeID = "addressee_id" }
+        }
+        let rows: [Row] = try await supabase
+            .from("friendships")
+            .select("addressee_id")
+            .eq("requester_id", value: myID)
+            .eq("status", value: FriendshipStatus.pending.rawValue)
+            .execute()
+            .value
+        return Set(rows.map(\.addresseeID))
+    }
+
+    /// The signed-in user's own ID. Exposed so callers outside the service
+    /// layer can resolve "is this row me?" without raw Supabase access.
+    func currentUserID() async throws -> UUID {
+        try await requireUserID()
+    }
+
     // MARK: - Incoming requests
 
     /// Returns pending rows where the current user is the addressee,
