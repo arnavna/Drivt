@@ -63,6 +63,7 @@ private struct AddCarWizardView: View {
     @State private var rawImageForCropping: UIImage?
     @State private var showImageCropper = false
     @State private var cropperID = UUID()
+    @State private var pendingCroppedImage: UIImage?
 
     // Step 2
     @State private var make = ""
@@ -226,7 +227,15 @@ private struct AddCarWizardView: View {
                 showImageCropper = true
             }
         }
-        .fullScreenCover(isPresented: $showImageCropper) {
+        .fullScreenCover(isPresented: $showImageCropper, onDismiss: {
+            // onDismiss fires after the cover animation fully completes and
+            // the underlying view is visible — the only reliable moment to
+            // set selectedImage so SwiftUI re-renders the preview correctly.
+            if let pending = pendingCroppedImage {
+                selectedImage = pending
+                pendingCroppedImage = nil
+            }
+        }) {
             if let rawImageForCropping {
                 CarImageCropperView(
                     image: rawImageForCropping,
@@ -236,15 +245,9 @@ private struct AddCarWizardView: View {
                         selectedPhotoItem = nil
                     },
                     onConfirm: { cropped in
+                        pendingCroppedImage = cropped
                         showImageCropper = false
                         self.rawImageForCropping = nil
-                        // Defer into its own update cycle so the re-render
-                        // fires after the cover has dismissed, not during
-                        // the dismissal animation where SwiftUI batches the
-                        // writes and skips a second pass.
-                        Task { @MainActor in
-                            selectedImage = cropped
-                        }
                     }
                 )
                 .id(cropperID)
