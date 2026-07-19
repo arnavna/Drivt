@@ -236,9 +236,15 @@ private struct AddCarWizardView: View {
                         selectedPhotoItem = nil
                     },
                     onConfirm: { cropped in
-                        selectedImage = cropped
                         showImageCropper = false
                         self.rawImageForCropping = nil
+                        // Defer into its own update cycle so the re-render
+                        // fires after the cover has dismissed, not during
+                        // the dismissal animation where SwiftUI batches the
+                        // writes and skips a second pass.
+                        Task { @MainActor in
+                            selectedImage = cropped
+                        }
                     }
                 )
                 .id(cropperID)
