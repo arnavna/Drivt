@@ -53,9 +53,10 @@ struct GarageCarGridCell: View {
                         .padding(.vertical, 4)
                 }
             }
+            .frame(height: 80)
 
             // Text block — takes its natural height; the ZStack above
-            // expands to fill whatever remains of the card.
+            // is fixed at 80pt so the cell height never varies with image load state.
             VStack(alignment: .leading, spacing: 3) {
                 Text(car.displayTitle)
                     .font(.system(size: 14, weight: .semibold))

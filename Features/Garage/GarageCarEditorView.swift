@@ -921,10 +921,13 @@ private struct ColorPickerBridge: UIViewControllerRepresentable {
         picker.supportsAlpha = false
         picker.view.backgroundColor = .systemBackground
         picker.delegate = context.coordinator
+        picker.isModalInPresentation = false
         return picker
     }
 
-    func updateUIViewController(_ uiViewController: UIColorPickerViewController, context: Context) {}
+    func updateUIViewController(_ uiViewController: UIColorPickerViewController, context: Context) {
+        uiViewController.isModalInPresentation = false
+    }
 
     class Coordinator: NSObject, UIColorPickerViewControllerDelegate {
         let parent: ColorPickerBridge
