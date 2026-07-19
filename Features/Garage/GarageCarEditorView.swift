@@ -600,8 +600,8 @@ private struct AddCarWizardView: View {
                 Image(uiImage: selectedImage)
                     .resizable()
                     .scaledToFill()
-                    .frame(height: 180)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 180, maxHeight: 180)
+                    .clipped()
                     .clipShape(RoundedRectangle(cornerRadius: 12))
             } else if let urlString = existingImageURL,
                       let url = URL(string: urlString)?.supabaseThumbnail(width: 400, height: 180) {
@@ -614,8 +614,8 @@ private struct AddCarWizardView: View {
                 }
                 .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 180))])
                 .animation(.easeInOut(duration: 0.25))
-                .frame(height: 180)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 180, maxHeight: 180)
+                .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             }
 
