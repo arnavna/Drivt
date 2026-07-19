@@ -53,6 +53,7 @@ struct CarCarouselSection: View {
                     emptySubtitle: isCurrentUser ? "Show off the car you drive every day" : "Check back later"
                 )
                 .frame(height: 234)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
                 .padding(.horizontal, 16)
                 .opacity(isReordering ? (selectedSwapIndex == 0 ? 1.0 : 0.7) : 1.0)
                 .scaleEffect(isReordering && selectedSwapIndex == 0 ? 1.03 : 1.0)

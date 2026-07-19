@@ -74,7 +74,8 @@ struct GarageCarCard: View {
                         .padding(12)
                 }
             }
-            .frame(height: 160)
+            .frame(maxHeight: .infinity)
+            .clipped()
             .overlay(alignment: .topLeading) {
                 if car != nil {
                     // `GarageHeroBadge` picks WCAG-contrasting text color
@@ -163,6 +164,7 @@ struct GarageCarCard: View {
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 12)
+            .layoutPriority(1)
         }
         .background(heroGradient)
         .cornerRadius(12)
