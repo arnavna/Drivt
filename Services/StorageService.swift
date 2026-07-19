@@ -59,20 +59,22 @@ struct StorageService {
         return "\(publicURL.absoluteString)?t=\(Int(Date().timeIntervalSince1970))"
     }
 
-    /// Same approach as `CarRecognitionService.resized` — redrawing into a
-    /// fresh bitmap (rather than resizing in place) also strips EXIF/
-    /// location metadata the original `UIImage` would otherwise carry
-    /// through to Storage.
+    /// Redraws `image` into a fresh CGImage-backed bitmap, downscaling if the
+    /// longest pixel side exceeds `maxDimension`. Always redraws — even when
+    /// no downscale is needed — so the output always has a valid `cgImage`
+    /// (UIImages from SwiftUI's ImageRenderer can lack one, causing
+    /// `jpegData` to return nil). Also strips EXIF/GPS on every path, not
+    /// just when downscaling. Measures in pixels (size × scale) so hi-DPI
+    /// inputs (e.g. ImageRenderer at scale=2) are handled correctly.
     private static func resized(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
-        let longestSide = max(image.size.width, image.size.height)
-        guard longestSide > maxDimension else { return image }
-
-        let scale = maxDimension / longestSide
-        let newSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let pixelWidth  = image.size.width  * image.scale
+        let pixelHeight = image.size.height * image.scale
+        let longestSide = max(pixelWidth, pixelHeight)
+        let ratio = longestSide > maxDimension ? maxDimension / longestSide : 1
+        let newSize = CGSize(width: pixelWidth * ratio, height: pixelHeight * ratio)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let renderer = UIGraphicsImageRenderer(size: newSize, format: format)
-        return renderer.image { _ in
+        return UIGraphicsImageRenderer(size: newSize, format: format).image { _ in
             image.draw(in: CGRect(origin: .zero, size: newSize))
         }
     }
