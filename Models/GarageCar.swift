@@ -29,6 +29,7 @@ struct GarageCar: Identifiable, Sendable, Equatable {
     var nickname: String?
     var notes: String?
     var imageURL: String?
+    var usesSilhouette: Bool = false
     let createdAt: Date
     var sortOrder: Int
 
@@ -76,9 +77,10 @@ extension GarageCar: Codable {
         case ownerID   = "owner_id"
         case carType   = "car_type"
         case make, model, year, color, nickname, notes
-        case imageURL  = "image_url"
-        case createdAt = "created_at"
-        case sortOrder = "sort_order"
+        case imageURL       = "image_url"
+        case usesSilhouette = "use_silhouette"
+        case createdAt      = "created_at"
+        case sortOrder      = "sort_order"
     }
 
     init(from decoder: Decoder) throws {
@@ -92,8 +94,9 @@ extension GarageCar: Codable {
         color     = try c.decodeIfPresent(String.self, forKey: .color)
         nickname  = try c.decodeIfPresent(String.self, forKey: .nickname)
         notes     = try c.decodeIfPresent(String.self, forKey: .notes)
-        imageURL  = try c.decodeIfPresent(String.self, forKey: .imageURL)
-        createdAt = try c.decode(Date.self,         forKey: .createdAt)
-        sortOrder = (try? c.decodeIfPresent(Int.self,  forKey: .sortOrder)) ?? 0
+        imageURL       = try c.decodeIfPresent(String.self, forKey: .imageURL)
+        usesSilhouette = (try? c.decodeIfPresent(Bool.self, forKey: .usesSilhouette)) ?? false
+        createdAt      = try c.decode(Date.self,            forKey: .createdAt)
+        sortOrder      = (try? c.decodeIfPresent(Int.self,  forKey: .sortOrder)) ?? 0
     }
 }
