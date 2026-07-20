@@ -144,7 +144,8 @@ struct GarageCarDetailView: View {
                 .fill(GAC.surface)
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(GAC.border, lineWidth: 1))
 
-            if let urlString = displayCar.imageURL,
+            if !displayCar.usesSilhouette,
+               let urlString = displayCar.imageURL,
                let url = URL(string: urlString)?.supabaseThumbnail(width: 400, height: 145) {
                 LazyImage(url: url) { state in
                     if let image = state.image {
