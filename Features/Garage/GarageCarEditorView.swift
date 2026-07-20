@@ -63,6 +63,7 @@ private struct AddCarWizardView: View {
     @State private var rawImageForCropping: UIImage?
     @State private var showImageCropper = false
     @State private var cropperID = UUID()
+    @State private var isLoadingPhoto = false
 
     // Step 2
     @State private var make = ""
@@ -210,7 +211,10 @@ private struct AddCarWizardView: View {
         .preferredColorScheme(.dark)
         .task { await loadCatalog() }
         .onChange(of: selectedPhotoItem) { _, newItem in
+            guard newItem != nil else { return }
+            isLoadingPhoto = true
             Task {
+                defer { isLoadingPhoto = false }
                 guard let data = try? await newItem?.loadTransferable(type: Data.self),
                       let image = UIImage(data: data) else { return }
                 let prepared = await Task.detached(priority: .userInitiated) {
@@ -291,7 +295,9 @@ private struct AddCarWizardView: View {
 
                 // Pure SwiftUI image layer — decoupled from PhotosPicker so
                 // UIKit's picker internals can't interfere with re-renders.
-                if let selectedImage {
+                if isLoadingPhoto {
+                    AppSpinner(size: 32)
+                } else if let selectedImage {
                     Image(uiImage: selectedImage)
                         .resizable()
                         .scaledToFill()
@@ -328,10 +334,11 @@ private struct AddCarWizardView: View {
             .aspectRatio(2.35, contentMode: .fit)
             .frame(maxWidth: .infinity)
 
-            if selectedImage != nil {
+            if selectedImage != nil || existingImageURL != nil {
                 Button {
                     selectedImage = nil
                     selectedPhotoItem = nil
+                    existingImageURL = nil
                 } label: {
                     Label("Remove photo", systemImage: "xmark.circle")
                         .font(.subheadline)
