@@ -14,9 +14,11 @@ struct WelcomeView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                // 1. Logo + app subheader — untouched.
+                // 1. Logo, alone (no tagline) — a bit more top space so the
+                // smaller mark sits lower and more centered in the header
+                // area rather than hugging the safe area edge.
                 Spacer()
-                    .frame(height: 40)
+                    .frame(height: 56)
 
                 header
 
@@ -30,12 +32,17 @@ struct WelcomeView: View {
                 FeatureShowcase()
 
                 // 4–5. Page dots live inside FeatureShowcase's own frame;
-                // this flexible spacer just gives the button area room to
-                // breathe, using the free space lower on the screen instead
-                // of cramming everything toward the top.
-                Spacer(minLength: 24)
+                // just a small, fixed gap here (not a flexible spacer) so
+                // the CTA stack sits close beneath the dots instead of
+                // floating down toward the bottom of the screen. The
+                // trailing Spacer() below absorbs the rest of the free
+                // space instead.
+                Spacer()
+                    .frame(height: 20)
 
                 actions
+
+                Spacer()
             }
             .padding(.horizontal, 24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -68,20 +75,12 @@ struct WelcomeView: View {
     }
 
     private var header: some View {
-        VStack(spacing: 16) {
-            Image("drivt-logo-transparent")
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(height: 92)
-                .foregroundColor(AppColor.accentRed)
-
-            Text("Spot rare cars. Build your garage.")
-                .font(.title3)
-                .fontWeight(.bold)
-                .foregroundColor(AppColor.textMain)
-                .multilineTextAlignment(.center)
-        }
+        Image("drivt-logo-transparent")
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(height: 66)
+            .foregroundColor(AppColor.accentRed)
     }
 
     private var actions: some View {
@@ -111,7 +110,6 @@ struct WelcomeView: View {
             .font(.subheadline)
             .padding(.top, 2)
         }
-        .padding(.bottom, 40)
     }
 }
 
@@ -147,15 +145,16 @@ private struct FeatureShowcase: View {
 
     private let autoRotateTimer = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
 
-    /// Tall enough to hold every preview card at its natural height —
-    /// `DreamCarSection`'s hero (the tallest of the three) lands around
-    /// 280–290pt, `OnboardingLeaderboardCard`'s `ActiveGameView`-styled rows
-    /// around 260pt — without clipping into real content. A few points of
-    /// headroom above the tallest estimate since these are arithmetic
-    /// estimates, not a measured layout pass. Keeps the carousel's overall
+    /// Sized off `OnboardingGarageCard` ("Build Your Garage"), the tallest
+    /// of the three now that its "THE BIG ONE" label is hidden (hero card
+    /// ~234pt + section padding ~24pt, lands around 258pt) — with a few
+    /// points of headroom since this is an arithmetic estimate, not a
+    /// measured layout pass. `OnboardingSpotCard` (~206pt) and
+    /// `OnboardingLeaderboardCard` (~222pt, footer link removed) both fit
+    /// comfortably inside without clipping. Keeps the carousel's overall
     /// size perfectly stable across all three tabs instead of resizing per
     /// page.
-    private let cardHeight: CGFloat = 310
+    private let cardHeight: CGFloat = 270
 
     /// Explicit total height for the whole `TabView` page (title +
     /// description + `cardHeight` + the paddings between them, see
@@ -167,7 +166,9 @@ private struct FeatureShowcase: View {
     /// `WelcomeView.header` above it, regardless of how much spacing sat
     /// between them — the box itself was under-sized, not just
     /// mispositioned. An explicit frame here removes that ambiguity.
-    private let carouselHeight: CGFloat = 470
+    /// Retuned down from 470 alongside the smaller, non-bold description
+    /// text and the shorter `cardHeight` above.
+    private let carouselHeight: CGFloat = 430
 
     var body: some View {
         TabView(selection: $selection) {
@@ -218,17 +219,11 @@ private struct FeatureShowcase: View {
             VStack(spacing: 10) {
                 Text(feature.title)
                     .font(.system(.title2, design: .rounded).weight(.heavy))
-                    .foregroundColor(AppColor.accentRed)
-                    .shadow(color: AppColor.accentRed.opacity(0.45), radius: 14, x: 0, y: 6)
+                    .foregroundColor(.white)
 
-                // Matches WelcomeView.header's own subheader exactly
-                // (font/weight/color/alignment) — same typographic voice
-                // top-to-bottom on this screen instead of two different
-                // "secondary text" treatments.
                 Text(feature.description)
-                    .font(.title3)
-                    .fontWeight(.bold)
-                    .foregroundColor(AppColor.textMain)
+                    .font(.subheadline)
+                    .foregroundColor(.white.opacity(0.7))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 16)

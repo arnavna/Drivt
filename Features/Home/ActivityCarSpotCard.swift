@@ -14,6 +14,7 @@
 import SwiftUI
 import NukeUI
 import Nuke
+import UIKit
 
 struct ActivityCarSpotCard: View {
     let spot: SpotActivity
@@ -226,7 +227,7 @@ struct ActivityCarSpotCard: View {
             Text(spot.timeAgo)
             if let place = spot.spot.locationLabel, !place.isEmpty {
                 Text("·")
-                Image(systemName: "mappin")
+                Image(systemName: "pin.fill")
                     .font(.system(size: 10, weight: .semibold))
                 Text(place)
             }
@@ -432,11 +433,25 @@ struct ActivitySpotPhotoViewer: View {
     var localImage: Image? = nil
     @Environment(\.dismiss) private var dismiss
 
+    /// Resolved once (locally rendered from `localImage`, or fetched via
+    /// Nuke's imperative `ImagePipeline`) so `ZoomableImageView` — the UIKit
+    /// zoom surface below — always has a concrete `UIImage` to size its
+    /// pinch/pan math against, rather than an async SwiftUI image view.
+    /// `nil` covers both "still loading" and "failed/no photo", same as the
+    /// old `LazyImage` placeholder branch did.
+    @State private var resolvedImage: UIImage?
+
+    private let photoBoxHeight: CGFloat = 420
+    private let maxZoomScale: CGFloat = 3.0
+
     var body: some View {
         ZStack {
             // Tapping anywhere on the black background dismisses; `photo`
-            // below adds its own no-op tap gesture so a tap that lands on
-            // the photo itself doesn't fall through to this one.
+            // below is a real UIKit subview (`ZoomableImageView`), which —
+            // simply by existing as an opaque view in the hierarchy —
+            // already blocks a tap on the photo from falling through to
+            // this scrim, without needing an explicit no-op gesture the way
+            // the old pure-SwiftUI version did.
             Color.black.ignoresSafeArea()
                 .onTapGesture { dismiss() }
 
@@ -444,7 +459,6 @@ struct ActivitySpotPhotoViewer: View {
                 Spacer(minLength: 0)
 
                 photo
-                    .onTapGesture {}
 
                 captionText
                     .lineLimit(2)
@@ -457,31 +471,40 @@ struct ActivitySpotPhotoViewer: View {
             closeButton
         }
         .statusBarHidden()
+        .task { await loadImageIfNeeded() }
     }
 
     @ViewBuilder
     private var photo: some View {
-        ZStack {
-            if let localImage {
-                localImage.resizable().scaledToFit()
-            } else if let urlString = spot.spot.imageURL,
-               let url = URL(string: urlString)?.supabaseThumbnail(width: 700, height: 700, quality: 80, resize: .contain) {
-                LazyImage(url: url) { state in
-                    if let image = state.image {
-                        image.resizable().scaledToFit()
-                    } else {
-                        SpotPhotoPlaceholder(caption: "full spotted photo", uppercased: false)
-                    }
-                }
-                .animation(.easeInOut(duration: 0.25))
+        SwiftUI.Group {
+            if let resolvedImage {
+                ZoomableImageView(image: resolvedImage, maxScale: maxZoomScale)
             } else {
                 SpotPhotoPlaceholder(caption: "full spotted photo", uppercased: false)
             }
         }
-        .frame(height: 420)
+        .frame(height: photoBoxHeight)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 20)
         .clipShape(RoundedRectangle(cornerRadius: 20))
+    }
+
+    @MainActor
+    private func loadImageIfNeeded() async {
+        if let localImage {
+            // `ImageRenderer` rasterizes the bundled SwiftUI `Image` at its
+            // own intrinsic (native asset) size — the only public way to
+            // get a `UIImage` back out of an opaque `Image` value.
+            resolvedImage = ImageRenderer(content: localImage).uiImage
+            return
+        }
+        guard let urlString = spot.spot.imageURL,
+              let url = URL(string: urlString)?.supabaseThumbnail(width: 700, height: 700, quality: 80, resize: .contain)
+        else { return }
+        // Same capped/resized URL the old `LazyImage` call used — still
+        // routed through Nuke's shared pipeline, so this shares its cache
+        // with every other Nuke-backed image in the app.
+        resolvedImage = try? await ImagePipeline.shared.image(for: url)
     }
 
     private var closeButton: some View {
@@ -514,6 +537,232 @@ struct ActivitySpotPhotoViewer: View {
             text = text + Text(" in \(place)").font(.subheadline).foregroundColor(.white.opacity(0.7))
         }
         return text
+    }
+}
+
+// MARK: - Zoomable photo (UIKit bridge)
+
+/// `UIViewRepresentable` wrapper around `ZoomableImageContainerView` — real
+/// `UIPinchGestureRecognizer`/`UIPanGestureRecognizer`/`UITapGestureRecognizer`
+/// instances so pinch/double-tap can anchor to true touch coordinates
+/// (`location(in:)`), which SwiftUI's `MagnificationGesture` never exposes.
+struct ZoomableImageView: UIViewRepresentable {
+    let image: UIImage
+    var maxScale: CGFloat = 3.0
+
+    func makeUIView(context: Context) -> ZoomableImageContainerView {
+        let view = ZoomableImageContainerView(maxScale: maxScale)
+        view.setImage(image)
+        return view
+    }
+
+    func updateUIView(_ uiView: ZoomableImageContainerView, context: Context) {
+        uiView.maxScale = maxScale
+        uiView.setImage(image)
+    }
+}
+
+/// Hosts a single `UIImageView` and owns its own `scale`/`offset` — the
+/// same conceptual model `ActivitySpotPhotoViewer` used with SwiftUI's
+/// `scaleEffect`/`.offset` before this was ported to UIKit, just now driven
+/// by gesture recognizers that report real touch locations. Deliberately
+/// frame-based rather than Auto Layout: `imageView`'s frame is set once
+/// (`layoutSubviews`), then only its `.transform`/`.center` are touched
+/// from gestures afterward — Auto Layout constraints would fight a
+/// transform-driven `.center` on every layout pass.
+final class ZoomableImageContainerView: UIView, UIGestureRecognizerDelegate {
+    var maxScale: CGFloat
+
+    private let imageView = UIImageView()
+    private var scale: CGFloat = 1
+    private var offset: CGPoint = .zero
+    private var didLayoutImageView = false
+
+    /// Baseline recorded once at the start of a pinch so the whole gesture
+    /// resolves relative to it (mirrors `MagnificationGesture`'s `lastScale`
+    /// bookkeeping from the earlier pure-SwiftUI version).
+    private var pinchStartScale: CGFloat = 1
+
+    private let doubleTapScale: CGFloat = 2.5
+
+    init(maxScale: CGFloat) {
+        self.maxScale = maxScale
+        super.init(frame: .zero)
+        clipsToBounds = true
+
+        imageView.contentMode = .scaleAspectFit
+        imageView.isUserInteractionEnabled = true
+        addSubview(imageView)
+
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+        pinch.delegate = self
+        addGestureRecognizer(pinch)
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        pan.minimumNumberOfTouches = 1
+        pan.delegate = self
+        addGestureRecognizer(pan)
+
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        addGestureRecognizer(doubleTap)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // Sized once against the container's own bounds; every zoom/pan
+        // update after that only touches `.transform`/`.center`, never the
+        // frame, so an in-progress gesture never gets stomped by a later
+        // layout pass.
+        guard !didLayoutImageView, bounds.width > 0, bounds.height > 0 else { return }
+        imageView.frame = bounds
+        didLayoutImageView = true
+    }
+
+    func setImage(_ image: UIImage) {
+        guard imageView.image !== image else { return }
+        imageView.image = image
+        scale = 1
+        offset = .zero
+        applyTransform()
+    }
+
+    // MARK: - Simultaneous recognition
+
+    /// Lets pinch and pan drive the same transform at once — a two-finger
+    /// zoom-and-drag should read as one continuous gesture, not a sequence
+    /// of separate ones.
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        true
+    }
+
+    // MARK: - Pinch (centroid-anchored)
+
+    @objc private func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
+        switch recognizer.state {
+        case .began:
+            pinchStartScale = scale
+
+        case .changed:
+            let anchor = recognizer.location(in: self)
+            let newScale = min(max(pinchStartScale * recognizer.scale, 1), maxScale)
+            offset = anchoredOffset(forNewScale: newScale, anchor: anchor)
+            scale = newScale
+            applyTransform()
+
+        case .ended, .cancelled, .failed:
+            snapToBoundsIfNeeded()
+
+        default:
+            break
+        }
+    }
+
+    // MARK: - Pan (zoomed-in only)
+
+    @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
+        guard scale > 1 else { return }
+        switch recognizer.state {
+        case .changed:
+            let delta = recognizer.translation(in: self)
+            recognizer.setTranslation(.zero, in: self)
+            offset = clampedOffset(CGPoint(x: offset.x + delta.x, y: offset.y + delta.y), scale: scale)
+            applyTransform()
+
+        case .ended, .cancelled, .failed:
+            snapToBoundsIfNeeded()
+
+        default:
+            break
+        }
+    }
+
+    // MARK: - Double tap (touch-anchored)
+
+    @objc private func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
+        let anchor = recognizer.location(in: self)
+        let targetScale: CGFloat = scale > 1 ? 1 : doubleTapScale
+        let targetOffset = targetScale > 1 ? anchoredOffset(forNewScale: targetScale, anchor: anchor) : .zero
+
+        UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+            self.scale = targetScale
+            self.offset = targetOffset
+            self.applyTransform()
+        }
+    }
+
+    // MARK: - Shared math
+
+    /// Solves for the offset that keeps the content point currently under
+    /// `anchor` fixed on screen as scale changes from the current `scale`
+    /// to `newScale` — the same "zoom toward touch, not toward center"
+    /// formula for both live pinch and double-tap, just fed a live
+    /// recognizer-reported centroid in the pinch case and a tap location in
+    /// the double-tap case.
+    private func anchoredOffset(forNewScale newScale: CGFloat, anchor: CGPoint) -> CGPoint {
+        let boundsCenter = CGPoint(x: bounds.midX, y: bounds.midY)
+        // Content-space vector (at scale 1) currently sitting under the anchor.
+        let contentVector = CGPoint(
+            x: (anchor.x - boundsCenter.x - offset.x) / scale,
+            y: (anchor.y - boundsCenter.y - offset.y) / scale
+        )
+        let proposed = CGPoint(
+            x: anchor.x - boundsCenter.x - contentVector.x * newScale,
+            y: anchor.y - boundsCenter.y - contentVector.y * newScale
+        )
+        return clampedOffset(proposed, scale: newScale)
+    }
+
+    /// Springs back to a clean 1.0x/centered state once a gesture ends at
+    /// (or below) the zoomed-out floor, rather than leaving a fractional
+    /// scale or a stray offset with nothing zoomed in to justify it.
+    private func snapToBoundsIfNeeded() {
+        guard scale <= 1 else { return }
+        UIView.animate(withDuration: 0.2) {
+            self.scale = 1
+            self.offset = .zero
+            self.applyTransform()
+        }
+    }
+
+    private func applyTransform() {
+        let boundsCenter = CGPoint(x: bounds.midX, y: bounds.midY)
+        imageView.transform = CGAffineTransform(scaleX: scale, y: scale)
+        imageView.center = CGPoint(x: boundsCenter.x + offset.x, y: boundsCenter.y + offset.y)
+    }
+
+    /// Bounds panning to the actual `.scaleAspectFit`-rendered image rect
+    /// (not just the container box) — since the real pixel size is known
+    /// synchronously here (unlike the async SwiftUI/Nuke loading path),
+    /// this clamps against the image's true on-screen bounds rather than
+    /// approximating with the container's own frame.
+    private func clampedOffset(_ proposed: CGPoint, scale: CGFloat) -> CGPoint {
+        guard let image = imageView.image, image.size.width > 0, image.size.height > 0 else { return .zero }
+        let containerSize = bounds.size
+        guard containerSize.width > 0, containerSize.height > 0 else { return .zero }
+
+        let imageAspect = image.size.width / image.size.height
+        let containerAspect = containerSize.width / containerSize.height
+        let fittedSize: CGSize
+        if imageAspect > containerAspect {
+            fittedSize = CGSize(width: containerSize.width, height: containerSize.width / imageAspect)
+        } else {
+            fittedSize = CGSize(width: containerSize.height * imageAspect, height: containerSize.height)
+        }
+
+        let maxX = max(0, (fittedSize.width * scale - containerSize.width) / 2)
+        let maxY = max(0, (fittedSize.height * scale - containerSize.height) / 2)
+        return CGPoint(
+            x: min(max(proposed.x, -maxX), maxX),
+            y: min(max(proposed.y, -maxY), maxY)
+        )
     }
 }
 

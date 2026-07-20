@@ -97,7 +97,8 @@ struct OnboardingGarageCard: View {
             onDelete: { _ in },
             allowAdd: false,
             allowEdit: false,
-            heroAccentColorOverride: AppColor.accentRed
+            heroAccentColorOverride: AppColor.accentRed,
+            showHeroLabel: false
         )
     }
 }
@@ -108,8 +109,7 @@ struct OnboardingGarageCard: View {
 /// pair, which isn't used by any real screen anymore. Same rank-circle
 /// (gold #1 badge), avatar, name, and bold point-total layout/colors as the
 /// live in-game leaderboard. Avatar tap is inert (`AvatarView.onTap` left
-/// nil); "View full leaderboard" is a no-op — nothing real to navigate to
-/// during onboarding.
+/// nil). No footer/CTA — nothing real to navigate to during onboarding.
 struct OnboardingLeaderboardCard: View {
     private let entries: [GameLeaderboardEntry] = [
         GameLeaderboardEntry(
@@ -140,20 +140,6 @@ struct OnboardingLeaderboardCard: View {
                     row(entry, rank: index + 1)
                 }
             }
-
-            Button(action: {}) {
-                HStack {
-                    Text("View full leaderboard")
-                        .font(.caption.weight(.medium))
-                        .foregroundColor(GC.textMuted)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption)
-                        .foregroundColor(GC.textFaint)
-                }
-                .padding(.top, 4)
-            }
-            .buttonStyle(.plain)
         }
         .padding(16)
         .background(GC.surface)
