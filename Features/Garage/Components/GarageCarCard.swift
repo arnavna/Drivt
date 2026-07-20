@@ -75,7 +75,7 @@ struct GarageCarCard: View {
                         .padding(12)
                 }
             }
-            .frame(height: imageHeight)
+            .frame(maxHeight: .infinity)
             .clipped()
             .overlay(alignment: .topLeading) {
                 if car != nil {
@@ -162,6 +162,7 @@ struct GarageCarCard: View {
                             .padding(.top, 6)
                     }
                 }
+
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 12)
@@ -205,17 +206,6 @@ struct GarageCarCard: View {
     /// previous static look.
     private var accentColor: Color {
         car?.mappedColor ?? GAC.blue
-    }
-
-    // Notes (up to 3 lines ~54pt) need more vertical room than mods alone,
-    // so the image area steps down in two tiers to keep all text visible
-    // within the fixed 234pt card boundary.
-    private var imageHeight: CGFloat {
-        let hasNotes = !(car?.notes?.isEmpty ?? true)
-        let hasMods  = !modifications.isEmpty
-        if hasNotes { return 100 }
-        if hasMods  { return 120 }
-        return 160
     }
 
 }
