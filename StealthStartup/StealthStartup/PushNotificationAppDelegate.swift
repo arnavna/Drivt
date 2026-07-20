@@ -4,15 +4,12 @@ import UserNotifications
 /// Bridges the two APNs callbacks that only exist on `UIApplicationDelegate`
 /// (SwiftUI's `App` protocol has no equivalent) into `PushTokenService`, and
 /// (via the `UNUserNotificationCenterDelegate` extension below) controls
-/// foreground presentation + tap routing for both remote and local
-/// (`ReminderService`) notifications. Wired in via `@UIApplicationDelegateAdaptor`
-/// in `StealthStartupApp`.
+/// foreground presentation + tap routing for remote notifications. Wired in
+/// via `@UIApplicationDelegateAdaptor` in `StealthStartupApp`.
 ///
 /// Registration itself (`UIApplication.shared.registerForRemoteNotifications()`)
-/// is triggered from `StealthStartupApp`'s launch `.task`, alongside the
-/// existing local-reminder authorization request — both share the same
-/// `UNUserNotificationCenter` permission prompt, so there's no separate
-/// APNs-specific alert shown to the user.
+/// is triggered from `StealthStartupApp`'s launch `.task`, right after the
+/// `UNUserNotificationCenter` authorization request.
 final class PushNotificationAppDelegate: NSObject, UIApplicationDelegate {
 
     /// Handed in from `StealthStartupApp`'s launch `.task` right after both

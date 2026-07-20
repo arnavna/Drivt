@@ -209,7 +209,7 @@ struct GarageView: View {
         .sheet(isPresented: $showShareProfileSheet) {
             if let profile = viewModel.profile {
                 ShareSheet(activityItems: [
-                    "Check out my garage on Apex.\n\n\(ReferralService.profileLinkHTTPS(userID: profile.id).absoluteString)"
+                    "Check out my garage on Drivt!\n\n\(ReferralService.profileLinkHTTPS(userID: profile.id).absoluteString)"
                 ])
                 .presentationDetents([.medium, .large])
             }

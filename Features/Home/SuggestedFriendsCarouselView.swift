@@ -331,7 +331,7 @@ enum SuggestedFriendsMockData {
         )
     ]
 
-    static let inviteShareText = "Hey! Join me on Apex...[link]"
+    static let inviteShareText = "Hey! Join me on Drivt, the car social media app for spotting cars and showing off your garage.\n\n[link]"
 }
 
 // MARK: - Previews

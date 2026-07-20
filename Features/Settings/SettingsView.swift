@@ -12,7 +12,6 @@ struct SettingsView: View {
     @State private var statsPrivate = false
     @State private var activityLocationEnabled = false
     @State private var locationSharingEnabled = true
-    @State private var remindersEnabled = ReminderService.isEnabled
     @State private var gameNotificationsEnabled = true
     @State private var friendNotificationsEnabled = true
     @State private var spotEngagementNotificationsEnabled = true
@@ -102,12 +101,6 @@ struct SettingsView: View {
                         }
 
                         Section {
-                            Toggle(isOn: remindersBinding) {
-                                Text("Daily reminder")
-                                    .foregroundColor(AppColor.textMain)
-                            }
-                            .tint(AppColor.accentRed)
-
                             Toggle(isOn: gameNotificationsBinding) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Games")
@@ -205,9 +198,6 @@ struct SettingsView: View {
         )
     }
 
-    /// `ReminderService.isEnabled` is a plain local preference (no
-    /// Supabase round-trip, unlike the toggles above), so this just
-    /// writes straight through — no loading/rollback needed.
     private var locationSharingBinding: Binding<Bool> {
         Binding(
             get: { locationSharingEnabled },
@@ -215,16 +205,6 @@ struct SettingsView: View {
                 let previous = locationSharingEnabled
                 locationSharingEnabled = newValue
                 Task { await saveLocationSharing(newValue, rollbackTo: previous) }
-            }
-        )
-    }
-
-    private var remindersBinding: Binding<Bool> {
-        Binding(
-            get: { remindersEnabled },
-            set: { newValue in
-                remindersEnabled = newValue
-                ReminderService.isEnabled = newValue
             }
         )
     }

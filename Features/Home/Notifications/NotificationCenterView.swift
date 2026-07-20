@@ -154,7 +154,7 @@ struct NotificationCenterView: View {
     /// Matches `HomeSocialViewModel.inviteMessage(referrerID:)` — same link,
     /// same copy, so the two invite entry points never diverge.
     private func inviteMessage(referrerID: UUID) -> String {
-        "Hey! Join me on Apex -- the car social app for local drives and car meets.\n\n\(ReferralService.inviteLinkHTTPS(referrerID: referrerID).absoluteString)"
+        "Hey! Join me on Drivt, the car social media app for spotting cars and showing off your garage.\n\n\(ReferralService.inviteLinkHTTPS(referrerID: referrerID).absoluteString)"
     }
 
     /// Optimistic mark-as-read fires immediately alongside routing — the two

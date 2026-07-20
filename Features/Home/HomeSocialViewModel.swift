@@ -38,7 +38,7 @@ final class HomeSocialViewModel: ObservableObject {
                 id: profile.id,
                 name: profile.displayName ?? profile.username ?? "Unknown",
                 avatarURL: profile.avatarURL.flatMap(URL.init(string:)),
-                contextSnippet: profile.username.map { "@\($0)" } ?? "New on Apex"
+                contextSnippet: profile.username.map { "@\($0)" } ?? "New on Drivt"
             )
         }
     }
@@ -61,7 +61,7 @@ final class HomeSocialViewModel: ObservableObject {
     }
 
     func inviteMessage(referrerID: UUID) -> String {
-        "Hey! Join me on Apex -- the car social app for local drives and car meets.\n\n\(inviteLink(referrerID: referrerID).absoluteString)"
+        "Hey! Join me on Drivt, the car social media app for spotting cars and showing off your garage.\n\n\(inviteLink(referrerID: referrerID).absoluteString)"
     }
 
     // Holds the active realtime channel. Nil when not subscribed.

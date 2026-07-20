@@ -39,14 +39,12 @@ struct StealthStartupApp: App {
                 .task {
                     pushDelegate.router = router
 
-                    await ReminderService.requestAuthorizationIfNeeded()
+                    try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])
 
-                    // Same permission prompt as the local reminder above
-                    // covers remote notifications too — if the user granted
-                    // it, register with APNs so a device token reaches
-                    // `PushNotificationAppDelegate` and gets uploaded via
-                    // `PushTokenService`. No-ops harmlessly on the
-                    // Simulator (no APNs support) or if permission was
+                    // If the user granted permission, register with APNs so a
+                    // device token reaches `PushNotificationAppDelegate` and
+                    // gets uploaded via `PushTokenService`. No-ops harmlessly
+                    // on the Simulator (no APNs support) or if permission was
                     // denied.
                     let settings = await UNUserNotificationCenter.current().notificationSettings()
                     if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional {
