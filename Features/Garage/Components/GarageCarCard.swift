@@ -34,7 +34,8 @@ struct GarageCarCard: View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack {
                 if let car {
-                    if let urlString = car.imageURL,
+                    if !car.usesSilhouette,
+                       let urlString = car.imageURL,
                        let url = URL(string: urlString) {
                         LazyImage(url: url) { state in
                             if let image = state.image {
@@ -165,10 +166,10 @@ struct GarageCarCard: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 12)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(heroGradient)
         .cornerRadius(12)
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(GAC.border, lineWidth: 1))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .contentShape(RoundedRectangle(cornerRadius: 12))
         .onTapGesture {
             if car != nil {
@@ -226,7 +227,7 @@ struct GarageCarCard: View {
                 id: UUID(), ownerID: UUID(), carType: .owned,
                 make: "Mazda", model: "MX-5", year: 2019, color: "Soul Red",
                 nickname: "The Weekend Car", notes: "Track days only, don't daily this.",
-                imageURL: nil, createdAt: .now, sortOrder: 0
+                imageURL: nil, usesSilhouette: false, createdAt: .now, sortOrder: 0
             ),
             onEdit: {}, onDelete: {}
         )

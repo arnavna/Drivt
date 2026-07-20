@@ -58,7 +58,8 @@ final class GarageService {
         color: String?,
         nickname: String?,
         notes: String?,
-        imageURL: String?
+        imageURL: String?,
+        usesSilhouette: Bool = false
     ) async throws -> GarageCar {
         let userID = try await requireUserID()
 
@@ -72,6 +73,7 @@ final class GarageService {
             let nickname: String?
             let notes: String?
             let image_url: String?
+            let use_silhouette: Bool
         }
 
         let payload = NewCar(
@@ -83,7 +85,8 @@ final class GarageService {
             color: color,
             nickname: nickname,
             notes: notes,
-            image_url: imageURL
+            image_url: imageURL,
+            use_silhouette: usesSilhouette
         )
 
         let car: GarageCar = try await supabase
@@ -106,7 +109,8 @@ final class GarageService {
         color: String?,
         nickname: String?,
         notes: String?,
-        imageURL: String?
+        imageURL: String?,
+        usesSilhouette: Bool = false
     ) async throws -> GarageCar {
         struct CarUpdate: Encodable {
             let make: String
@@ -116,9 +120,10 @@ final class GarageService {
             let nickname: String?
             let notes: String?
             let image_url: String?
+            let use_silhouette: Bool
 
             enum CodingKeys: String, CodingKey {
-                case make, model, year, color, nickname, notes, image_url
+                case make, model, year, color, nickname, notes, image_url, use_silhouette
             }
 
             /// Compiler-synthesized `Encodable` uses `encodeIfPresent` for
@@ -137,6 +142,7 @@ final class GarageService {
                 try Self.encodeNullable(nickname, forKey: .nickname, in: &container)
                 try Self.encodeNullable(notes, forKey: .notes, in: &container)
                 try Self.encodeNullable(image_url, forKey: .image_url, in: &container)
+                try container.encode(use_silhouette, forKey: .use_silhouette)
             }
 
             private static func encodeNullable<T: Encodable>(
@@ -152,7 +158,8 @@ final class GarageService {
 
         let payload = CarUpdate(
             make: make, model: model, year: year, color: color,
-            nickname: nickname, notes: notes, image_url: imageURL
+            nickname: nickname, notes: notes, image_url: imageURL,
+            use_silhouette: usesSilhouette
         )
 
         return try await supabase
