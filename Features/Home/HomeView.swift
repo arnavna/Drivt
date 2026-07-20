@@ -338,7 +338,15 @@ struct HomeView: View {
             searchResultsContent
         }
         .frame(maxWidth: .infinity)
-        .background(AppColor.background)
+        .background(
+            AppColor.background
+                // Extends the header's own background up behind the status
+                // bar/notch — the drawer's content still lays out starting
+                // at the safe area top as before, but without this the
+                // blurred feed (Layer 1) can peek through that strip above
+                // the search bar once the user's scrolled down first.
+                .ignoresSafeArea(.container, edges: .top)
+        )
         .clipShape(
             UnevenRoundedRectangle(
                 topLeadingRadius: 0,

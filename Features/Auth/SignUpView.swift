@@ -202,8 +202,8 @@ struct SignUpView: View {
             }
 
             Text("Using Apple? Select \"Share My Email\" if you want to link this with an existing Google or Email account.")
-                .font(.caption2)
-                .foregroundColor(.white.opacity(0.35))
+                .font(.subheadline)
+                .foregroundColor(.white.opacity(0.6))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 4)

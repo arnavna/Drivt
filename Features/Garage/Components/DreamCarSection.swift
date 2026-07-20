@@ -35,6 +35,11 @@ struct DreamCarSection: View {
     /// rather than the nearest keyword-matched system color. `nil`
     /// (default) preserves today's per-car derived accent everywhere else.
     var heroAccentColorOverride: Color? = nil
+    /// `false` hides the "THE BIG ONE" hero section label — used by
+    /// onboarding's static preview card, which wants just the hero card
+    /// without the section chrome. `true` (default) preserves today's
+    /// label everywhere else.
+    var showHeroLabel: Bool = true
 
     static let maxCars = 3
 
@@ -51,7 +56,9 @@ struct DreamCarSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
-                sectionLabel("The big one")
+                if showHeroLabel {
+                    sectionLabel("The big one")
+                }
                 DreamCarCard(
                     car: heroCar,
                     modifications: heroCar.flatMap { modifications[$0.id] } ?? [],

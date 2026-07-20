@@ -201,7 +201,7 @@ private struct IncomingSection: View {
         Button(action: onTapRow) {
             HStack(spacing: 12) {
                 Image(systemName: "person.badge.plus")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: 24, weight: .semibold))
                     .foregroundColor(AppColor.accentRed)
                     .frame(width: 38, height: 38)
 
@@ -679,14 +679,21 @@ private struct NotificationCardView: View {
                 .font(.system(.subheadline))
                 .foregroundColor(AppColor.textMuted)
         }
+        func boldRed(_ string: String) -> Text {
+            Text(string)
+                .font(.system(.subheadline, weight: .semibold))
+                .foregroundColor(AppColor.accentRed)
+        }
 
         let name = notification.actor?.label ?? "Someone"
 
         // Car spots additionally bold the car name (e.g. "**arnav** spotted a
         // **Honda Accord**. Go check it out!") — only when it's actually
         // present; otherwise falls back to `verbPhrase`'s "a car" default.
+        // The spotted car name is accented red, distinct from the actor's
+        // name, so it reads as the notification's subject at a glance.
         if notification.type == .carSpotted, let carName = notification.carName {
-            return bold(name) + plain(" spotted a ") + bold(carName) + plain(". Go check it out!")
+            return bold(name) + plain(" spotted a ") + boldRed(carName) + plain(". Go check it out!")
         }
 
         return bold(name) + plain(verbPhrase)
