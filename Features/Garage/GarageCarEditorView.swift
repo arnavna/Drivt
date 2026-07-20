@@ -63,7 +63,6 @@ private struct AddCarWizardView: View {
     @State private var rawImageForCropping: UIImage?
     @State private var showImageCropper = false
     @State private var cropperID = UUID()
-    @State private var pendingCroppedImage: UIImage?
 
     // Step 2
     @State private var make = ""
@@ -227,15 +226,7 @@ private struct AddCarWizardView: View {
                 showImageCropper = true
             }
         }
-        .fullScreenCover(isPresented: $showImageCropper, onDismiss: {
-            // onDismiss fires after the cover animation fully completes and
-            // the underlying view is visible — the only reliable moment to
-            // set selectedImage so SwiftUI re-renders the preview correctly.
-            if let pending = pendingCroppedImage {
-                selectedImage = pending
-                pendingCroppedImage = nil
-            }
-        }) {
+        .fullScreenCover(isPresented: $showImageCropper) {
             if let rawImageForCropping {
                 CarImageCropperView(
                     image: rawImageForCropping,
@@ -245,7 +236,7 @@ private struct AddCarWizardView: View {
                         selectedPhotoItem = nil
                     },
                     onConfirm: { cropped in
-                        pendingCroppedImage = cropped
+                        selectedImage = cropped
                         showImageCropper = false
                         self.rawImageForCropping = nil
                     }
@@ -312,7 +303,7 @@ private struct AddCarWizardView: View {
                             image.resizable().scaledToFill()
                                 .clipShape(RoundedRectangle(cornerRadius: 16))
                         } else {
-                            ProgressView().tint(GAC.textFaint)
+                            AppSpinner(size: 32)
                         }
                     }
                     .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 170))])
@@ -624,7 +615,7 @@ private struct AddCarWizardView: View {
                     if let image = state.image {
                         image.resizable().scaledToFill()
                     } else {
-                        ProgressView().tint(GAC.textFaint)
+                        AppSpinner(size: 32)
                     }
                 }
                 .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 180))])
@@ -834,6 +825,13 @@ private struct AddCarWizardView: View {
     }
 
     private func loadCatalog() async {
+        // Pre-warm Nuke's disk cache for the existing image as soon as the
+        // editor opens — runs concurrently with the catalog fetches so the
+        // image is ready by the time the user reaches step 1 or step 7.
+        if let urlString = existingImageURL, let url = URL(string: urlString) {
+            Task { _ = try? await ImagePipeline.shared.image(for: url) }
+        }
+
         async let makesTask = carDefinitionService.fetchDistinctMakes()
         async let pairsTask = carDefinitionService.fetchDistinctMakeModels()
         if let makes = try? await makesTask {
