@@ -293,43 +293,49 @@ private struct AddCarWizardView: View {
         VStack(alignment: .leading, spacing: 20) {
             stepHeader("Add a photo", subtitle: "Show off your car (you can skip this for now)")
 
-            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16)
-                        .fill(GAC.surface)
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(GAC.border, lineWidth: 1))
-                    if let selectedImage {
-                        Image(uiImage: selectedImage)
-                            .resizable()
-                            .scaledToFill()
-                            .clipShape(RoundedRectangle(cornerRadius: 16))
-                    } else if let urlString = existingImageURL,
-                              let url = URL(string: urlString)?.supabaseThumbnail(width: 400, height: 170) {
-                        LazyImage(url: url) { state in
-                            if let image = state.image {
-                                image.resizable().scaledToFill()
-                                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                            } else {
-                                ProgressView().tint(GAC.textFaint)
-                            }
-                        }
-                        .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 170))])
-                        .animation(.easeInOut(duration: 0.25))
-                    } else {
-                        VStack(spacing: 12) {
-                            Image(systemName: "camera.fill")
-                                .font(.system(size: 44))
-                                .foregroundColor(GAC.textFaint)
-                            Text("Tap to choose a photo")
-                                .font(.subheadline)
-                                .foregroundColor(GAC.textFaint)
+            ZStack {
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(GAC.surface)
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(GAC.border, lineWidth: 1))
+
+                // Pure SwiftUI image layer — decoupled from PhotosPicker so
+                // UIKit's picker internals can't interfere with re-renders.
+                if let selectedImage {
+                    Image(uiImage: selectedImage)
+                        .resizable()
+                        .scaledToFill()
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                } else if let urlString = existingImageURL,
+                          let url = URL(string: urlString)?.supabaseThumbnail(width: 400, height: 170) {
+                    LazyImage(url: url) { state in
+                        if let image = state.image {
+                            image.resizable().scaledToFill()
+                                .clipShape(RoundedRectangle(cornerRadius: 16))
+                        } else {
+                            ProgressView().tint(GAC.textFaint)
                         }
                     }
+                    .processors([ImageProcessors.Resize(size: CGSize(width: 400, height: 170))])
+                    .animation(.easeInOut(duration: 0.25))
+                } else {
+                    VStack(spacing: 12) {
+                        Image(systemName: "camera.fill")
+                            .font(.system(size: 44))
+                            .foregroundColor(GAC.textFaint)
+                        Text("Tap to choose a photo")
+                            .font(.subheadline)
+                            .foregroundColor(GAC.textFaint)
+                    }
                 }
-                .aspectRatio(2.35, contentMode: .fit)
-                .frame(maxWidth: .infinity)
+
+                // Transparent PhotosPicker on top as a pure tap target.
+                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                    Color.clear.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
+            .aspectRatio(2.35, contentMode: .fit)
+            .frame(maxWidth: .infinity)
 
             if selectedImage != nil {
                 Button {
