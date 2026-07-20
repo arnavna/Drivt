@@ -200,7 +200,7 @@ struct RootView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 240, height: 240)
-                .foregroundColor(AppColor.brakeOrange)
+                .foregroundColor(AppColor.accentRed)
         }
         .transition(.asymmetric(insertion: .identity, removal: .opacity))
     }

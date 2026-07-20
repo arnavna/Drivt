@@ -163,7 +163,7 @@ struct ActivityCarSpotCard: View {
             (
                 Text(spot.personName).font(.subheadline.weight(.bold)).foregroundColor(AppColor.textMain)
                 + Text(" spotted a ").font(.subheadline).foregroundColor(AppColor.textMuted)
-                + Text(spot.displayTitle).font(.subheadline.weight(.bold)).foregroundColor(AppColor.brakeOrange)
+                + Text(spot.displayTitle).font(.subheadline.weight(.bold)).foregroundColor(AppColor.accentRed)
             )
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
@@ -205,7 +205,7 @@ struct ActivityCarSpotCard: View {
 
     private var initialsBadge: some View {
         ZStack {
-            AppColor.brakeOrange
+            AppColor.accentRed
             Text(initials)
                 .font(.system(size: 15, weight: .bold))
                 .foregroundColor(.black)
@@ -349,7 +349,7 @@ struct ActivityCarSpotCard: View {
                     HStack(spacing: 5) {
                         Image(systemName: isLiked ? "heart.fill" : "heart")
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(isLiked ? AppColor.brakeOrange : AppColor.textMain)
+                            .foregroundColor(isLiked ? AppColor.accentRed : AppColor.textMain)
                         Text("\(likeCount)")
                             .font(.subheadline.weight(.semibold))
                             .foregroundColor(AppColor.textMain)
@@ -509,7 +509,7 @@ struct ActivitySpotPhotoViewer: View {
     private var captionText: Text {
         var text = Text(spot.personName).font(.subheadline.weight(.bold)).foregroundColor(.white)
             + Text(" spotted a ").font(.subheadline).foregroundColor(.white.opacity(0.7))
-            + Text(spot.displayTitle).font(.subheadline.weight(.bold)).foregroundColor(AppColor.brakeOrange)
+            + Text(spot.displayTitle).font(.subheadline.weight(.bold)).foregroundColor(AppColor.accentRed)
         if let place = spot.spot.locationLabel, !place.isEmpty {
             text = text + Text(" in \(place)").font(.subheadline).foregroundColor(.white.opacity(0.7))
         }
@@ -548,7 +548,7 @@ struct SpotPhotoPlaceholder: View {
             Text(uppercased ? caption.uppercased() : caption)
                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
                 .tracking(2)
-                .foregroundColor(AppColor.brakeOrange)
+                .foregroundColor(AppColor.accentRed)
         }
     }
 }

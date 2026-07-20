@@ -741,7 +741,7 @@ private struct MapSettingsPanel: View {
                 Spacer()
                 Toggle("", isOn: Binding(get: { locationSharingEnabled }, set: onToggle))
                     .labelsHidden()
-                    .tint(AppColor.teal)
+                    .tint(AppColor.accentRed)
             }
 
             if locationPermissionDenied {
@@ -765,7 +765,7 @@ private struct ClusterBadge: View {
             Circle()
                 .fill(AppColor.surface.opacity(0.95))
                 .frame(width: 38, height: 38)
-                .overlay(Circle().stroke(AppColor.teal, lineWidth: 2))
+                .overlay(Circle().stroke(AppColor.accentRed, lineWidth: 2))
             Text("\(count)")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(AppColor.textMain)
@@ -781,7 +781,7 @@ private struct ActivityMapPin: View {
     let isSelected: Bool
 
     private var circleSize: CGFloat { isSelected ? 50 : 44 }
-    private var strokeColor: Color { isSelected ? AppColor.teal : Color.white.opacity(0.9) }
+    private var strokeColor: Color { isSelected ? AppColor.accentRed : Color.white.opacity(0.9) }
 
     var body: some View {
         VStack(spacing: -2) {
@@ -795,7 +795,7 @@ private struct ActivityMapPin: View {
             ZStack {
                 if isSelected {
                     Circle()
-                        .fill(AppColor.teal.opacity(0.22))
+                        .fill(AppColor.accentRed.opacity(0.22))
                         .frame(width: circleSize + 14, height: circleSize + 14)
                 }
                 Circle()
@@ -839,7 +839,7 @@ private struct ActivityMapPin: View {
                 .frame(width: 10, height: 7)
         }
         .shadow(
-            color: isSelected ? AppColor.teal.opacity(0.45) : Color.black.opacity(0.3),
+            color: isSelected ? AppColor.accentRed.opacity(0.45) : Color.black.opacity(0.3),
             radius: isSelected ? 10 : 4,
             x: 0, y: 2
         )
@@ -893,7 +893,7 @@ private extension ActivityType {
     var mapBadgeColor: Color {
         switch self {
         case .carSpotted:     return AppColor.teal
-        case .gameWon:        return AppColor.brakeOrange
+        case .gameWon:        return AppColor.accentRed
         }
     }
 }

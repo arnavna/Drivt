@@ -15,10 +15,10 @@ struct SpotRetakeRequiredBanner: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.octagon.fill")
-                    .foregroundColor(AppColor.brakeOrange)
+                    .foregroundColor(AppColor.accentRed)
                 Text("Retake required")
                     .font(.caption.weight(.semibold))
-                    .foregroundColor(AppColor.brakeOrange)
+                    .foregroundColor(AppColor.accentRed)
                     .textCase(.uppercase)
                     .kerning(0.4)
             }
@@ -33,14 +33,14 @@ struct SpotRetakeRequiredBanner: View {
                     .foregroundColor(AppColor.background)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
-                    .background(AppColor.brakeOrange)
+                    .background(AppColor.accentRed)
                     .cornerRadius(8)
             }
         }
         .padding(14)
-        .background(AppColor.brakeOrange.opacity(0.12))
+        .background(AppColor.accentRed.opacity(0.12))
         .cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.brakeOrange.opacity(0.4), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(AppColor.accentRed.opacity(0.4), lineWidth: 1))
     }
 }
 

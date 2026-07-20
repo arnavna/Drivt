@@ -74,7 +74,7 @@ struct SettingsView: View {
                                         .foregroundColor(AppColor.textFaint)
                                 }
                             }
-                            .tint(AppColor.brakeOrange)
+                            .tint(AppColor.accentRed)
 
                             Toggle(isOn: activityLocationBinding) {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -85,7 +85,7 @@ struct SettingsView: View {
                                         .foregroundColor(AppColor.textFaint)
                                 }
                             }
-                            .tint(AppColor.brakeOrange)
+                            .tint(AppColor.accentRed)
 
                             Toggle(isOn: locationSharingBinding) {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -96,7 +96,7 @@ struct SettingsView: View {
                                         .foregroundColor(AppColor.textFaint)
                                 }
                             }
-                            .tint(AppColor.brakeOrange)
+                            .tint(AppColor.accentRed)
                         } header: {
                             Text("Privacy")
                         }
@@ -106,7 +106,7 @@ struct SettingsView: View {
                                 Text("Daily reminder")
                                     .foregroundColor(AppColor.textMain)
                             }
-                            .tint(AppColor.brakeOrange)
+                            .tint(AppColor.accentRed)
 
                             Toggle(isOn: gameNotificationsBinding) {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -117,7 +117,7 @@ struct SettingsView: View {
                                         .foregroundColor(AppColor.textFaint)
                                 }
                             }
-                            .tint(AppColor.brakeOrange)
+                            .tint(AppColor.accentRed)
 
                             Toggle(isOn: friendNotificationsBinding) {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -128,7 +128,7 @@ struct SettingsView: View {
                                         .foregroundColor(AppColor.textFaint)
                                 }
                             }
-                            .tint(AppColor.brakeOrange)
+                            .tint(AppColor.accentRed)
 
                             Toggle(isOn: spotEngagementNotificationsBinding) {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -139,7 +139,7 @@ struct SettingsView: View {
                                         .foregroundColor(AppColor.textFaint)
                                 }
                             }
-                            .tint(AppColor.brakeOrange)
+                            .tint(AppColor.accentRed)
                         } header: {
                             Text("Notifications")
                         }
@@ -155,7 +155,7 @@ struct SettingsView: View {
                         if let errorMessage {
                             Text(errorMessage)
                                 .font(.caption)
-                                .foregroundColor(AppColor.brakeOrange)
+                                .foregroundColor(AppColor.accentRed)
                         }
                     }
                     .scrollContentBackground(.hidden)

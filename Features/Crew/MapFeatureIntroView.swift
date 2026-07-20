@@ -80,7 +80,7 @@ struct MapFeatureIntroView: View {
             )
             featureRow(
                 icon: "flag.checkered",
-                tint: AppColor.brakeOrange,
+                tint: AppColor.accentRed,
                 text: "Challenge activity bubbles up on the map during active games."
             )
         }
@@ -143,7 +143,7 @@ struct MapFeatureIntroView: View {
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 52)
-                .background(AppColor.brakeOrange)
+                .background(AppColor.accentRed)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
         }
     }

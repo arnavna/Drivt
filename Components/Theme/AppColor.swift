@@ -7,8 +7,9 @@ import Combine
 //  Night Drive color palette. Single source of truth for app colors.
 //
 //  Usage rules:
-//  - Orange  = primary actions, active tab, camera, active game.
-//  - Teal    = map / local / nearby activity (spots).
+//  - Red     = primary actions, active tab, camera, active game, map selections.
+//  - Teal    = reserved strictly for the "car spotted" activity status
+//              badges on the map — never a general accent.
 //  - Blue    = garage / catalog / car info.
 //  - Amber   = timed events / urgency.
 //  - Green   = success / completion only.
@@ -25,8 +26,8 @@ enum AppColor {
     static let border     = Color(hex: 0x33281E)
 
     // Accents
-    static let brakeOrange   = Color(hex: 0xFF5538)
-    static let pressedOrange = Color(hex: 0xE9472E)
+    static let accentRed     = Color(hex: 0xFF0000)
+    static let pressedRed    = Color(hex: 0xE00000)
     static let teal          = Color(hex: 0x18BFA3)
     static let garageBlue    = Color(hex: 0x4A8DFF)
     static let amber         = Color(hex: 0xFFB84D)
@@ -47,13 +48,14 @@ enum AppColor {
 
     // Rarity — a dedicated ramp for `RarityTier`, deliberately not reusing
     // any color above: every existing accent already has a single fixed
-    // meaning per the usage rules at the top of this file (orange = primary
-    // action, teal = map, blue = garage, amber = urgency, green = success),
+    // meaning per the usage rules at the top of this file (red = primary
+    // action, teal = car-spotted map badge, blue = garage, amber = urgency,
+    // green = success),
     // and rarity is none of those. Ascends common -> ultra_rare from a
     // neutral gray up through blue/violet/magenta to gold, the same shape
     // most loot-rarity UIs use, so "common" reads as unremarkable and
     // "ultra rare" reads as the top prize without touching the reserved
-    // green/orange.
+    // green/red.
     static let rarityCommon    = Color(hex: 0x9C9488)
     static let rarityUncommon  = Color(hex: 0x5AC8FA)
     static let rarityEnthusiast = Color(hex: 0x6C7CFF)

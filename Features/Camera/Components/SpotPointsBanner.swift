@@ -55,7 +55,7 @@ struct SpotPointsBanner: View {
         switch status {
         case .verified: return earnsPoints ? AppColor.successGreen : AppColor.amber
         case .uncertain: return AppColor.amber
-        case .toyOrModel, .notCar: return AppColor.brakeOrange
+        case .toyOrModel, .notCar: return AppColor.accentRed
         case .manual: return AppColor.textFaint
         }
     }

@@ -233,7 +233,7 @@ struct HomeView: View {
 
     private var titleBar: some View {
         HStack(spacing: 16) {
-            // Logo placeholder — tinted AppColor.brakeOrange. Swap for the
+            // Logo placeholder — tinted AppColor.accentRed. Swap for the
             // real mark once it's in Assets.xcassets: `Image("AppLogo")`.
             // Add it there as a PDF/SVG vector (or 1x/2x/3x PNGs) with a
             // transparent background, with the asset's "Render As" set to
@@ -248,7 +248,7 @@ struct HomeView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(height: 28)
-                .foregroundColor(AppColor.brakeOrange)
+                .foregroundColor(AppColor.accentRed)
 
             Spacer()
 
@@ -279,7 +279,7 @@ struct HomeView: View {
                                 .padding(.horizontal, 4)
                                 .padding(.vertical, 1)
                                 .frame(minWidth: 16, minHeight: 16)
-                                .background(AppColor.brakeOrange)
+                                .background(AppColor.accentRed)
                                 .clipShape(Capsule())
                                 .offset(x: 8, y: -8)
                         }
@@ -328,7 +328,7 @@ struct HomeView: View {
 
                 Button("Cancel", action: dismissSearch)
                     .font(.system(.subheadline, weight: .semibold))
-                    .foregroundColor(AppColor.brakeOrange)
+                    .foregroundColor(AppColor.accentRed)
             }
             .frame(height: 28)
             .padding(.horizontal, 16)

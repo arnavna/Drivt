@@ -228,7 +228,7 @@ struct CustomCameraView: View {
                     .stroke(AppColor.textMain, lineWidth: 4)
                     .frame(width: 76, height: 76)
                 Circle()
-                    .fill(AppColor.brakeOrange)
+                    .fill(AppColor.accentRed)
                     .frame(width: 62, height: 62)
             }
         }
@@ -285,7 +285,7 @@ struct CustomCameraView: View {
                 .foregroundColor(AppColor.background)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 12)
-                .background(AppColor.brakeOrange)
+                .background(AppColor.accentRed)
                 .cornerRadius(12)
             }
         }
@@ -318,7 +318,7 @@ struct CustomCameraView: View {
             .foregroundColor(AppColor.background)
             .padding(.horizontal, 24)
             .padding(.vertical, 12)
-            .background(AppColor.brakeOrange)
+            .background(AppColor.accentRed)
             .cornerRadius(12)
         }
         .padding(24)
@@ -358,7 +358,7 @@ struct CustomCameraView: View {
             .foregroundColor(AppColor.background)
             .padding(.horizontal, 24)
             .padding(.vertical, 12)
-            .background(AppColor.brakeOrange)
+            .background(AppColor.accentRed)
             .cornerRadius(12)
         }
         .padding(24)

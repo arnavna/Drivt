@@ -278,7 +278,7 @@ struct CommentComposerBar: View {
 
     private var counterColor: Color {
         let count = draftText.count
-        if count >= CommentService.maxBodyLength { return AppColor.brakeOrange }
+        if count >= CommentService.maxBodyLength { return AppColor.accentRed }
         if count >= 130 { return AppColor.amber }
         return AppColor.textFaint
     }
@@ -308,7 +308,7 @@ struct CommentComposerBar: View {
                     onPost()
                 } label: {
                     ZStack {
-                        Circle().fill(canPost ? AppColor.brakeOrange : AppColor.raised)
+                        Circle().fill(canPost ? AppColor.accentRed : AppColor.raised)
                         if isPosting {
                             ProgressView().tint(.black)
                         } else {
