@@ -64,6 +64,7 @@ private struct AddCarWizardView: View {
     @State private var showImageCropper = false
     @State private var cropperID = UUID()
     @State private var isLoadingPhoto = false
+    @State private var usesSilhouette = false
 
     // Step 2
     @State private var make = ""
@@ -127,6 +128,7 @@ private struct AddCarWizardView: View {
         }
         _nickname = State(initialValue: editingCar?.nickname ?? "")
         _notes = State(initialValue: editingCar?.notes ?? "")
+        _usesSilhouette = State(initialValue: editingCar?.usesSilhouette ?? false)
     }
 
     private var isDreamCar: Bool { category == .dream }
@@ -335,14 +337,25 @@ private struct AddCarWizardView: View {
             .frame(maxWidth: .infinity)
 
             if selectedImage != nil || existingImageURL != nil {
-                Button {
-                    selectedImage = nil
-                    selectedPhotoItem = nil
-                    existingImageURL = nil
-                } label: {
-                    Label("Remove photo", systemImage: "xmark.circle")
-                        .font(.subheadline)
-                        .foregroundColor(GAC.textMuted)
+                HStack {
+                    Button {
+                        selectedImage = nil
+                        selectedPhotoItem = nil
+                        existingImageURL = nil
+                    } label: {
+                        Label("Remove photo", systemImage: "xmark.circle")
+                            .font(.subheadline)
+                            .foregroundColor(GAC.textMuted)
+                    }
+                    Spacer()
+                    HStack(spacing: 8) {
+                        Text("Silhouette")
+                            .font(.subheadline)
+                            .foregroundColor(GAC.textMuted)
+                        Toggle("", isOn: $usesSilhouette)
+                            .labelsHidden()
+                            .tint(GAC.blue)
+                    }
                 }
             }
         }
@@ -890,7 +903,8 @@ private struct AddCarWizardView: View {
                     color: effectiveColor.isEmpty ? nil : effectiveColor,
                     nickname: trimmedNickname.isEmpty ? nil : trimmedNickname,
                     notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
-                    imageURL: imageURL
+                    imageURL: imageURL,
+                    usesSilhouette: usesSilhouette
                 )
                 let existingTypes = Set(existingModRecords.map { $0.type })
                 for mod in existingModRecords where !selectedMods.contains(mod.type) {
@@ -909,7 +923,8 @@ private struct AddCarWizardView: View {
                     color: effectiveColor.isEmpty ? nil : effectiveColor,
                     nickname: trimmedNickname.isEmpty ? nil : trimmedNickname,
                     notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
-                    imageURL: imageURL
+                    imageURL: imageURL,
+                    usesSilhouette: usesSilhouette
                 )
                 for modType in selectedMods {
                     try? await garageService.addModification(carID: saved.id, type: modType, notes: nil)

@@ -215,7 +215,8 @@ private struct DreamCarCard: View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack {
                 if let car {
-                    if let urlString = car.imageURL,
+                    if !car.usesSilhouette,
+                       let urlString = car.imageURL,
                        let url = URL(string: urlString) {
                         LazyImage(url: url) { state in
                             if let image = state.image {
@@ -331,10 +332,10 @@ private struct DreamCarCard: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 12)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(heroGradient)
         .cornerRadius(12)
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(GAC.border, lineWidth: 1))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .contentShape(RoundedRectangle(cornerRadius: 12))
         .onTapGesture {
             if car != nil {
