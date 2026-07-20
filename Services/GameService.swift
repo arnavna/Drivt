@@ -451,7 +451,7 @@ struct GameService {
             .select("""
                 id, points_counted, created_at, spot_id, user_id,
                 spot:car_spots(make, model, image_url, note),
-                car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph),
+                car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph, country_of_origin),
                 spotter:profiles(display_name, username)
             """)
             .eq("game_id", value: gameID)

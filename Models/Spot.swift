@@ -106,10 +106,12 @@ struct SpotCarDefinitionSummary: Codable, Sendable, Equatable {
     let rarityTier: RarityTier
     let productionStartYear: Int?
     let topSpeedMph: Int?
+    let countryOfOrigin: String?
 
     enum CodingKeys: String, CodingKey {
         case rarityTier = "rarity_tier"
         case productionStartYear = "production_start_year"
         case topSpeedMph = "top_speed_mph"
+        case countryOfOrigin = "country_of_origin"
     }
 }

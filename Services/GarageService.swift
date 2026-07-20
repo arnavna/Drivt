@@ -205,7 +205,7 @@ final class GarageService {
         let to = from + Self.spotsPageSize - 1
         return try await supabase
             .from("car_spots")
-            .select("*, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph)")
+            .select("*, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph, country_of_origin)")
             .eq("spotter_id", value: userID)
             .order("spotted_at", ascending: false)
             .range(from: from, to: to)
@@ -312,7 +312,7 @@ final class GarageService {
         let to = from + Self.spotsPageSize - 1
         return try await supabase
             .from("car_spots")
-            .select("*, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph)")
+            .select("*, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph, country_of_origin)")
             .eq("spotter_id", value: spotterID)
             .order("spotted_at", ascending: false)
             .range(from: from, to: to)

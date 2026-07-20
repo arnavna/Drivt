@@ -349,7 +349,7 @@ struct ActivityService {
                 id, actor_id, type, created_at,
                 actor:profiles(display_name, username, avatar_url, settings:user_settings(activity_location_enabled)),
                 car:cars(id, make, model, year, color, nickname, image_url, car_type),
-                spot:car_spots(id, spotter_id, make, model, year, color, trim, image_url, location_label, note, spotted_at, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph)),
+                spot:car_spots(id, spotter_id, make, model, year, color, trim, image_url, location_label, note, spotted_at, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph, country_of_origin)),
                 drive:drives(distance_miles),
                 modification:car_modifications(type, car:cars(id, make, model, year, color, nickname, image_url, car_type)),
                 game:games(id, participants:game_participants(user_id, status, profile:profiles!user_id(display_name, username, avatar_url)))
@@ -412,7 +412,7 @@ struct ActivityService {
             .select("""
                 id, actor_id, type, created_at,
                 actor:profiles(display_name, username, avatar_url, settings:user_settings(location_sharing_enabled)),
-                spot:car_spots(id, make, model, year, latitude, longitude, location_label, note, image_url, spotted_at, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph))
+                spot:car_spots(id, make, model, year, latitude, longitude, location_label, note, image_url, spotted_at, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph, country_of_origin))
             """)
             .eq("type", value: ActivityType.carSpotted.rawValue)
             .in("actor_id", values: ids)
@@ -482,7 +482,7 @@ struct ActivityService {
             .select("""
                 id, actor_id, type, created_at,
                 actor:profiles(display_name, username, avatar_url, settings:user_settings(location_sharing_enabled)),
-                spot:car_spots(id, make, model, year, latitude, longitude, location_label, note, image_url, spotted_at, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph))
+                spot:car_spots(id, make, model, year, latitude, longitude, location_label, note, image_url, spotted_at, car_definition:car_definitions(rarity_tier, production_start_year, top_speed_mph, country_of_origin))
             """)
             .in("id", values: activityIDs.map { $0.uuidString.lowercased() })
             .execute()

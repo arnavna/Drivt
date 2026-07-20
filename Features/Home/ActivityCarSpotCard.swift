@@ -323,6 +323,7 @@ struct ActivityCarSpotCard: View {
             rarityTier: spot.spot.carDefinition?.rarityTier,
             productionStartYear: spot.spot.carDefinition?.productionStartYear,
             topSpeedMph: spot.spot.carDefinition?.topSpeedMph,
+            countryOfOrigin: spot.spot.carDefinition?.countryOfOrigin,
             layout: hasCaption ? .inline : .stacked
         )
     }
@@ -336,6 +337,7 @@ struct ActivityCarSpotCard: View {
             rarityTier: spot.spot.carDefinition?.rarityTier,
             productionStartYear: spot.spot.carDefinition?.productionStartYear,
             topSpeedMph: spot.spot.carDefinition?.topSpeedMph,
+            countryOfOrigin: spot.spot.carDefinition?.countryOfOrigin,
             layout: .stacked,
             stackedFont: .callout
         )

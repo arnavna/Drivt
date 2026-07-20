@@ -45,6 +45,10 @@ struct CarDefinition: Codable, Sendable, Equatable, Identifiable {
     /// are a broad AI-matching range, not a launch date). Nullable for the
     /// same reason as `topSpeedMph`.
     var productionStartYear: Int?
+    /// The nameplate's country of origin (e.g. "Japan", "United States"),
+    /// from the catalog CSV — display-only, used to show a flag next to
+    /// `productionStartYear`. Nullable for the same reason as `topSpeedMph`.
+    var countryOfOrigin: String?
     /// Restricted at the database level (see the migration's check
     /// constraint) to a fixed vocabulary — jdm, muscle, exotic, etc.
     var tags: [String]
@@ -67,6 +71,7 @@ struct CarDefinition: Codable, Sendable, Equatable, Identifiable {
         case basePoints = "base_points"
         case topSpeedMph = "top_speed_mph"
         case productionStartYear = "production_start_year"
+        case countryOfOrigin = "country_of_origin"
         case tags, region
         case isActive = "is_active"
         case assetKey = "asset_key"
