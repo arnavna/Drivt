@@ -23,7 +23,8 @@ struct GarageCarGridCell: View {
             // remaining vertical space after the text block takes its
             // natural height, matching the hero card's proportion.
             ZStack {
-                if let urlString = car.imageURL,
+                if !car.usesSilhouette,
+                   let urlString = car.imageURL,
                    let url = URL(string: urlString) {
                     LazyImage(url: url) { state in
                         if let image = state.image {

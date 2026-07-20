@@ -250,7 +250,7 @@ private struct DreamCarCard: View {
                         .padding(12)
                 }
             }
-            .frame(maxHeight: .infinity)
+            .frame(height: imageHeight)
             .clipped()
             .overlay(alignment: .topLeading) {
                 if car != nil {
@@ -329,6 +329,7 @@ private struct DreamCarCard: View {
                     }
                 }
 
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 12)
@@ -363,6 +364,14 @@ private struct DreamCarCard: View {
             startPoint: UnitPoint(x: 0.2, y: 0),
             endPoint: UnitPoint(x: 0.8, y: 1)
         )
+    }
+
+    private var imageHeight: CGFloat {
+        let hasNotes = !(car?.notes?.isEmpty ?? true)
+        let hasMods  = !modifications.isEmpty
+        if hasNotes { return 100 }
+        if hasMods  { return 120 }
+        return 160
     }
 
     private var accentColor: Color {
