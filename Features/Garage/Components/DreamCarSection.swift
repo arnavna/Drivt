@@ -1,4 +1,6 @@
 import SwiftUI
+import NukeUI
+import Nuke
 
 /// "The big one" hero card (top dream car) + an "Also chasing" 2-col grid
 /// for the rest. Capped at `maxCars` total — same shape as
@@ -72,6 +74,7 @@ struct DreamCarSection: View {
                     accentColorOverride: heroAccentColorOverride
                 )
                 .frame(height: 234)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
                 .padding(.horizontal, 16)
                 .opacity(isReordering ? (selectedSwapIndex == 0 ? 1.0 : 0.7) : 1.0)
                 .scaleEffect(isReordering && selectedSwapIndex == 0 ? 1.03 : 1.0)
@@ -211,20 +214,34 @@ private struct DreamCarCard: View {
         // identically bounded.
         VStack(alignment: .leading, spacing: 0) {
             ZStack {
-                if car != nil {
-                    // maxHeight: .infinity, same reasoning as GarageCarCard's
-                    // hero — a fixed height under-claimed space and let the
-                    // ZStack's .bottomTrailing alignment drift it off-center.
-                    CarSilhouetteView(silhouetteType: silhouetteType)
+                if let car {
+                    if let urlString = car.imageURL,
+                       let url = URL(string: urlString) {
+                        LazyImage(url: url) { state in
+                            if let image = state.image {
+                                image.resizable()
+                                    .scaledToFill()
+                            } else if state.error != nil {
+                                CarSilhouetteView(silhouetteType: silhouetteType)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .padding(12)
+                            } else {
+                                CarSilhouetteView(silhouetteType: silhouetteType)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .padding(12)
+                                    .shimmer()
+                            }
+                        }
+                        .processors([ImageProcessors.Resize(size: CGSize(width: 600, height: 280))])
+                        .animation(.easeInOut(duration: 0.35))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(12)
+                        .clipped()
+                    } else {
+                        CarSilhouetteView(silhouetteType: silhouetteType)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .padding(12)
+                    }
                 } else {
-                    // `.frame(height:)` alone only constrains height — in
-                    // the leading-aligned outer VStack, the icon's small
-                    // intrinsic width then left-aligns it instead of
-                    // centering it. `maxWidth: .infinity` (default center
-                    // alignment) spans the full card width so the icon
-                    // actually centers within it.
                     Image(systemName: "star")
                         .font(.system(size: 32, weight: .light))
                         .foregroundColor(GAC.textFaint)
@@ -232,6 +249,8 @@ private struct DreamCarCard: View {
                         .padding(12)
                 }
             }
+            .frame(height: imageHeight)
+            .clipped()
             .overlay(alignment: .topLeading) {
                 if car != nil {
                     // `GarageHeroBadge` picks WCAG-contrasting text color
@@ -344,9 +363,14 @@ private struct DreamCarCard: View {
         )
     }
 
-    /// The car's mapped paint color (see `GarageCar.mappedColor`), falling
-    /// back to `GAC.amber` — this hero's existing default accent — when
-    /// there's no car or no recognizable color keyword.
+    private var imageHeight: CGFloat {
+        let hasNotes = !(car?.notes?.isEmpty ?? true)
+        let hasMods  = !modifications.isEmpty
+        if hasNotes { return 100 }
+        if hasMods  { return 120 }
+        return 160
+    }
+
     private var accentColor: Color {
         accentColorOverride ?? car?.mappedColor ?? GAC.amber
     }
