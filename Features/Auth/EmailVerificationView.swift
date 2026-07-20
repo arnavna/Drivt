@@ -45,7 +45,7 @@ struct EmailVerificationView: View {
                 if let errorMessage {
                     Text(errorMessage)
                         .font(.footnote)
-                        .foregroundColor(AppColor.brakeOrange)
+                        .foregroundColor(AppColor.accentRed)
                 }
 
                 continueButton
@@ -104,7 +104,7 @@ struct EmailVerificationView: View {
                 Text("We sent you a 6-digit verification code to ")
                     .foregroundColor(.white)
                 + Text(email)
-                    .foregroundColor(AppColor.brakeOrange)
+                    .foregroundColor(AppColor.accentRed)
             )
             .font(.headline)
             .fixedSize(horizontal: false, vertical: true)
@@ -115,8 +115,8 @@ struct EmailVerificationView: View {
     private var heroIcon: some View {
         Image(systemName: "envelope.badge.shield.half.filled")
             .font(.system(size: 80))
-            .foregroundColor(AppColor.brakeOrange)
-            .shadow(color: AppColor.brakeOrange.opacity(0.2), radius: 10, x: 0, y: 5)
+            .foregroundColor(AppColor.accentRed)
+            .shadow(color: AppColor.accentRed.opacity(0.2), radius: 10, x: 0, y: 5)
             .padding(.vertical, 8)
     }
 
@@ -142,10 +142,10 @@ struct EmailVerificationView: View {
             }
 
             Rectangle()
-                .fill(codeFieldFocused ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .fill(codeFieldFocused ? AppColor.accentRed : Color.white.opacity(0.25))
                 .frame(height: 1.5)
                 .shadow(
-                    color: codeFieldFocused ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    color: codeFieldFocused ? AppColor.accentRed.opacity(0.6) : .clear,
                     radius: 6
                 )
         }
@@ -164,7 +164,7 @@ struct EmailVerificationView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: 52)
-        .background(AppColor.brakeOrange)
+        .background(AppColor.accentRed)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .disabled(!canVerify || isSubmitting)
         .opacity(canVerify ? 1 : 0.5)

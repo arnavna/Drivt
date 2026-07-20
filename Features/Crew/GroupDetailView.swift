@@ -98,7 +98,7 @@ struct GroupDetailView: View {
                     } label: {
                         Label("Invite", systemImage: "person.badge.plus")
                             .font(.caption.weight(.semibold))
-                            .foregroundColor(AppColor.brakeOrange)
+                            .foregroundColor(AppColor.accentRed)
                     }
                 }
             }
@@ -202,9 +202,9 @@ private struct MemberRow: View {
             if member.role == .owner {
                 Text("Owner")
                     .font(.caption2.weight(.semibold))
-                    .foregroundColor(AppColor.brakeOrange)
+                    .foregroundColor(AppColor.accentRed)
                     .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(AppColor.brakeOrange.opacity(0.12))
+                    .background(AppColor.accentRed.opacity(0.12))
                     .cornerRadius(4)
             }
         }
@@ -356,7 +356,7 @@ private struct InvitableFriendRow: View {
                     onInvite()
                 }
                 .font(.caption.weight(.semibold))
-                .foregroundColor(AppColor.brakeOrange)
+                .foregroundColor(AppColor.accentRed)
             }
         }
         .padding(.vertical, 6)

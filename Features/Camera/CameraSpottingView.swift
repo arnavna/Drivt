@@ -150,7 +150,7 @@ struct CameraSpottingView: View {
                     .foregroundColor(AppColor.background)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
-                    .background(AppColor.brakeOrange)
+                    .background(AppColor.accentRed)
                     .cornerRadius(12)
             }
             .padding(.horizontal, 32)
@@ -178,7 +178,7 @@ private struct OfflineSpotSavedView: View {
             Spacer()
             Image(systemName: "wifi.slash")
                 .font(.system(size: 44))
-                .foregroundColor(AppColor.brakeOrange)
+                .foregroundColor(AppColor.accentRed)
             Text("Offline Spot Saved!")
                 .font(.title2.bold())
                 .foregroundColor(AppColor.textMain)
@@ -236,7 +236,7 @@ private struct OfflineSpotSavedView: View {
                     .foregroundColor(AppColor.background)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
-                    .background(AppColor.brakeOrange)
+                    .background(AppColor.accentRed)
                     .cornerRadius(12)
             }
             .padding(.horizontal, 32)

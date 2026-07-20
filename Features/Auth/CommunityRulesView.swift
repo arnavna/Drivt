@@ -32,7 +32,7 @@ struct CommunityRulesView: View {
                     )
                     rulesCard(
                         icon: "xmark.circle.fill",
-                        tint: AppColor.brakeOrange,
+                        tint: AppColor.accentRed,
                         title: "Community conduct",
                         items: conductItems
                     )
@@ -129,7 +129,7 @@ struct CommunityRulesView: View {
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 52)
-                        .background(AppColor.brakeOrange)
+                        .background(AppColor.accentRed)
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                 }
             }

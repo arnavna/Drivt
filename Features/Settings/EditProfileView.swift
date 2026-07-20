@@ -209,10 +209,10 @@ struct EditProfileView: View {
                 .padding(.vertical, 10)
 
                 Rectangle()
-                    .fill(displayNameFocused ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                    .fill(displayNameFocused ? AppColor.accentRed : Color.white.opacity(0.25))
                     .frame(height: 1.5)
                     .shadow(
-                        color: displayNameFocused ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                        color: displayNameFocused ? AppColor.accentRed.opacity(0.6) : .clear,
                         radius: 6
                     )
             }
@@ -305,7 +305,7 @@ struct EditProfileView: View {
         switch usernameStatus {
         case .available: return AppColor.successGreen
         case .taken: return .red
-        default: return handleFocused ? AppColor.brakeOrange : Color.white.opacity(0.25)
+        default: return handleFocused ? AppColor.accentRed : Color.white.opacity(0.25)
         }
     }
 
@@ -324,7 +324,7 @@ struct EditProfileView: View {
             .foregroundColor(.white)
             .frame(maxWidth: .infinity)
             .frame(height: 52)
-            .background(AppColor.brakeOrange)
+            .background(AppColor.accentRed)
             .clipShape(RoundedRectangle(cornerRadius: 14))
         }
         .disabled(!canSave)
@@ -485,7 +485,7 @@ private struct CircularCropperView: View {
                     Text("Choose").fontWeight(.semibold)
                 }
             }
-            .foregroundColor(AppColor.brakeOrange)
+            .foregroundColor(AppColor.accentRed)
             .disabled(isRendering)
         }
     }

@@ -38,7 +38,7 @@ struct ForgotPasswordView: View {
                     if let errorMessage {
                         Text(errorMessage)
                             .font(.footnote)
-                            .foregroundColor(AppColor.brakeOrange)
+                            .foregroundColor(AppColor.accentRed)
                     }
 
                     sendButton
@@ -98,8 +98,8 @@ struct ForgotPasswordView: View {
     private var heroIcon: some View {
         Image(systemName: "lock.shield.fill")
             .font(.system(size: 80))
-            .foregroundColor(AppColor.brakeOrange)
-            .shadow(color: AppColor.brakeOrange.opacity(0.2), radius: 10, x: 0, y: 5)
+            .foregroundColor(AppColor.accentRed)
+            .shadow(color: AppColor.accentRed.opacity(0.2), radius: 10, x: 0, y: 5)
             .padding(.vertical, 8)
     }
 
@@ -141,10 +141,10 @@ struct ForgotPasswordView: View {
             }
 
             Rectangle()
-                .fill(emailFieldFocused ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .fill(emailFieldFocused ? AppColor.accentRed : Color.white.opacity(0.25))
                 .frame(height: 1.5)
                 .shadow(
-                    color: emailFieldFocused ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    color: emailFieldFocused ? AppColor.accentRed.opacity(0.6) : .clear,
                     radius: 6
                 )
         }
@@ -168,7 +168,7 @@ struct ForgotPasswordView: View {
             }
             .frame(maxWidth: .infinity)
             .frame(minHeight: 52)
-            .background(AppColor.brakeOrange)
+            .background(AppColor.accentRed)
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .contentShape(Rectangle())
         }

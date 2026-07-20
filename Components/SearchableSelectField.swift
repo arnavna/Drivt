@@ -86,7 +86,7 @@ private struct SearchableSelectSheet: View {
                                     Spacer()
                                     if option == selection {
                                         Image(systemName: "checkmark")
-                                            .foregroundColor(AppColor.brakeOrange)
+                                            .foregroundColor(AppColor.accentRed)
                                     }
                                 }
                             }

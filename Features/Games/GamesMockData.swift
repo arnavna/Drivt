@@ -14,8 +14,8 @@ enum GC {
     // on-dark accent *text* (LIVE label, "View full leaderboard", winner
     // pill, "Create New Group"/"Invite Friends" copy). Using one shade for
     // both, like the old palette did, is visibly flatter than the reference.
-    static let orange     = Color(hex: "FF5B3C")
-    static let orangeText = Color(hex: "FF7955")
+    static let orange     = Color(hex: "FF0000")
+    static let orangeText = Color(hex: "FF2E2E")
 
     static let textMain = Color(hex: "F6F3EF")
     static let textMuted = Color(hex: "A69A8D")

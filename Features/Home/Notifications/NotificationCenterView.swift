@@ -202,7 +202,7 @@ private struct IncomingSection: View {
             HStack(spacing: 12) {
                 Image(systemName: "person.badge.plus")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(AppColor.brakeOrange)
+                    .foregroundColor(AppColor.accentRed)
                     .frame(width: 38, height: 38)
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -240,7 +240,7 @@ private struct OfflineSyncSection: View {
             HStack(spacing: 12) {
                 Image(systemName: "tray.and.arrow.up.fill")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(AppColor.brakeOrange)
+                    .foregroundColor(AppColor.accentRed)
                     .frame(width: 38, height: 38)
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -617,14 +617,14 @@ private struct NotificationCardView: View {
 
             if !notification.isRead {
                 Circle()
-                    .fill(AppColor.brakeOrange)
+                    .fill(AppColor.accentRed)
                     .frame(width: 8, height: 8)
                     .padding(.top, 4)
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(notification.isRead ? Color.clear : AppColor.brakeOrange.opacity(0.06))
+        .background(notification.isRead ? Color.clear : AppColor.accentRed.opacity(0.06))
         .contentShape(Rectangle())
         .onTapGesture(perform: onTapRow)
     }
@@ -764,7 +764,7 @@ private struct NotificationCardView: View {
         case .friendRequestAccepted, .groupRequestAccepted, .gameInviteAccepted:
             return AppColor.successGreen
         case .gameInvite:                        return AppColor.garageBlue
-        case .spotLiked:                         return AppColor.brakeOrange
+        case .spotLiked:                         return AppColor.accentRed
         case .spotCommented:                     return AppColor.garageBlue
         }
     }

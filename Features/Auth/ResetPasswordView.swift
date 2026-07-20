@@ -51,7 +51,7 @@ struct ResetPasswordView: View {
                 if let errorMessage {
                     Text(errorMessage)
                         .font(.footnote)
-                        .foregroundColor(AppColor.brakeOrange)
+                        .foregroundColor(AppColor.accentRed)
                 }
 
                 updateButton
@@ -167,10 +167,10 @@ struct ResetPasswordView: View {
             .background(Color.clear)
 
             Rectangle()
-                .fill(focusedField == .password ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .fill(focusedField == .password ? AppColor.accentRed : Color.white.opacity(0.25))
                 .frame(height: 1.5)
                 .shadow(
-                    color: focusedField == .password ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    color: focusedField == .password ? AppColor.accentRed.opacity(0.6) : .clear,
                     radius: 6
                 )
         }
@@ -205,10 +205,10 @@ struct ResetPasswordView: View {
             .background(Color.clear)
 
             Rectangle()
-                .fill(focusedField == .confirmPassword ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .fill(focusedField == .confirmPassword ? AppColor.accentRed : Color.white.opacity(0.25))
                 .frame(height: 1.5)
                 .shadow(
-                    color: focusedField == .confirmPassword ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    color: focusedField == .confirmPassword ? AppColor.accentRed.opacity(0.6) : .clear,
                     radius: 6
                 )
         }
@@ -226,7 +226,7 @@ struct ResetPasswordView: View {
     private func requirementRow(_ text: String, isMet: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: isMet ? "checkmark.circle.fill" : "circle")
-                .foregroundColor(isMet ? AppColor.brakeOrange : .white.opacity(0.3))
+                .foregroundColor(isMet ? AppColor.accentRed : .white.opacity(0.3))
             Text(text)
                 .font(.footnote)
                 .foregroundColor(isMet ? .white.opacity(0.8) : .white.opacity(0.4))
@@ -247,7 +247,7 @@ struct ResetPasswordView: View {
             }
             .frame(maxWidth: .infinity)
             .frame(minHeight: 52)
-            .background(AppColor.brakeOrange)
+            .background(AppColor.accentRed)
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .contentShape(Rectangle())
         }

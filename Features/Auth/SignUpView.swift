@@ -106,10 +106,10 @@ struct SignUpView: View {
             .background(Color.clear)
 
             Rectangle()
-                .fill(emailFieldFocused ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .fill(emailFieldFocused ? AppColor.accentRed : Color.white.opacity(0.25))
                 .frame(height: 1.5)
                 .shadow(
-                    color: emailFieldFocused ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    color: emailFieldFocused ? AppColor.accentRed.opacity(0.6) : .clear,
                     radius: 6
                 )
         }
@@ -131,7 +131,7 @@ struct SignUpView: View {
             .foregroundColor(.white)
             .frame(maxWidth: .infinity)
             .frame(height: 52)
-            .background(AppColor.brakeOrange)
+            .background(AppColor.accentRed)
             .clipShape(RoundedRectangle(cornerRadius: 14))
         }
         .disabled(!canContinue || isCheckingEmail)

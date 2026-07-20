@@ -65,7 +65,7 @@ struct CreateGroupView: View {
                     }
                     .disabled(!nameIsValid)
                     .font(.system(.subheadline, weight: .semibold))
-                    .foregroundColor(nameIsValid ? AppColor.brakeOrange : AppColor.textFaint)
+                    .foregroundColor(nameIsValid ? AppColor.accentRed : AppColor.textFaint)
                 }
             }
         }
@@ -87,7 +87,7 @@ private struct FriendSelectionRow: View {
                     .foregroundColor(AppColor.textMain)
                 Spacer()
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundColor(isSelected ? AppColor.brakeOrange : AppColor.textFaint)
+                    .foregroundColor(isSelected ? AppColor.accentRed : AppColor.textFaint)
             }
         }
         .buttonStyle(.plain)

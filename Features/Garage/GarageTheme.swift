@@ -17,7 +17,7 @@ enum GAC {
     static let surface   = Color(hex: "18140F")
     static let raised    = Color(hex: "211B14")
     static let border    = Color(hex: "33281E")
-    static let orange    = Color(hex: "FF5538")
+    static let orange    = Color(hex: "FF0000")
     static let textMain  = Color(hex: "F7F2EA")
     // Brightened from AppColor's A69A8D/6F665E — the originals read as
     // near-invisible against `bg`/`raised` (esp. textFaint, used for

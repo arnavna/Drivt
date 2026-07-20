@@ -45,7 +45,7 @@ private struct EmptyGameBanner: View {
             HStack(spacing: 12) {
                 ZStack {
                     LinearGradient(
-                        colors: [AppColor.brakeOrange, Color(hex: 0xB5372B)],
+                        colors: [AppColor.accentRed, Color(hex: 0xB5372B)],
                         startPoint: .topLeading, endPoint: .bottomTrailing
                     )
                     Image(systemName: "flag.fill")
@@ -76,7 +76,7 @@ private struct EmptyGameBanner: View {
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 13)
-                .background(AppColor.brakeOrange)
+                .background(AppColor.accentRed)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(.plain)
@@ -86,11 +86,11 @@ private struct EmptyGameBanner: View {
             ZStack {
                 Color(hex: 0x17110C)
                 LinearGradient(
-                    colors: [AppColor.brakeOrange.opacity(0.22), Color.white.opacity(0.02)],
+                    colors: [AppColor.accentRed.opacity(0.22), Color.white.opacity(0.02)],
                     startPoint: .topLeading, endPoint: .bottom
                 )
                 Circle()
-                    .fill(AppColor.brakeOrange)
+                    .fill(AppColor.accentRed)
                     .frame(width: 160, height: 160)
                     .blur(radius: 46)
                     .opacity(0.3)
@@ -150,7 +150,7 @@ private struct LiveGameBanner: View {
                 liveDot
                 Text("LIVE")
                     .font(.system(size: 11, weight: .heavy))
-                    .foregroundColor(AppColor.brakeOrange)
+                    .foregroundColor(AppColor.accentRed)
                     .kerning(0.8)
                 Spacer()
                 if let timeRemainingLabel = game.timeRemainingLabel {
@@ -184,7 +184,7 @@ private struct LiveGameBanner: View {
                         .font(.system(size: 9, weight: .bold))
                 }
                 .font(.system(size: 12, weight: .bold))
-                .foregroundColor(AppColor.brakeOrange)
+                .foregroundColor(AppColor.accentRed)
                 .padding(.top, 2)
             }
             .buttonStyle(.plain)
@@ -202,12 +202,12 @@ private struct LiveGameBanner: View {
     private var liveDot: some View {
         ZStack {
             Circle()
-                .stroke(AppColor.brakeOrange.opacity(0.55), lineWidth: 3)
+                .stroke(AppColor.accentRed.opacity(0.55), lineWidth: 3)
                 .frame(width: 7, height: 7)
                 .scaleEffect(pulseExpanded ? 2.4 : 1)
                 .opacity(pulseExpanded ? 0 : 1)
             Circle()
-                .fill(AppColor.brakeOrange)
+                .fill(AppColor.accentRed)
                 .frame(width: 7, height: 7)
         }
         .onAppear {
@@ -244,7 +244,7 @@ private struct LiveGameBanner: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(isFirst ? AppColor.brakeOrange.opacity(0.12) : Color.clear)
+        .background(isFirst ? AppColor.accentRed.opacity(0.12) : Color.clear)
         .cornerRadius(12)
     }
 }

@@ -97,7 +97,7 @@ struct OnboardingGarageCard: View {
             onDelete: { _ in },
             allowAdd: false,
             allowEdit: false,
-            heroAccentColorOverride: AppColor.brakeOrange
+            heroAccentColorOverride: AppColor.accentRed
         )
     }
 }

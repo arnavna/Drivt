@@ -91,7 +91,7 @@ struct CarCropView: View {
 
     private var cropBox: some View {
         Rectangle()
-            .stroke(AppColor.brakeOrange, lineWidth: 2)
+            .stroke(AppColor.accentRed, lineWidth: 2)
             .frame(width: cropRect.width, height: cropRect.height)
             .position(x: cropRect.midX, y: cropRect.midY)
             .gesture(moveGesture)
@@ -100,7 +100,7 @@ struct CarCropView: View {
     private var cornerHandles: some View {
         ForEach(Corner.allCases, id: \.self) { corner in
             Circle()
-                .fill(AppColor.brakeOrange)
+                .fill(AppColor.accentRed)
                 .overlay(Circle().stroke(Color.white, lineWidth: 2))
                 .frame(width: handleDiameter, height: handleDiameter)
                 .position(corner.point(in: cropRect))
@@ -116,7 +116,7 @@ struct CarCropView: View {
                     .foregroundColor(AppColor.background)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
-                    .background(AppColor.brakeOrange)
+                    .background(AppColor.accentRed)
                     .cornerRadius(12)
             }
 

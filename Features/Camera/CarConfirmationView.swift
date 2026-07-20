@@ -289,7 +289,7 @@ struct CarConfirmationView: View {
                 Text("Revert to AI Guess")
                     .font(.caption.weight(.semibold))
             }
-            .foregroundColor(AppColor.brakeOrange)
+            .foregroundColor(AppColor.accentRed)
         }
         .buttonStyle(.plain)
     }
@@ -708,7 +708,7 @@ private struct StreakSticker: View {
         .foregroundColor(.white)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(AppColor.brakeOrange)
+        .background(AppColor.accentRed)
         .clipShape(Capsule())
         .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
         .scaleEffect(isVisible ? 1 : 0.3)
@@ -864,7 +864,7 @@ struct SpotSearchablePickerSheet: View {
                                 Spacer()
                                 if option == selection {
                                     Image(systemName: "checkmark")
-                                        .foregroundColor(AppColor.brakeOrange)
+                                        .foregroundColor(AppColor.accentRed)
                                 }
                             }
                         }
@@ -928,7 +928,7 @@ struct SpotModelPickerSheet: View {
                         } label: {
                             HStack {
                                 Image(systemName: "plus.circle.fill")
-                                    .foregroundColor(AppColor.brakeOrange)
+                                    .foregroundColor(AppColor.accentRed)
                                 Text("Use “\(trimmedQuery)”")
                                     .font(.subheadline.weight(.medium))
                                     .foregroundColor(AppColor.textMain)
@@ -949,7 +949,7 @@ struct SpotModelPickerSheet: View {
                                 Spacer()
                                 if option == selection {
                                     Image(systemName: "checkmark")
-                                        .foregroundColor(AppColor.brakeOrange)
+                                        .foregroundColor(AppColor.accentRed)
                                 }
                             }
                         }
@@ -1007,7 +1007,7 @@ private struct SpotYearPickerSheet: View {
                         onConfirm()
                         dismiss()
                     }
-                    .foregroundColor(AppColor.brakeOrange)
+                    .foregroundColor(AppColor.accentRed)
                 }
             }
         }

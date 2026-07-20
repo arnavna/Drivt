@@ -55,7 +55,7 @@ struct RootTabView: View {
                 .tabItem { Label("Garage", systemImage: "car.2.fill") }
                 .tag(AppRouter.Tab.garage)
         }
-        .tint(AppColor.brakeOrange)
+        .tint(AppColor.accentRed)
     }
 
     /// TabView calls this binding's setter even when the tapped tab is

@@ -11,7 +11,7 @@ struct SpotSubmitButton: View {
                 .foregroundColor(AppColor.background)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
-                .background(isEnabled ? AppColor.brakeOrange : AppColor.brakeOrange.opacity(0.4))
+                .background(isEnabled ? AppColor.accentRed : AppColor.accentRed.opacity(0.4))
                 .cornerRadius(12)
         }
         .disabled(!isEnabled)

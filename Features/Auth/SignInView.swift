@@ -44,7 +44,7 @@ struct SignInView: View {
                     showForgotPassword = true
                 }
                 .font(.footnote.weight(.medium))
-                .foregroundColor(AppColor.brakeOrange)
+                .foregroundColor(AppColor.accentRed)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
 
@@ -120,10 +120,10 @@ struct SignInView: View {
             .background(Color.clear)
 
             Rectangle()
-                .fill(focusedField == .email ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .fill(focusedField == .email ? AppColor.accentRed : Color.white.opacity(0.25))
                 .frame(height: 1.5)
                 .shadow(
-                    color: focusedField == .email ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    color: focusedField == .email ? AppColor.accentRed.opacity(0.6) : .clear,
                     radius: 6
                 )
         }
@@ -166,10 +166,10 @@ struct SignInView: View {
             .background(Color.clear)
 
             Rectangle()
-                .fill(focusedField == .password ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .fill(focusedField == .password ? AppColor.accentRed : Color.white.opacity(0.25))
                 .frame(height: 1.5)
                 .shadow(
-                    color: focusedField == .password ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    color: focusedField == .password ? AppColor.accentRed.opacity(0.6) : .clear,
                     radius: 6
                 )
         }
@@ -189,7 +189,7 @@ struct SignInView: View {
             .foregroundColor(.white)
             .frame(maxWidth: .infinity)
             .frame(height: 52)
-            .background(AppColor.brakeOrange)
+            .background(AppColor.accentRed)
             .clipShape(RoundedRectangle(cornerRadius: 14))
         }
         .disabled(!canSubmit || isSubmitting)

@@ -118,10 +118,10 @@ struct CreatePasswordView: View {
             .background(Color.clear)
 
             Rectangle()
-                .fill(focusedField == .password ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .fill(focusedField == .password ? AppColor.accentRed : Color.white.opacity(0.25))
                 .frame(height: 1.5)
                 .shadow(
-                    color: focusedField == .password ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    color: focusedField == .password ? AppColor.accentRed.opacity(0.6) : .clear,
                     radius: 6
                 )
         }
@@ -156,10 +156,10 @@ struct CreatePasswordView: View {
             .background(Color.clear)
 
             Rectangle()
-                .fill(focusedField == .confirmPassword ? AppColor.brakeOrange : Color.white.opacity(0.25))
+                .fill(focusedField == .confirmPassword ? AppColor.accentRed : Color.white.opacity(0.25))
                 .frame(height: 1.5)
                 .shadow(
-                    color: focusedField == .confirmPassword ? AppColor.brakeOrange.opacity(0.6) : .clear,
+                    color: focusedField == .confirmPassword ? AppColor.accentRed.opacity(0.6) : .clear,
                     radius: 6
                 )
         }
@@ -173,7 +173,7 @@ struct CreatePasswordView: View {
                     .tint(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
-                    .background(AppColor.brakeOrange.opacity(canContinue ? 1 : 0.4))
+                    .background(AppColor.accentRed.opacity(canContinue ? 1 : 0.4))
                     .cornerRadius(14)
                     .contentShape(RoundedRectangle(cornerRadius: 14))
             } else {
@@ -182,7 +182,7 @@ struct CreatePasswordView: View {
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
-                    .background(AppColor.brakeOrange.opacity(canContinue ? 1 : 0.4))
+                    .background(AppColor.accentRed.opacity(canContinue ? 1 : 0.4))
                     .cornerRadius(14)
                     .contentShape(RoundedRectangle(cornerRadius: 14))
             }

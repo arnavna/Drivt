@@ -53,7 +53,7 @@ struct WelcomeView: View {
                 }
             }
         }
-        .tint(AppColor.brakeOrange)
+        .tint(AppColor.accentRed)
         .onChange(of: deepLinks.shouldRouteToSignUp) { _, shouldRoute in
             guard shouldRoute else { return }
             path.append(.signUp)
@@ -74,7 +74,7 @@ struct WelcomeView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(height: 92)
-                .foregroundColor(AppColor.brakeOrange)
+                .foregroundColor(AppColor.accentRed)
 
             Text("Spot rare cars. Build your garage.")
                 .font(.title3)
@@ -95,7 +95,7 @@ struct WelcomeView: View {
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
-                    .background(AppColor.brakeOrange)
+                    .background(AppColor.accentRed)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
             }
 
@@ -193,7 +193,7 @@ private struct FeatureShowcase: View {
         .tabViewStyle(.page(indexDisplayMode: .always))
         .indexViewStyle(.page(backgroundDisplayMode: .never))
         .onAppear {
-            UIPageControl.appearance().currentPageIndicatorTintColor = UIColor(AppColor.brakeOrange)
+            UIPageControl.appearance().currentPageIndicatorTintColor = UIColor(AppColor.accentRed)
             UIPageControl.appearance().pageIndicatorTintColor = UIColor.white.withAlphaComponent(0.25)
         }
         .onReceive(autoRotateTimer) { _ in
@@ -218,8 +218,8 @@ private struct FeatureShowcase: View {
             VStack(spacing: 10) {
                 Text(feature.title)
                     .font(.system(.title2, design: .rounded).weight(.heavy))
-                    .foregroundColor(AppColor.brakeOrange)
-                    .shadow(color: AppColor.brakeOrange.opacity(0.45), radius: 14, x: 0, y: 6)
+                    .foregroundColor(AppColor.accentRed)
+                    .shadow(color: AppColor.accentRed.opacity(0.45), radius: 14, x: 0, y: 6)
 
                 // Matches WelcomeView.header's own subheader exactly
                 // (font/weight/color/alignment) — same typographic voice

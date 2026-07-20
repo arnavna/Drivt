@@ -72,7 +72,7 @@ struct CarImageCropperView: View {
                     Text("Choose").fontWeight(.semibold)
                 }
             }
-            .foregroundColor(AppColor.brakeOrange)
+            .foregroundColor(AppColor.accentRed)
             .disabled(isRendering)
         }
     }
