@@ -39,6 +39,16 @@ struct StealthStartupApp: App {
                 .task {
                     pushDelegate.router = router
 
+                    // One-time cleanup: pre-rebrand builds scheduled a repeating
+                    // local notification under this identifier via the
+                    // now-deleted `ReminderService`. `UNCalendarNotificationTrigger(repeats: true)`
+                    // requests live in the OS notification center independent of
+                    // app code/updates, so deleting the scheduling code alone
+                    // never stopped it from firing on devices that already had
+                    // it queued — this cancels it for any device still carrying
+                    // it over from before the removal.
+                    UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["dailyCarSpotReminder"])
+
                     try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])
 
                     // If the user granted permission, register with APNs so a

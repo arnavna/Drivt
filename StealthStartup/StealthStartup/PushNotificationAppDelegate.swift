@@ -34,9 +34,8 @@ final class PushNotificationAppDelegate: NSObject, UIApplicationDelegate {
         didFailToRegisterForRemoteNotificationsWithError error: Error
     ) {
         // Expected on the Simulator (no APNs support) and non-fatal on
-        // device (e.g. no network at launch) — the reminder/local-notification
-        // path above already degrades gracefully without a token, so this
-        // is intentionally silent rather than surfaced to the user.
+        // device (e.g. no network at launch) — intentionally silent rather
+        // than surfaced to the user.
     }
 
     func application(
